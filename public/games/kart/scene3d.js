@@ -1,21 +1,34 @@
 // 第三人稱 3D 場景：用 Three.js 把同一套 2D 物理畫成立體畫面
 // THREE 由呼叫端傳入，瀏覽器用 /vendor/three/three.module.js，測試用 node_modules 的 three
-import { WORLD } from './tracks.js';
-import { treePositions } from './render.js';
-
-const SKY = { water: 0x8fd3ff, trees: 0xa9dcff, neon: 0x07061a };
-const FOG = { water: [600, 1700], trees: [450, 1400], neon: [500, 1600] };
-
-function hash(i) {
-  const x = Math.sin(i * 91.7) * 15731.743;
-  return x - Math.floor(x);
-}
+import { rideHeight } from './terrain.js';
+import { buildScenery, MOOD } from './scenery.js';
+import { softSpot } from './textures.js';
 
 /** 名字標籤依鏡頭距離的大小（寬:高 = 4:1） */
 export function labelScale(dist) {
   if (dist < 90) return { x: 0.0001, y: 0.0001, z: 1 };
   const w = Math.max(22, Math.min(110, dist * 0.09));
   return { x: w, y: w / 4, z: 1 };
+}
+
+function itemBoxTexture(THREE) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b9b4ff';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, 116, 116);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 84px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** 把 2D 世界座標換成 3D：x 不變，2D 的 y 變成 3D 的 z */
@@ -43,7 +56,7 @@ function makeLabel(THREE, text, color) {
   ctx.fillText(text, 128, 32);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false }));
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false, toneMapped: false }));
   sprite.scale.set(48, 12, 1);
   sprite.position.y = 34;
   // 每個鏡頭畫之前依距離調整大小：太近的不顯示（才不會擋住畫面），遠的維持看得清楚
@@ -55,8 +68,8 @@ function makeLabel(THREE, text, color) {
   return sprite;
 }
 
-/** 一台卡丁車的 3D 模型；車頭朝 +x */
-export function makeKartMesh(THREE, color) {
+/** 一台卡丁車的 3D 模型；車頭朝 +x。shadowMap 是車底柔和影子的貼圖 */
+export function makeKartMesh(THREE, color, shadowMap = null) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -89,11 +102,12 @@ export function makeKartMesh(THREE, color) {
   }
 
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(17, 16),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }),
+    new THREE.PlaneGeometry(52, 38),
+    new THREE.MeshBasicMaterial({ color: 0x000000, map: shadowMap, transparent: true, opacity: 0.62, depthWrite: false }),
   );
   shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.6;
+  shadow.position.y = 1;
+  shadow.renderOrder = 3;
   root.add(shadow);
 
   const flame = new THREE.Mesh(
@@ -127,24 +141,51 @@ export function makeKartMesh(THREE, color) {
   return root;
 }
 
-function ribbon(THREE, pts, offA, offB, hA, hB, material) {
-  // 沿著中心線做一條帶子（可平放也可直立當護欄）
-  const n = pts.length;
-  const pos = new Float32Array((n + 1) * 2 * 3);
-  for (let i = 0; i <= n; i++) {
-    const p = pts[i % n];
-    pos.set([p.x + p.nx * offA, hA, p.y + p.ny * offA, p.x + p.nx * offB, hB, p.y + p.ny * offB], i * 6);
-  }
-  const idx = [];
-  for (let i = 0; i < n; i++) {
-    const a = i * 2;
-    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return new THREE.Mesh(geo, material);
+/** 設定色調與陰影；電視跟手機共用 */
+export function setupRenderer(THREE, renderer, track) {
+  const mood = MOOD[track.theme.deco] ?? MOOD.water;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = mood.exposure;
+  // 會投影的東西都不會動，所以陰影只在第一幀算一次
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+}
+
+/**
+ * 依照實際速度調整解析度：跑不動就降低，有餘裕再慢慢升回來
+ * @param {number} now 目前倍率
+ * @param {number} ms 最近平均一幀幾毫秒
+ * @param {number} max 最高倍率
+ */
+export function tuneResolution(now, ms, max) {
+  if (ms > 24) return Math.max(Math.min(0.6, max), now * 0.85);
+  if (ms < 17.5 && now < max) return Math.min(max, now * 1.06);
+  return now;
+}
+
+/** 每 1.5 秒看一次速度，需要換解析度時呼叫 apply */
+export function createResolutionTuner(max, apply) {
+  let ratio = max;
+  let time = 0;
+  let frames = 0;
+  return {
+    get ratio() {
+      return ratio;
+    },
+    frame(dt) {
+      time += dt;
+      frames++;
+      if (time < 1.5) return;
+      const next = tuneResolution(ratio, (time / frames) * 1000, max);
+      time = 0;
+      frames = 0;
+      if (Math.abs(next - ratio) < 0.01) return;
+      ratio = next;
+      apply(ratio);
+    },
+  };
 }
 
 /**
@@ -153,110 +194,23 @@ function ribbon(THREE, pts, offA, offB, hA, hB, material) {
  * @param {object} o
  * @param {any} o.track
  * @param {Array<{id:number,name:string,color:string}>} o.players 所有車（含電腦）
- * @param {HTMLCanvasElement} [o.groundCanvas] 地面貼圖（drawTrackLayer 的結果）
+ * @param {'high'|'mid'|'low'} [o.quality] 見 scenery.js 的 QUALITY
  */
-export function createKartScene(THREE, { track, players, groundCanvas }) {
-  const deco = track.theme.deco;
+export function createKartScene(THREE, { track, players, quality = 'high' }) {
   const scene = new THREE.Scene();
-  const sky = SKY[deco] ?? SKY.water;
-  scene.background = new THREE.Color(sky);
-  const [fogNear, fogFar] = FOG[deco] ?? FOG.water;
-  scene.fog = new THREE.Fog(sky, fogNear, fogFar);
-
-  const neon = deco === 'neon';
-  scene.add(new THREE.HemisphereLight(0xffffff, neon ? 0x221a44 : 0x3a6b3f, neon ? 0.9 : 1.3));
-  const sun = new THREE.DirectionalLight(0xffffff, neon ? 0.6 : 1.4);
-  sun.position.set(400, 700, 200);
-  scene.add(sun);
-
-  // 地面：直接把 2D 賽道圖當貼圖
-  let groundMat;
-  if (groundCanvas) {
-    const tex = new THREE.CanvasTexture(groundCanvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    groundMat = new THREE.MeshLambertMaterial({ map: tex });
-  } else {
-    groundMat = new THREE.MeshLambertMaterial({ color: track.theme.ground });
-  }
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD.w, WORLD.h), groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set(WORLD.w / 2, 0, WORLD.h / 2);
-  scene.add(ground);
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshLambertMaterial({ color: track.theme.ground }));
-  outer.rotation.x = -Math.PI / 2;
-  outer.position.set(WORLD.w / 2, -0.5, WORLD.h / 2);
-  scene.add(outer);
-
-  // 賽道兩側的護欄（霓虹賽道會發光）
-  const railMat = neon
-    ? new THREE.MeshBasicMaterial({ color: 0x30f2ff, side: THREE.DoubleSide })
-    : new THREE.MeshLambertMaterial({ color: 0xf4f4f4, side: THREE.DoubleSide });
-  const half = track.width / 2 + 9;
-  scene.add(ribbon(THREE, track.pts, -half, -half, 0, neon ? 3 : 4, railMat));
-  scene.add(ribbon(THREE, track.pts, half, half, 0, neon ? 3 : 4, railMat));
-
-  // 起終點拱門
-  const s0 = track.pts[0];
-  const arch = new THREE.Group();
-  const postMat = new THREE.MeshLambertMaterial({ color: neon ? 0xff3df5 : 0xe84a4a });
-  for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(5, 46, 5), postMat);
-    post.position.set(0, 23, side * (track.width / 2 + 14));
-    arch.add(post);
-  }
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(4, 10, track.width + 34), new THREE.MeshLambertMaterial({ color: 0xffffff }));
-  banner.position.set(0, 46, 0);
-  arch.add(banner);
-  arch.position.set(s0.x, 0, s0.y);
-  arch.rotation.y = -s0.angle;
-  scene.add(arch);
-
-  // 場景裝飾
-  if (deco === 'trees') {
-    const trees = treePositions(track);
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(2.5, 3.5, 14, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a2b }), trees.length);
-    const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7), new THREE.MeshLambertMaterial({ color: 0x24702f }), trees.length);
-    const m = new THREE.Matrix4();
-    trees.forEach((t, i) => {
-      m.makeTranslation(t.x, 7, t.y);
-      trunk.setMatrixAt(i, m);
-      const h = t.r * 3;
-      m.compose(new THREE.Vector3(t.x, 12 + h / 2, t.y), new THREE.Quaternion(), new THREE.Vector3(t.r * 1.3, h, t.r * 1.3));
-      leaves.setMatrixAt(i, m);
-      leaves.setColorAt(i, new THREE.Color(t.dark ? 0x1f5e2b : 0x2c8a3a));
-    });
-    scene.add(trunk, leaves);
-  }
-  // 遠方的山或大樓，讓地平線不會空空的
-  for (let i = 0; i < 36; i++) {
-    const a = (i / 36) * Math.PI * 2;
-    const dist = 1500 + hash(i) * 500;
-    const x = WORLD.w / 2 + Math.cos(a) * dist;
-    const z = WORLD.h / 2 + Math.sin(a) * dist;
-    let mesh;
-    if (neon) {
-      const h = 120 + hash(i + 40) * 380;
-      mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(90, h, 90),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(0.75 + hash(i + 9) * 0.2, 0.8, 0.18 + hash(i + 3) * 0.12) }),
-      );
-      mesh.position.set(x, h / 2, z);
-    } else {
-      const h = 180 + hash(i + 40) * 260;
-      mesh = new THREE.Mesh(
-        new THREE.ConeGeometry(220 + hash(i + 7) * 160, h, 7),
-        new THREE.MeshLambertMaterial({ color: deco === 'trees' ? 0x3f7d4a : 0x6f9f7a }),
-      );
-      mesh.position.set(x, h / 2 - 5, z);
-    }
-    scene.add(mesh);
-  }
+  const map = buildScenery(THREE, track, quality);
+  const { mood } = map;
+  scene.background = new THREE.Color(mood.horizon);
+  scene.fog = new THREE.Fog(mood.horizon, ...mood.fog);
+  scene.add(map.sky, map.hemi, map.sunLight, map.sunLight.target, map.group);
+  map.update(0);
+  const kartShadow = softSpot(THREE, 64, true);
+  const groundAt = (x, y) => rideHeight(track, x, y);
 
   // 道具箱
   const boxGeo = new THREE.BoxGeometry(14, 14, 14);
   const boxMeshes = [];
-  const boxMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8844ff, transparent: true, opacity: 0.85 });
+  const boxMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, map: itemBoxTexture(THREE), emissive: 0x8844ff, transparent: true, opacity: 0.88 });
   const boxGroup = new THREE.Group();
   scene.add(boxGroup);
 
@@ -282,7 +236,7 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
   // 卡丁車
   const karts = new Map();
   for (const p of players) {
-    const mesh = makeKartMesh(THREE, p.color);
+    const mesh = makeKartMesh(THREE, p.color, kartShadow);
     const label = makeLabel(THREE, p.name, p.color);
     if (label) mesh.add(label);
     mesh.userData.label = label;
@@ -293,6 +247,7 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
   return {
     scene,
     karts,
+    groundAt,
     /** 標籤顯示在哪些 layer：分割畫面時，自己畫面裡不顯示自己的名字 */
     setLabelLayers(slotOf) {
       for (const [id, mesh] of karts) {
@@ -310,6 +265,7 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
     },
     /** 依照目前狀態更新所有物件位置 */
     update(view, time) {
+      map.update(time);
       if (boxMeshes.length !== view.boxes.length) {
         boxGroup.clear();
         boxMeshes.length = 0;
@@ -320,7 +276,7 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
           boxMeshes.push(m);
         }
       }
-      boxMat.emissive.setHSL((time * 0.3) % 1, 0.8, 0.35);
+      boxMat.emissive.setHSL((time * 0.3) % 1, 0.85, 0.22);
       view.boxes.forEach((b, i) => {
         const m = boxMeshes[i];
         m.visible = b.active;
@@ -329,15 +285,15 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
       });
 
       pool(traps, trapGeo, trapMat, view.traps.length, (m) => m.scale.set(1, 0.4, 1));
-      view.traps.forEach((t, i) => traps[i].position.set(t.x, 3, t.y));
+      view.traps.forEach((t, i) => traps[i].position.set(t.x, groundAt(t.x, t.y) + 3, t.y));
       pool(orbs, orbGeo, orbMat, view.orbs.length);
-      view.orbs.forEach((o, i) => orbs[i].position.set(o.x, 10 + Math.sin(time * 12 + i) * 2, o.y));
+      view.orbs.forEach((o, i) => orbs[i].position.set(o.x, groundAt(o.x, o.y) + 10 + Math.sin(time * 12 + i) * 2, o.y));
 
       for (const k of view.karts) {
         const mesh = karts.get(k.id);
         if (!mesh) continue;
         const u = mesh.userData;
-        mesh.position.set(k.x, 0, k.y);
+        mesh.position.set(k.x, groundAt(k.x, k.y), k.y);
         mesh.rotation.y = -k.angle;
         u.body.rotation.y = -(k.spinAngle || 0);
         u.body.position.y = k.spinAngle ? Math.abs(Math.sin(k.spinAngle * 0.5)) * 6 : 0;
@@ -360,8 +316,12 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         for (const m of mats) {
           m.map?.dispose?.();
+          m.emissiveMap?.dispose?.();
+          for (const u of Object.values(m.uniforms ?? {})) if (u.value?.isTexture) u.value.dispose();
           m.dispose?.();
         }
+        o.shadow?.dispose?.();
+        if (o.isInstancedMesh) o.dispose();
       });
     },
   };
@@ -369,7 +329,7 @@ export function createKartScene(THREE, { track, players, groundCanvas }) {
 
 /** 跟在車子後面的鏡頭 */
 export function createChaseCamera(THREE, fov = 70) {
-  const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 1, 4000);
+  const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 3, 7000);
   cam.userData.yaw = null;
   return cam;
 }
@@ -380,7 +340,7 @@ export function createChaseCamera(THREE, fov = 70) {
  * @param {{x:number,y:number,angle:number,speed:number}} kart
  * @param {number} dt
  */
-export function updateChaseCamera(cam, kart, dt, { dist = 62, height = 30, look = 45 } = {}) {
+export function updateChaseCamera(cam, kart, dt, { dist = 62, height = 30, look = 45, groundAt = null } = {}) {
   const ud = cam.userData;
   if (ud.yaw == null) ud.yaw = kart.angle;
   let d = kart.angle - ud.yaw;
@@ -390,7 +350,11 @@ export function updateChaseCamera(cam, kart, dt, { dist = 62, height = 30, look 
   const back = dist + Math.min(25, Math.max(0, kart.speed) * 0.05);
   const cx = Math.cos(ud.yaw);
   const cz = Math.sin(ud.yaw);
-  cam.position.set(kart.x - cx * back, height, kart.y - cz * back);
-  cam.lookAt(kart.x + cx * look, 8, kart.y + cz * look);
+  const x = kart.x - cx * back;
+  const z = kart.y - cz * back;
+  // 開到草坡上時鏡頭跟著墊高，不會鑽進地底
+  const lift = groundAt ? Math.max(0, groundAt(x, z), groundAt(kart.x, kart.y)) : 0;
+  cam.position.set(x, height + lift, z);
+  cam.lookAt(kart.x + cx * look, 8 + lift, kart.y + cz * look);
   return cam;
 }

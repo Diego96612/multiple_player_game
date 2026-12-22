@@ -4,7 +4,7 @@ import { createRace, step, setInput, useItem, setConnected, standings, results, 
 import { drawTrackLayer, drawFrame } from './render.js';
 import { drawSplitHud } from './hud.js';
 import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
-import { createKartScene, createChaseCamera, updateChaseCamera } from './scene3d.js';
+import { createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera } from './scene3d.js';
 import { sfx } from '../../sound.js';
 
 const BOT_NAMES = ['電腦阿福', '電腦小美', '電腦阿強', '電腦豆豆', '電腦旺旺', '電腦米粒', '電腦飛飛', '電腦胖虎'];
@@ -54,9 +54,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   const cameras = [];
   if (mode === 'split') {
     canvas3d.hidden = false;
-    renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true });
+    renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true, powerPreference: 'high-performance' });
     renderer.setScissorTest(true);
-    world = createKartScene(THREE, { track, players: all, groundCanvas: drawTrackLayer(track, 2, { for3d: true }) });
+    setupRenderer(THREE, renderer, track);
+    world = createKartScene(THREE, { track, players: all, quality: humanOrder.length > 2 ? 'mid' : 'high' });
     const slotOf = new Map(humanOrder.map((id, i) => [id, i]));
     world.setLabelLayers(slotOf);
     humanOrder.forEach((id, i) => {
@@ -82,6 +83,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     if (toasts.length > 3) toasts.pop();
   }
 
+  const tuner = createResolutionTuner(Math.min(1.5, window.devicePixelRatio || 1), (r) => renderer?.setPixelRatio(r));
+
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = canvas.clientWidth;
@@ -89,7 +92,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     if (renderer) {
-      renderer.setPixelRatio(Math.min(1.5, dpr));
+      renderer.setPixelRatio(tuner.ratio);
       renderer.setSize(w, h, false);
     }
     const want = Math.min(2, Math.max(0.5, (h * dpr) / 900));
@@ -181,7 +184,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       const cam = cameras[i];
       cam.aspect = cell.w / cell.h;
       cam.updateProjectionMatrix();
-      updateChaseCamera(cam, k, dt);
+      updateChaseCamera(cam, k, dt, { groundAt: world.groundAt });
       const y = view.h - cell.y - cell.h; // WebGL 的原點在左下
       renderer.setViewport(cell.x, y, cell.w, cell.h);
       renderer.setScissor(cell.x, y, cell.w, cell.h);
@@ -221,6 +224,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     const view = { w: canvas.width / dpr, h: canvas.height / dpr };
     if (mode === 'split') {
       drawSplit(view, now / 1000, dt);
+      tuner.frame(dt);
     } else {
       drawFrame(ctx, race, layer, view, now / 1000, toasts);
     }

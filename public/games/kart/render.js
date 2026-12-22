@@ -1,11 +1,10 @@
 // 主畫面繪圖：全部用 Canvas 畫，沒有外部圖檔
 import { WORLD } from './tracks.js';
 import { ITEMS, standings } from './engine.js';
+import {
+  WATER_LEVEL, groundColor, groundHeight, lerp, safeOffset, smooth, trackDistance, trackInfo, treePositions,
+} from './terrain.js';
 
-function hash(i) {
-  const x = Math.sin(i * 127.1) * 43758.5453;
-  return x - Math.floor(x);
-}
 
 function strokePath(ctx, pts) {
   ctx.beginPath();
@@ -15,32 +14,131 @@ function strokePath(ctx, pts) {
   ctx.stroke();
 }
 
-/** 森林賽道的樹木位置（2D 與 3D 共用，固定不隨機） */
-export function treePositions(track) {
-  if (track.theme.deco !== 'trees') return [];
-  const { pts, width } = track;
-  const out = [];
-  for (let i = 0; i < 260; i++) {
-    const x = hash(i + 300) * WORLD.w;
-    const y = hash(i + 600) * WORLD.h;
-    let tooClose = false;
-    for (let j = 0; j < pts.length; j += 3) {
-      if ((pts[j].x - x) ** 2 + (pts[j].y - y) ** 2 < (width / 2 + 34) ** 2) {
-        tooClose = true;
-        break;
-      }
+/** 地面底圖：依照 3D 用的同一套地形上色，再加上山坡陰影 */
+function drawGround(track, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(w, h);
+  const neon = track.theme.deco === 'neon';
+  const sx = WORLD.w / w;
+  const sy = WORLD.h / h;
+  const heights = new Float32Array((w + 1) * (h + 1));
+  const nears = new Array((w + 1) * (h + 1));
+  for (let j = 0; j <= h; j++) {
+    for (let i = 0; i <= w; i++) {
+      const q = j * (w + 1) + i;
+      nears[q] = trackDistance(track, i * sx, j * sy);
+      heights[q] = groundHeight(track, i * sx, j * sy, nears[q].d);
     }
-    if (!tooClose) out.push({ x, y, r: 12 + hash(i + 900) * 12, dark: hash(i) > 0.5 });
   }
-  return out;
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const q = j * (w + 1) + i;
+      const z = heights[q];
+      let [r, g, b] = groundColor(track, i * sx, j * sy, z, nears[q]);
+      if (!neon && z < WATER_LEVEL) {
+        const deep = smooth(WATER_LEVEL, WATER_LEVEL - 14, z);
+        r = lerp(96, 22, deep);
+        g = lerp(190, 98, deep);
+        b = lerp(196, 146, deep);
+        const foam = smooth(WATER_LEVEL - 1.6, WATER_LEVEL - 0.3, z) * 0.8; // 岸邊的浪花
+        r = lerp(r, 240, foam);
+        g = lerp(g, 240, foam);
+        b = lerp(b, 236, foam);
+      } else {
+        const light = 1 + ((heights[q + 1] - z) / sx + (heights[q + w + 1] - z) / sy) * 1.1;
+        const k = neon ? 0.42 : light; // 夜晚的地面壓暗，霓虹線條才明顯
+        r *= k;
+        g *= k;
+        b *= k;
+      }
+      img.data.set([r, g, b, 255], (j * w + i) * 4);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
 }
 
-/**
- * 預先畫好不會動的賽道背景
- * @param {object} [opts]
- * @param {boolean} [opts.for3d] 給 3D 地面用：樹只畫影子
- */
-export function drawTrackLayer(track, scale = 1, opts = {}) {
+/** 兩側彎道的紅白路緣 */
+function drawKerbs(ctx, track) {
+  const { corner } = trackInfo(track);
+  const { pts, width, theme } = track;
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = 9;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < pts.length; i++) {
+      if (Math.abs(corner[i]) < 0.3) continue;
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const off = side * (width / 2 + 3);
+      ctx.strokeStyle = Math.floor(i / 2) % 2 ? theme.edge : theme.curb;
+      ctx.beginPath();
+      const oa = safeOffset(track, i, off);
+      const ob = safeOffset(track, (i + 1) % pts.length, off);
+      ctx.moveTo(a.x + a.nx * oa, a.y + a.ny * oa);
+      ctx.lineTo(b.x + b.nx * ob, b.y + b.ny * ob);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawTreeTop(ctx, t) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.arc(t.x + 6, t.y + 7, t.r, 0, Math.PI * 2);
+  ctx.fill();
+  const g = ctx.createRadialGradient(t.x - t.r * 0.35, t.y - t.r * 0.35, 1, t.x, t.y, t.r);
+  g.addColorStop(0, t.kind === 'pine' ? '#4f8248' : '#93b04f');
+  g.addColorStop(1, t.kind === 'pine' ? '#1c4428' : '#42672a');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  for (let a = 0; a < 16; a++) {
+    const r = t.r * (a % 2 ? 0.82 : 1);
+    ctx.lineTo(t.x + Math.cos((a / 16) * Math.PI * 2) * r, t.y + Math.sin((a / 16) * Math.PI * 2) * r);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawLandmark(ctx, m, neon) {
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(m.angle);
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetX = 5;
+  ctx.shadowOffsetY = 6;
+  if (m.type === 'stand') {
+    ctx.fillStyle = neon ? '#2a2c48' : '#d5dae3';
+    ctx.fillRect(-95, -24, 190, 48);
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = neon ? '#ff3df5' : '#c8403a';
+    for (let i = 0; i < 10; i += 2) ctx.fillRect(-95 + i * 19, -24, 19, 48);
+  } else if (m.type === 'cabin') {
+    ctx.fillStyle = '#7a4a2c';
+    ctx.fillRect(-30, -22, 60, 22);
+    ctx.fillStyle = '#93603a';
+    ctx.fillRect(-30, 0, 60, 22);
+  } else if (m.type === 'tent') {
+    ctx.fillStyle = '#e2872f';
+    ctx.fillRect(-15, -12, 30, 24);
+  } else {
+    const [fill, ring] = { lighthouse: ['#ffffff', '#d8432f'], wheel: ['#1f2140', '#30f2ff'], tower: ['#1f2140', '#ff3df5'] }[m.type];
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = ring;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, m.type === 'lighthouse' ? 13 : 46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** 預先畫好不會動的賽道俯視圖（大廳縮圖、小地圖、全場畫面） */
+export function drawTrackLayer(track, scale = 1) {
   const c = document.createElement('canvas');
   c.width = Math.round(WORLD.w * scale);
   c.height = Math.round(WORLD.h * scale);
@@ -48,100 +146,38 @@ export function drawTrackLayer(track, scale = 1, opts = {}) {
   ctx.scale(scale, scale);
   const th = track.theme;
   const { pts, width } = track;
+  const neon = th.deco === 'neon';
 
-  ctx.fillStyle = th.ground;
-  ctx.fillRect(0, 0, WORLD.w, WORLD.h);
-  // 地面花紋
-  for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = th.ground2;
-    const x = hash(i) * WORLD.w;
-    const y = hash(i + 999) * WORLD.h;
-    ctx.fillRect(x, y, 6 + hash(i + 3) * 10, 3);
-  }
+  const gw = Math.round(Math.min(480, WORLD.w * scale));
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(drawGround(track, gw, Math.round((gw * WORLD.h) / WORLD.w)), 0, 0, WORLD.w, WORLD.h);
 
-  if (th.deco === 'water') {
-    const g = ctx.createLinearGradient(0, 0, 0, WORLD.h);
-    g.addColorStop(0, '#2a8fd6');
-    g.addColorStop(1, '#1a6fb3');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(800, 420, 470, 170, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#f3dc9a';
-    ctx.lineWidth = 18;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 14; i++) {
-      const x = 450 + hash(i + 50) * 700;
-      const y = 320 + hash(i + 70) * 200;
-      ctx.beginPath();
-      ctx.arc(x, y, 14, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-    }
-  }
-
-  // 路肩（紅白相間）
+  // 路面：先畫邊線，再畫柏油，最後是彎道路緣
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  if (neon) {
+    ctx.shadowColor = th.edge;
+    ctx.shadowBlur = 18 * scale;
+  }
   ctx.strokeStyle = th.edge;
-  ctx.lineWidth = width + 16;
-  strokePath(ctx, pts);
-  ctx.setLineDash([22, 22]);
-  ctx.strokeStyle = th.curb;
-  strokePath(ctx, pts);
-  ctx.setLineDash([]);
-  // 路面
-  ctx.strokeStyle = th.road;
   ctx.lineWidth = width;
   strokePath(ctx, pts);
-  // 中線
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = neon ? '#23243a' : '#4c4d52';
+  ctx.lineWidth = width - 7;
+  strokePath(ctx, pts);
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.lineWidth = width * 0.5;
+  strokePath(ctx, pts);
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
   ctx.lineWidth = 3;
-  ctx.setLineDash([26, 30]);
+  ctx.setLineDash([30, 40]);
   strokePath(ctx, pts);
   ctx.setLineDash([]);
+  drawKerbs(ctx, track);
 
-  if (th.deco === 'neon') {
-    ctx.shadowColor = th.edge;
-    ctx.shadowBlur = 18;
-    ctx.strokeStyle = th.edge;
-    ctx.lineWidth = 2;
-    for (const off of [-width / 2, width / 2]) {
-      ctx.beginPath();
-      pts.forEach((p, i) => {
-        const x = p.x + p.nx * off;
-        const y = p.y + p.ny * off;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.closePath();
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0;
-    for (let i = 0; i < 120; i++) {
-      ctx.fillStyle = `rgba(255,255,255,${0.3 + hash(i + 7) * 0.6})`;
-      ctx.fillRect(hash(i + 11) * WORLD.w, hash(i + 13) * WORLD.h, 2, 2);
-    }
-  }
-
-  if (th.deco === 'trees') {
-    for (const t of treePositions(track)) {
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.beginPath();
-      ctx.arc(t.x + 5, t.y + 6, t.r, 0, Math.PI * 2);
-      ctx.fill();
-      if (opts.for3d) continue; // 3D 模式會另外放立體的樹，地面只留影子
-      ctx.fillStyle = t.dark ? '#1f5e2b' : '#24702f';
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.beginPath();
-      ctx.arc(t.x - t.r * 0.3, t.y - t.r * 0.3, t.r * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
+  for (const m of trackInfo(track).landmarks) drawLandmark(ctx, m, neon);
+  for (const t of treePositions(track)) drawTreeTop(ctx, t);
 
   // 起終點棋盤格
   const s = pts[0];

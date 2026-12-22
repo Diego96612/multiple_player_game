@@ -2,8 +2,9 @@
 import { getTrack } from './tracks.js';
 import { makeBoxes, angleDiff } from './engine.js';
 import { decodeSnapshot } from './net.js';
-import { drawTrackLayer } from './render.js';
-import { createKartScene, createChaseCamera, updateChaseCamera } from './scene3d.js';
+import {
+  createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera,
+} from './scene3d.js';
 
 /**
  * 根據最新快照推算現在的位置（補上網路延遲），再平滑地移過去
@@ -40,7 +41,8 @@ export async function createPhoneView({ canvas, trackId, players, myId }) {
   const track = getTrack(trackId);
   const boxes = makeBoxes(track);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  const world = createKartScene(THREE, { track, players, groundCanvas: drawTrackLayer(track, 1.25, { for3d: true }) });
+  setupRenderer(THREE, renderer, track);
+  const world = createKartScene(THREE, { track, players, quality: 'low' });
   world.hideLabel(myId);
   const cam = createChaseCamera(THREE, 74);
   const shown = new Map();
@@ -50,10 +52,12 @@ export async function createPhoneView({ canvas, trackId, players, myId }) {
   let running = true;
   let last = performance.now();
 
+  const tuner = createResolutionTuner(Math.min(1.5, window.devicePixelRatio || 1), () => resize());
+
   function resize() {
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
-    renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+    renderer.setPixelRatio(tuner.ratio);
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
     cam.updateProjectionMatrix();
@@ -70,9 +74,10 @@ export async function createPhoneView({ canvas, trackId, players, myId }) {
       const karts = smoothKarts(latest.karts, shown, ahead, 1 - Math.exp(-dt * 18));
       world.update({ ...latest, karts }, now / 1000);
       const me = karts.find((k) => k.id === myId);
-      if (me) updateChaseCamera(cam, me, dt);
+      if (me) updateChaseCamera(cam, me, dt, { groundAt: world.groundAt });
       renderer.render(world.scene, cam);
       stats.frames++;
+      tuner.frame(dt);
     }
     requestAnimationFrame(loop);
   }
