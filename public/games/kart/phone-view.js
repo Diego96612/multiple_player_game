@@ -1,0 +1,95 @@
+// 手機畫面模式：手機收到主畫面送來的全場快照，自己畫出第三人稱 3D 畫面
+import { getTrack } from './tracks.js';
+import { makeBoxes, angleDiff } from './engine.js';
+import { decodeSnapshot } from './net.js';
+import { drawTrackLayer } from './render.js';
+import { createKartScene, createChaseCamera, updateChaseCamera } from './scene3d.js';
+
+/**
+ * 根據最新快照推算現在的位置（補上網路延遲），再平滑地移過去
+ * @param {Map<number, {x:number,y:number,angle:number}>} shown 上一幀顯示的位置
+ * @param {number} ahead 快照收到後經過的秒數
+ * @param {number} blend 0~1，越大越快貼上目標
+ */
+export function smoothKarts(snapKarts, shown, ahead, blend) {
+  return snapKarts.map((k) => {
+    const tx = k.x + Math.cos(k.moveAngle) * k.speed * ahead;
+    const ty = k.y + Math.sin(k.moveAngle) * k.speed * ahead;
+    let s = shown.get(k.id);
+    if (!s || Math.hypot(tx - s.x, ty - s.y) > 80) {
+      s = { x: tx, y: ty, angle: k.angle };
+    } else {
+      s.x += (tx - s.x) * blend;
+      s.y += (ty - s.y) * blend;
+      s.angle += angleDiff(s.angle, k.angle) * blend;
+    }
+    shown.set(k.id, s);
+    return { ...k, x: s.x, y: s.y, angle: s.angle };
+  });
+}
+
+/**
+ * @param {object} o
+ * @param {HTMLCanvasElement} o.canvas
+ * @param {string} o.trackId
+ * @param {Array<{id:number,name:string,color:string}>} o.players
+ * @param {number} o.myId
+ */
+export async function createPhoneView({ canvas, trackId, players, myId }) {
+  const THREE = await import('/vendor/three/three.module.js');
+  const track = getTrack(trackId);
+  const boxes = makeBoxes(track);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const world = createKartScene(THREE, { track, players, groundCanvas: drawTrackLayer(track, 1.25, { for3d: true }) });
+  world.hideLabel(myId);
+  const cam = createChaseCamera(THREE, 74);
+  const shown = new Map();
+  const stats = { frames: 0, snaps: 0 };
+  let latest = null;
+  let recvAt = 0;
+  let running = true;
+  let last = performance.now();
+
+  function resize() {
+    const w = canvas.clientWidth || 1;
+    const h = canvas.clientHeight || 1;
+    renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+    renderer.setSize(w, h, false);
+    cam.aspect = w / h;
+    cam.updateProjectionMatrix();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function loop(now) {
+    if (!running) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (latest) {
+      const ahead = Math.min(0.12, (now - recvAt) / 1000);
+      const karts = smoothKarts(latest.karts, shown, ahead, 1 - Math.exp(-dt * 18));
+      world.update({ ...latest, karts }, now / 1000);
+      const me = karts.find((k) => k.id === myId);
+      if (me) updateChaseCamera(cam, me, dt);
+      renderer.render(world.scene, cam);
+      stats.frames++;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  return {
+    stats,
+    snap(msg) {
+      latest = decodeSnapshot(msg, track, boxes);
+      recvAt = performance.now();
+      stats.snaps++;
+    },
+    stop() {
+      running = false;
+      window.removeEventListener('resize', resize);
+      world.dispose();
+      renderer.dispose();
+    },
+  };
+}

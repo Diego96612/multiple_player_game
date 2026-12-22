@@ -1,0 +1,131 @@
+// 主畫面 → 手機的全場狀態（快照），以及畫面模式、分割畫面版面的計算
+import { makeBoxes } from './engine.js';
+
+const r1 = (v) => Math.round(v * 10) / 10;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+function driftLevel(k, cfg) {
+  if (!k.drifting) return -1;
+  if (k.driftTime >= cfg.driftLevel2) return 2;
+  if (k.driftTime >= cfg.driftLevel1) return 1;
+  return 0;
+}
+
+/** 把比賽狀態轉成 3D 繪圖用的統一格式（主畫面直接用） */
+export function viewFromRace(race) {
+  return {
+    time: race.time,
+    phase: race.phase,
+    karts: race.karts.map((k) => ({
+      id: k.id,
+      x: k.x,
+      y: k.y,
+      angle: k.angle,
+      moveAngle: k.moveAngle,
+      speed: k.speed,
+      boost: k.boostTime > 0,
+      shield: k.shieldTime > 0,
+      finished: k.finished,
+      connected: k.connected || k.bot,
+      drift: driftLevel(k, race.cfg),
+      spinAngle: k.spinTime > 0 ? k.spinAngle : 0,
+    })),
+    boxes: race.boxes,
+    traps: race.traps,
+    orbs: race.orbs,
+  };
+}
+
+/** 壓縮成小小的 JSON，一秒送好幾十次給手機 */
+export function encodeSnapshot(race) {
+  return {
+    kind: 'snap',
+    t: r3(race.time),
+    ph: race.phase,
+    k: race.karts.map((k) => {
+      const flags =
+        (k.boostTime > 0 ? 1 : 0) |
+        (k.shieldTime > 0 ? 2 : 0) |
+        (k.finished ? 4 : 0) |
+        (k.connected || k.bot ? 8 : 0) |
+        ((driftLevel(k, race.cfg) + 1) << 4);
+      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0];
+    }),
+    b: race.boxes.map((b) => (b.active ? '1' : '0')).join(''),
+    tr: race.traps.map((t) => [r1(t.x), r1(t.y)]),
+    o: race.orbs.map((o) => [r1(o.x), r1(o.y)]),
+  };
+}
+
+/** 手機端還原快照；道具箱位置由賽道算出來，不用每次傳 */
+export function decodeSnapshot(msg, track, boxCache = makeBoxes(track)) {
+  const karts = (msg.k || []).map((a) => ({
+    id: a[0],
+    x: a[1],
+    y: a[2],
+    angle: a[3],
+    moveAngle: a[4],
+    speed: a[5],
+    boost: !!(a[6] & 1),
+    shield: !!(a[6] & 2),
+    finished: !!(a[6] & 4),
+    connected: !!(a[6] & 8),
+    drift: ((a[6] >> 4) & 3) - 1,
+    spinAngle: a[7] || 0,
+  }));
+  const bits = msg.b || '';
+  const boxes = boxCache.map((b, i) => ({ x: b.x, y: b.y, active: bits[i] !== '0' }));
+  return {
+    time: msg.t,
+    phase: msg.ph,
+    karts,
+    boxes,
+    traps: (msg.tr || []).map(([x, y]) => ({ x, y })),
+    orbs: (msg.o || []).map(([x, y]) => ({ x, y })),
+  };
+}
+
+/**
+ * 畫面模式
+ * - split：電視分割畫面（每人一格第三人稱）
+ * - phone：每支手機顯示自己的第三人稱，電視顯示全場
+ * - overview：沒有真人（只有電腦），電視顯示全場
+ * @param {number} humans 真人玩家數
+ * @param {'auto'|'split'|'phone'} [pref]
+ */
+export function chooseViewMode(humans, pref = 'auto') {
+  if (humans <= 0) return 'overview';
+  if (pref === 'split' || pref === 'phone') return pref;
+  return humans <= 4 ? 'split' : 'phone';
+}
+
+/**
+ * 分割畫面的格子（CSS 像素，左上角為原點）
+ * 2 人上下分割；3～4 人四宮格（3 人時第 4 格放小地圖）；更多人就排成網格
+ * @returns {{cells:Array<{x:number,y:number,w:number,h:number}>, spare:null|{x:number,y:number,w:number,h:number}}}
+ */
+export function splitLayout(n, w, h) {
+  let cols;
+  let rows;
+  if (n <= 1) {
+    cols = 1;
+    rows = 1;
+  } else if (n === 2) {
+    cols = 1;
+    rows = 2;
+  } else {
+    cols = Math.ceil(Math.sqrt(n));
+    rows = Math.ceil(n / cols);
+  }
+  const cw = w / cols;
+  const ch = h / rows;
+  const cells = [];
+  for (let i = 0; i < Math.max(1, n); i++) {
+    const c = i % cols;
+    const r = Math.floor(i / cols);
+    cells.push({ x: c * cw, y: r * ch, w: cw, h: ch });
+  }
+  const total = cols * rows;
+  const spare = total > n && n > 1 ? { x: (n % cols) * cw, y: Math.floor(n / cols) * ch, w: cw * (total - n), h: ch } : null;
+  return { cells: cells.slice(0, Math.max(1, n)), spare };
+}

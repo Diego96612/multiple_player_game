@@ -1,0 +1,288 @@
+// 主畫面上跑一場比賽：遊戲迴圈、手機輸入、回傳狀態給手機
+import { getTrack } from './tracks.js';
+import { createRace, step, setInput, useItem, setConnected, standings, results, ITEMS, getKart } from './engine.js';
+import { drawTrackLayer, drawFrame } from './render.js';
+import { drawSplitHud } from './hud.js';
+import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
+import { createKartScene, createChaseCamera, updateChaseCamera } from './scene3d.js';
+import { sfx } from '../../sound.js';
+
+const BOT_NAMES = ['電腦阿福', '電腦小美', '電腦阿強', '電腦豆豆', '電腦旺旺', '電腦米粒', '電腦飛飛', '電腦胖虎'];
+
+export function makeBots(count, startId = 10000) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: startId + i,
+    name: BOT_NAMES[i % BOT_NAMES.length] + (i >= BOT_NAMES.length ? Math.floor(i / BOT_NAMES.length) + 1 : ''),
+    color: `hsl(${(i * 47 + 200) % 360}, 25%, 70%)`,
+    bot: true,
+  }));
+}
+
+/**
+ * @param {object} o
+ * @param {HTMLCanvasElement} o.canvas 2D 畫布（全場畫面或分割畫面的資訊層）
+ * @param {HTMLCanvasElement} [o.canvas3d] 3D 畫布（分割畫面用）
+ * @param {any} [o.THREE] Three.js 模組（分割畫面用）
+ * @param {Array<{id:number,name:string,color:string}>} o.players
+ * @param {{trackId:string, laps:number, bots:number, view?:'auto'|'split'|'phone'}} o.settings
+ * @param {(to:number|'all', data:object)=>void} o.send
+ * @param {(res:Array<object>)=>void} o.onEnd
+ * @param {number} [o.simSpeed] 測試用：每一幀跑幾倍
+ */
+export function startKartRace({ canvas, canvas3d, THREE, players, settings, send, onEnd, simSpeed = 1 }) {
+  const track = getTrack(settings.trackId);
+  const all = [...players, ...makeBots(settings.bots || 0)];
+  const race = createRace({ track, players: all, laps: settings.laps });
+  let mode = chooseViewMode(players.length, settings.view);
+  if (mode === 'split' && !(THREE && canvas3d)) mode = 'phone';
+  const ctx = canvas.getContext('2d');
+  const humanOrder = players.map((p) => p.id);
+
+  // 告訴手機這場用什麼畫面：phone = 手機自己顯示 3D，pad = 只當手把
+  const startMessage = {
+    kind: 'race-start',
+    trackId: track.id,
+    laps: race.cfg.laps,
+    view: mode === 'phone' ? 'phone' : 'pad',
+    players: all.map(({ id, name, color }) => ({ id, name, color })),
+  };
+  send('all', startMessage);
+
+  // ---- 分割畫面的 3D ----
+  let renderer = null;
+  let world = null;
+  const cameras = [];
+  if (mode === 'split') {
+    canvas3d.hidden = false;
+    renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true });
+    renderer.setScissorTest(true);
+    world = createKartScene(THREE, { track, players: all, groundCanvas: drawTrackLayer(track, 2, { for3d: true }) });
+    const slotOf = new Map(humanOrder.map((id, i) => [id, i]));
+    world.setLabelLayers(slotOf);
+    humanOrder.forEach((id, i) => {
+      const cam = createChaseCamera(THREE, humanOrder.length > 2 ? 72 : 68);
+      cam.layers.enable(i + 1);
+      cameras.push(cam);
+    });
+  } else if (canvas3d) {
+    canvas3d.hidden = true;
+  }
+  let layer = null;
+  let layerScale = 0;
+  let running = true;
+  let last = performance.now();
+  let acc = 0;
+  let stateTimer = 0;
+  let endTimer = null;
+  const toasts = [];
+  const humanIds = new Set(players.map((p) => p.id));
+
+  function toast(text, color) {
+    toasts.unshift({ text, color, life: 2.5 });
+    if (toasts.length > 3) toasts.pop();
+  }
+
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    if (renderer) {
+      renderer.setPixelRatio(Math.min(1.5, dpr));
+      renderer.setSize(w, h, false);
+    }
+    const want = Math.min(2, Math.max(0.5, (h * dpr) / 900));
+    if (!layer || Math.abs(want - layerScale) > 0.05) {
+      layerScale = want;
+      layer = drawTrackLayer(track, want);
+    }
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function nameOf(id) {
+    return getKart(race, id)?.name ?? '';
+  }
+
+  function handleEvents(events) {
+    for (const e of events) {
+      switch (e.type) {
+        case 'count':
+          sfx.count();
+          send('all', { kind: 'count', value: e.value });
+          break;
+        case 'go':
+          sfx.go();
+          send('all', { kind: 'go' });
+          break;
+        case 'hit':
+          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 300 });
+          sfx.hit();
+          break;
+        case 'item':
+          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 40 });
+          sfx.item();
+          break;
+        case 'boost':
+          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 60 });
+          sfx.boost();
+          break;
+        case 'lap': {
+          const k = getKart(race, e.id);
+          if (e.lap === race.cfg.laps) toast(`${k.name} 進入最後一圈！`, k.color);
+          sfx.lap();
+          break;
+        }
+        case 'finish': {
+          const k = getKart(race, e.id);
+          toast(`${k.name} 第 ${e.place} 名抵達終點！`, k.color);
+          sfx.finish();
+          break;
+        }
+        case 'use':
+          if (e.item === 'orb') toast(`${nameOf(e.id)} 放出追蹤電球`, '#d9b3ff');
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  function pushState() {
+    const order = standings(race);
+    order.forEach((k, i) => {
+      if (!humanIds.has(k.id)) return;
+      send(k.id, {
+        kind: 'race',
+        phase: race.phase,
+        rank: i + 1,
+        total: order.length,
+        lap: k.lap,
+        laps: race.cfg.laps,
+        item: k.item,
+        itemName: k.item ? ITEMS[k.item].name : '',
+        rolling: k.rolling > 0,
+        drift: k.drifting ? (k.driftTime >= race.cfg.driftLevel2 ? 2 : k.driftTime >= race.cfg.driftLevel1 ? 1 : 0) : -1,
+        shield: k.shieldTime > 0,
+        finished: k.finished,
+        place: k.place,
+      });
+    });
+  }
+
+  let snapTimer = 0;
+  function drawSplit(view, time, dt) {
+    const layout = splitLayout(humanOrder.length, view.w, view.h);
+    world.update(viewFromRace(race), time);
+    humanOrder.forEach((id, i) => {
+      const cell = layout.cells[i];
+      const k = getKart(race, id);
+      const cam = cameras[i];
+      cam.aspect = cell.w / cell.h;
+      cam.updateProjectionMatrix();
+      updateChaseCamera(cam, k, dt);
+      const y = view.h - cell.y - cell.h; // WebGL 的原點在左下
+      renderer.setViewport(cell.x, y, cell.w, cell.h);
+      renderer.setScissor(cell.x, y, cell.w, cell.h);
+      renderer.render(world.scene, cam);
+    });
+    if (layout.spare) {
+      const sp = layout.spare;
+      const y = view.h - sp.y - sp.h;
+      renderer.setScissor(sp.x, y, sp.w, sp.h);
+      renderer.setClearColor(0x0d0f1a);
+      renderer.clear();
+    }
+    drawSplitHud(ctx, race, layout, humanOrder, view, time, toasts, layer);
+  }
+
+  function frame(now) {
+    if (!running) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    acc += dt * simSpeed;
+    const fixed = 1 / 60;
+    let guard = 0;
+    while (acc >= fixed && guard < 600) {
+      acc -= fixed;
+      guard++;
+      handleEvents(step(race, fixed));
+      if (race.ended) break;
+    }
+    for (const t of toasts) t.life -= dt;
+    while (toasts.length && toasts[toasts.length - 1].life <= 0) toasts.pop();
+    stateTimer -= dt;
+    if (stateTimer <= 0) {
+      stateTimer = 0.15;
+      pushState();
+    }
+    const dpr = canvas.width / (canvas.clientWidth || 1);
+    const view = { w: canvas.width / dpr, h: canvas.height / dpr };
+    if (mode === 'split') {
+      drawSplit(view, now / 1000, dt);
+    } else {
+      drawFrame(ctx, race, layer, view, now / 1000, toasts);
+    }
+    if (mode === 'phone') {
+      snapTimer -= dt;
+      if (snapTimer <= 0) {
+        snapTimer = 1 / 30;
+        send('all', encodeSnapshot(race));
+      }
+    }
+    if (race.ended && !endTimer) {
+      pushState();
+      endTimer = setTimeout(() => {
+        cleanup();
+        onEnd(results(race));
+      }, 2500);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // 高解析度螢幕：讓繪圖座標用 CSS 像素（只包一次，避免第二場比賽重複放大）
+  if (!ctx.__cssSetTransform) {
+    const origSet = ctx.setTransform.bind(ctx);
+    ctx.setTransform = (a, b, c, d, e, f) => {
+      const dpr = canvas.width / (canvas.clientWidth || 1);
+      origSet(a * dpr, b * dpr, c * dpr, d * dpr, e * dpr, f * dpr);
+    };
+    ctx.__cssSetTransform = true;
+  }
+
+  function cleanup() {
+    running = false;
+    window.removeEventListener('resize', resize);
+    if (renderer) {
+      world.dispose();
+      renderer.dispose();
+      renderer = null;
+      canvas3d.hidden = true;
+    }
+  }
+
+  requestAnimationFrame(frame);
+  pushState();
+
+  return {
+    race,
+    mode,
+    startMessage,
+    input(id, data) {
+      if (!humanIds.has(id) || !data) return;
+      if (data.t === 'ctl') setInput(race, id, { steer: data.s, gas: data.g, brake: data.b, drift: data.d });
+      else if (data.t === 'item') handleEvents(useItem(race, id));
+    },
+    playerLeft(id) {
+      setConnected(race, id, false);
+    },
+    playerBack(id) {
+      setConnected(race, id, true);
+    },
+    stop() {
+      clearTimeout(endTimer);
+      if (running || renderer) cleanup();
+    },
+  };
+}

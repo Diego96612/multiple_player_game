@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TRACKS } from '../../public/games/kart/tracks.js';
+import { createRace, step, CONFIG } from '../../public/games/kart/engine.js';
+import { encodeSnapshot, decodeSnapshot, viewFromRace, chooseViewMode, splitLayout } from '../../public/games/kart/net.js';
+import { smoothKarts } from '../../public/games/kart/phone-view.js';
+
+const P = (n, bot = false) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#fff', bot }));
+
+function racing(n = 3) {
+  const race = createRace({ track: TRACKS[0], players: P(n), seed: 4 });
+  for (let i = 0; i < CONFIG.countdown * 60 + 30; i++) step(race);
+  return race;
+}
+
+test('快照編碼再解碼，位置、角度、狀態都還原得回來', () => {
+  const race = racing();
+  const [a, b, c] = race.karts;
+  a.boostTime = 1;
+  a.drifting = 1;
+  a.driftTime = CONFIG.driftLevel2 + 0.1;
+  b.shieldTime = 2;
+  b.spinTime = 0.5;
+  b.spinAngle = 3.3;
+  c.finished = true;
+  c.connected = false;
+  race.boxes[1].active = false;
+  race.traps.push({ x: 100.123, y: 200.456, owner: 1, age: 0 });
+  race.orbs.push({ x: 300, y: 400, angle: 0, owner: 1, target: null, age: 0 });
+
+  const msg = encodeSnapshot(race);
+  assert.equal(msg.kind, 'snap');
+  // 網路上傳的是 JSON
+  const view = decodeSnapshot(JSON.parse(JSON.stringify(msg)), race.track);
+  assert.equal(view.karts.length, 3);
+  const va = view.karts[0];
+  assert.ok(Math.abs(va.x - a.x) <= 0.05 && Math.abs(va.y - a.y) <= 0.05);
+  assert.ok(Math.abs(va.angle - a.angle) < 0.001);
+  assert.equal(va.boost, true);
+  assert.equal(va.drift, 2);
+  assert.equal(view.karts[1].shield, true);
+  assert.ok(Math.abs(view.karts[1].spinAngle - 3.3) < 0.001);
+  assert.equal(view.karts[2].finished, true);
+  assert.equal(view.karts[2].connected, false);
+  assert.equal(view.karts[0].connected, true);
+  assert.equal(view.boxes.length, race.boxes.length);
+  assert.equal(view.boxes[1].active, false);
+  assert.equal(view.boxes[0].active, true);
+  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5 }]);
+  assert.deepEqual(view.orbs, [{ x: 300, y: 400 }]);
+  assert.equal(view.phase, 'race');
+});
+
+test('沒甩尾的車 drift 為 -1，剛開始甩尾為 0、藍火為 1', () => {
+  const race = racing(1);
+  const k = race.karts[0];
+  assert.equal(decodeSnapshot(encodeSnapshot(race), race.track).karts[0].drift, -1);
+  k.drifting = -1;
+  k.driftTime = 0.1;
+  assert.equal(decodeSnapshot(encodeSnapshot(race), race.track).karts[0].drift, 0);
+  k.driftTime = CONFIG.driftLevel1 + 0.01;
+  assert.equal(decodeSnapshot(encodeSnapshot(race), race.track).karts[0].drift, 1);
+  assert.equal(viewFromRace(race).karts[0].drift, 1);
+});
+
+test('空的快照也能解碼', () => {
+  const v = decodeSnapshot({ kind: 'snap' }, TRACKS[1]);
+  assert.deepEqual(v.karts, []);
+  assert.ok(v.boxes.every((b) => b.active));
+});
+
+test('50 台車的快照大小合理（每秒送 30 次也沒問題）', () => {
+  const race = createRace({ track: TRACKS[0], players: P(50), seed: 1 });
+  const size = JSON.stringify(encodeSnapshot(race)).length;
+  assert.ok(size < 4000, `size=${size}`);
+});
+
+test('viewFromRace 與快照格式一致', () => {
+  const race = racing(2);
+  race.karts[1].spinTime = 0.3;
+  race.karts[1].spinAngle = 1;
+  const v = viewFromRace(race);
+  assert.deepEqual(Object.keys(v.karts[0]).sort(), Object.keys(decodeSnapshot(encodeSnapshot(race), race.track).karts[0]).sort());
+  assert.equal(v.karts[1].spinAngle, 1);
+  assert.equal(v.karts[0].spinAngle, 0);
+});
+
+test('畫面模式：4 人以內分割、超過改手機、沒真人看全場、可手動指定', () => {
+  assert.equal(chooseViewMode(0), 'overview');
+  assert.equal(chooseViewMode(0, 'split'), 'overview');
+  assert.equal(chooseViewMode(1), 'split');
+  assert.equal(chooseViewMode(4), 'split');
+  assert.equal(chooseViewMode(5), 'phone');
+  assert.equal(chooseViewMode(30), 'phone');
+  assert.equal(chooseViewMode(2, 'phone'), 'phone');
+  assert.equal(chooseViewMode(9, 'split'), 'split');
+  assert.equal(chooseViewMode(3, 'weird'), 'split');
+});
+
+test('分割畫面版面', () => {
+  const one = splitLayout(1, 1600, 900);
+  assert.deepEqual(one.cells, [{ x: 0, y: 0, w: 1600, h: 900 }]);
+  assert.equal(one.spare, null);
+
+  const two = splitLayout(2, 1600, 900);
+  assert.deepEqual(two.cells, [{ x: 0, y: 0, w: 1600, h: 450 }, { x: 0, y: 450, w: 1600, h: 450 }]);
+
+  const three = splitLayout(3, 1600, 900);
+  assert.equal(three.cells.length, 3);
+  assert.deepEqual(three.spare, { x: 800, y: 450, w: 800, h: 450 });
+
+  const four = splitLayout(4, 1600, 900);
+  assert.equal(four.spare, null);
+  assert.deepEqual(four.cells[3], { x: 800, y: 450, w: 800, h: 450 });
+
+  const seven = splitLayout(7, 1200, 900);
+  assert.equal(seven.cells.length, 7);
+  assert.deepEqual(seven.spare, { x: 400, y: 600, w: 800, h: 300 });
+  // 格子不重疊、不超出畫面
+  for (const c of seven.cells) {
+    assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1200 + 1e-9 && c.y + c.h <= 900 + 1e-9);
+  }
+
+  assert.equal(splitLayout(0, 100, 100).cells.length, 1);
+});
+
+test('手機端平滑：第一次直接貼上、之後慢慢靠近、距離太遠會瞬移', () => {
+  const shown = new Map();
+  const k = { id: 1, x: 100, y: 100, angle: 0, moveAngle: 0, speed: 100 };
+  // 收到快照 0.1 秒後，預測往前 10
+  let out = smoothKarts([k], shown, 0.1, 0.5);
+  assert.equal(out[0].x, 110);
+  out = smoothKarts([{ ...k, x: 120 }], shown, 0, 0.5);
+  assert.equal(out[0].x, 115);
+  out = smoothKarts([{ ...k, x: 500, angle: 1 }], shown, 0, 0.5);
+  assert.equal(out[0].x, 500);
+  assert.equal(out[0].angle, 1);
+  out = smoothKarts([{ ...k, x: 500, angle: 2 }], shown, 0, 0.5);
+  assert.ok(Math.abs(out[0].angle - 1.5) < 1e-9);
+});
