@@ -181,8 +181,8 @@ test('跟車鏡頭在車子後上方、看向車子前方，轉向時慢慢跟�
 });
 
 test('名字標籤：太近隱藏、遠的維持可讀大小', () => {
-  assert.ok(labelScale(50).x < 0.01);
-  assert.equal(labelScale(100).x, 22);
+  assert.ok(labelScale(110).x < 0.01);
+  assert.equal(labelScale(130).x, 22);
   assert.equal(labelScale(600).x, 54);
   assert.equal(labelScale(5000).x, 110);
   assert.equal(labelScale(600).y, 54 / 4);
@@ -210,7 +210,8 @@ test('車子和鏡頭會跟著地形高低', () => {
 
   const cam = createChaseCamera(THREE);
   updateChaseCamera(cam, { x: 0, y: 0, angle: 0, speed: 0 }, 0.016, { groundAt: () => 12 });
-  assert.equal(cam.position.y, 53);
+  assert.equal(cam.position.y, 68);
+  assert.ok(cam.position.x <= -95, '鏡頭離車子夠遠');
   // 地面突然變高也不會鑽進去
   updateChaseCamera(cam, { x: 0, y: 0, angle: 0, speed: 0 }, 0.016, { groundAt: () => 60 });
   assert.ok(cam.position.y >= 69);

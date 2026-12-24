@@ -242,6 +242,18 @@ test('賽道夠寬：每條至少有車身的 6 倍寬', () => {
   for (const track of TRACKS) assert.ok(track.width >= 170 && track.width >= CONFIG.kartRadius * 2 * 6, `${track.id} ${track.width}`);
 });
 
+test('賽道以直道和大彎為主：直道過半，一圈最多 9 個彎，沒有急彎', () => {
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  for (const track of TRACKS) {
+    const { pts, n, spacing } = track;
+    const radius = pts.map((_, i) => (6 * spacing) / Math.max(1e-6, Math.abs(wrap(pts[(i + 3) % n].angle - pts[(i - 3 + n) % n].angle))));
+    const corners = radius.filter((r, i) => r < 500 && radius[(i - 1 + n) % n] >= 500).length;
+    assert.ok(radius.filter((r) => r > 900).length > n / 2, `${track.id} 直道太少`);
+    assert.ok(corners <= 9, `${track.id} 有 ${corners} 個彎`);
+    assert.ok(Math.min(...radius) > 100, `${track.id} 最急的彎 ${Math.min(...radius)}`);
+  }
+});
+
 test('護欄不會擋到別段路，也不會突然凸出來', () => {
   for (const track of TRACKS) {
     const half = track.width / 2;

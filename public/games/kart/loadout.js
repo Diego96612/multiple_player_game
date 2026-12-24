@@ -114,7 +114,7 @@ export function statsOf(loadout) {
 
 /** 每 1 點數值的影響。極速遠比其他項目有效，所以給得最小（tests/tools/balance.mjs 可重新量） */
 export const PER_POINT = Object.freeze({
-  speed: 0.008,
+  speed: 0.005,
   accel: 0.04,
   handling: 0.02,
   grip: 0.03,

@@ -104,7 +104,7 @@ export function paint(THREE, w, h, at) {
 export function fadeNear(material) {
   material.transparent = true;
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a *= mix( 0.12, 1.0, smoothstep( 70.0, 130.0, 1.0 / gl_FragCoord.w ) );');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a *= mix( 0.12, 1.0, smoothstep( 100.0, 165.0, 1.0 / gl_FragCoord.w ) );');
   };
   material.customProgramCacheKey = () => 'fade-near';
   return material;

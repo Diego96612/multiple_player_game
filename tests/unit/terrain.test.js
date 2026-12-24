@@ -84,9 +84,9 @@ test('立體交叉：霓虹高架從下層路面上方跨過去，可以用高�
 test('水：海灣有潟湖和外海，森林和山城有池塘，霓虹沒有水', () => {
   assert.ok(waterDepth(bay, 1300, 720) > 0);
   assert.ok(waterDepth(bay, 1500, 2100) > 0);
-  assert.ok(groundHeight(bay, 1560, 740) > 0, '燈塔的小島在水面上');
-  assert.ok(waterDepth(forest, 960, 1020) > 0);
-  assert.ok(waterDepth(lantern, 480, 1240) > 0);
+  assert.ok(groundHeight(bay, 1560, 720) > 0, '燈塔的小島在水面上');
+  assert.ok(waterDepth(forest, 610, 880) > 0);
+  assert.ok(waterDepth(lantern, 640, 1220) > 0);
   assert.equal(groundHeight(neon, 960, 1000) <= 0, true);
   assert.ok(waterLine(neon, 400, 450) < 0);
   assert.equal(rideHeight(bay, 1300, 720), WATER_LEVEL - 2, '開進水裡只會沉一點');

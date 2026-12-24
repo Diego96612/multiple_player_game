@@ -239,17 +239,17 @@ function standSpot(track) {
 }
 
 const LANDMARKS = {
-  water: [{ type: 'lighthouse', x: 1560, y: 740, r: 34, angle: 0 }, { type: 'palace', x: 2935, y: 890, r: 96, angle: -0.5 }],
+  water: [{ type: 'lighthouse', x: 1560, y: 720, r: 34, angle: 0 }, { type: 'palace', x: 2590, y: 610, r: 96, angle: -0.5 }],
   trees: [
-    { type: 'greattree', x: 1090, y: 1360, r: 96, angle: 0 },
-    { type: 'cabin', x: 1330, y: 650, r: 48, angle: 0.4 }, { type: 'cabin', x: 2690, y: 1200, r: 48, angle: -0.6 },
-    { type: 'cabin', x: 1720, y: 740, r: 48, angle: 1.1 }, { type: 'tent', x: 470, y: 790, r: 30, angle: 0.9 },
-    { type: 'tent', x: 600, y: 890, r: 30, angle: 2.1 }, { type: 'tent', x: 440, y: 920, r: 30, angle: 0.2 },
+    { type: 'greattree', x: 2300, y: 880, r: 96, angle: 0 },
+    { type: 'cabin', x: 1260, y: 660, r: 48, angle: 0.4 }, { type: 'cabin', x: 2580, y: 1230, r: 48, angle: -0.6 },
+    { type: 'cabin', x: 2300, y: 500, r: 48, angle: 1.1 }, { type: 'tent', x: 560, y: 1190, r: 30, angle: 0.9 },
+    { type: 'tent', x: 690, y: 1170, r: 30, angle: 2.1 }, { type: 'tent', x: 620, y: 1310, r: 30, angle: 0.2 },
   ],
-  neon: [{ type: 'wheel', x: 560, y: 470, r: 100, angle: 0 }, { type: 'tower', x: 2580, y: 440, r: 60, angle: 0 }, { type: 'opera', x: 850, y: 1340, r: 92, angle: 0 }],
+  neon: [{ type: 'wheel', x: 660, y: 480, r: 100, angle: 0 }, { type: 'tower', x: 2560, y: 1080, r: 60, angle: 0 }, { type: 'opera', x: 720, y: 1180, r: 92, angle: 0 }],
   lantern: [
-    { type: 'temple', x: 1870, y: 1170, r: 120, angle: 0 }, { type: 'pavilion', x: 480, y: 1240, r: 26, angle: 0 },
-    { type: 'pagoda', x: 1190, y: 420, r: 56, angle: 0.3 },
+    { type: 'temple', x: 1830, y: 1120, r: 120, angle: 0 }, { type: 'pavilion', x: 640, y: 1220, r: 26, angle: 0 },
+    { type: 'pagoda', x: 1210, y: 420, r: 56, angle: 0.3 },
   ],
 };
 
@@ -287,13 +287,13 @@ export function waterLine(track, x, y) {
     return Math.max(lagoon, inlet, y - southCoast(x), 40 + wobble(x, 0, 12, 50) - y);
   }
   if (deco === 'trees') {
-    const pond = 125 - Math.hypot((x - 960) / 1.2, y - 1020);
+    const pond = 125 - Math.hypot((x - 610) / 1.2, y - 880);
     const river = y < 430 ? 62 - Math.abs(x - 1850 - Math.sin(y / 130) * 26) : -1e4;
     const tarn = 100 - Math.hypot(x - 1845, y - 400);
     return Math.max(pond, river, tarn) + wobble(x, y, 9, 40);
   }
   if (deco === 'lantern') {
-    const pond = 130 - Math.hypot((x - 480) / 1.25, y - 1240) + wobble(x, y, 9, 34);
+    const pond = 130 - Math.hypot((x - 640) / 1.25, y - 1220) + wobble(x, y, 9, 34);
     return Math.max(pond, y - 2060 - wobble(x / 2, 0, 12, 90));
   }
   return -1e4;

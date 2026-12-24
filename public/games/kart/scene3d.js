@@ -11,7 +11,7 @@ import { effectModels, flyingModels, trapModels } from './item-models.js';
 
 /** 名字標籤依鏡頭距離的大小（寬:高 = 4:1） */
 export function labelScale(dist) {
-  if (dist < 90) return { x: 0.0001, y: 0.0001, z: 1 };
+  if (dist < 124) return { x: 0.0001, y: 0.0001, z: 1 };
   const w = Math.max(22, Math.min(110, dist * 0.09));
   return { x: w, y: w / 4, z: 1 };
 }
@@ -396,7 +396,7 @@ const lerpTo = (a, b, t) => a + (b - a) * t;
 
 /** 速度越快，鏡頭拉越遠、看越廣，才來得及反應 */
 export function cameraFor(cc) {
-  return cc === 300 ? { fov: 3, view: { dist: 71, look: 56, follow: 4.8 } } : { fov: 0, view: {} };
+  return cc === 300 ? { fov: 3, view: { dist: 108, height: 58, look: 74, follow: 4.8 } } : { fov: 0, view: {} };
 }
 
 /** 跟在車子後面的鏡頭 */
@@ -413,7 +413,7 @@ export function createChaseCamera(THREE, fov = 70) {
  * @param {{x:number,y:number,angle:number,speed:number}} kart
  * @param {number} dt
  */
-export function updateChaseCamera(cam, kart, dt, { dist = 66, height = 41, look = 45, follow = 4, groundAt = null } = {}) {
+export function updateChaseCamera(cam, kart, dt, { dist = 100, height = 56, look = 62, follow = 4, groundAt = null } = {}) {
   const ud = cam.userData;
   if (ud.yaw == null) ud.yaw = kart.angle;
   let d = kart.angle - ud.yaw;

@@ -572,18 +572,18 @@ export function buildLantern(ctx) {
     pool.push({ x: p.x, y: p.y, h: p.z + 1.1, rot: -p.angle, tilt: Math.atan2(pts[(i + 5) % n].z - pts[(i - 5 + n) % n].z, track.spacing * 10), size: 150 });
     for (let k = 0; k <= 8; k++) {
       const s = lerp(-1, 1, k / 8);
-      const h = p.z + 62 + 14 * s * s;
+      const h = p.z + 90 + 14 * s * s;
       const at = [p.x + p.nx * s * w, h, p.y + p.ny * s * w];
       if (k > 0 && k < 8) strings.push({ x: at[0], y: at[2], h: h - 8, size: 0.75 });
       if (k < 8) {
         const s2 = lerp(-1, 1, (k + 1) / 8);
         const a = new THREE.Vector3(...at);
-        const b = new THREE.Vector3(p.x + p.nx * s2 * w, p.z + 62 + 14 * s2 * s2, p.y + p.ny * s2 * w);
+        const b = new THREE.Vector3(p.x + p.nx * s2 * w, p.z + 90 + 14 * s2 * s2, p.y + p.ny * s2 * w);
         ropes.push(a, b);
       }
     }
   }
-  group.add(instances(THREE, new THREE.CylinderGeometry(1.4, 1.8, 82, 6).translate(0, 41, 0), new THREE.MeshLambertMaterial({ color: 0x7c2a22 }), poles, { name: 'poles' }));
+  group.add(instances(THREE, new THREE.CylinderGeometry(1.5, 2.1, 110, 6).translate(0, 55, 0), new THREE.MeshLambertMaterial({ color: 0x7c2a22 }), poles, { name: 'poles' }));
   group.add(instances(THREE, lanternGeo, glow, strings, { shadow: false, name: 'lanterns' }));
   const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ropes), new THREE.LineBasicMaterial({ color: 0x3a1a14 }));
   group.add(lines);
