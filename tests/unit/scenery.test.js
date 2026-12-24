@@ -24,10 +24,10 @@ const names = (world) => {
 
 test('四條賽道、三種畫質都能建出完整場景，每台車一個模型', () => {
   const special = {
-    bay: ['water', 'lighthouse', 'palm-crowns', 'houses', 'parasols', 'buoys', 'shops', 'boat', 'liner', 'dolphin', 'gull', 'suspension', 'seawall', 'undersea', 'coral', 'fish', 'waterfall', 'balloon'],
-    forest: ['water', 'pine-crowns', 'cabin', 'tent', 'rocks', 'suspension', 'crystals', 'portal', 'tunnel-hill', 'mushrooms', 'flowers', 'windmill', 'fireflies', 'waterfall'],
-    neon: ['city', 'wheel', 'tower', 'lamps', 'rail', 'piers', 'tram', 'fireworks', 'tunnel-roof'],
-    lantern: ['water', 'temple', 'pavilion', 'teahouses', 'windows', 'lanterns', 'sky-lanterns', 'cherry-crowns', 'stone-lanterns', 'portal', 'tunnel-lanterns', 'waterfall'],
+    bay: ['water', 'lighthouse', 'palace', 'festoons', 'festoon-lights', 'ad-frames', 'palm-crowns', 'houses', 'parasols', 'buoys', 'shops', 'boat', 'liner', 'dolphin', 'gull', 'suspension', 'seawall', 'undersea', 'coral', 'fish', 'waterfall', 'balloon'],
+    forest: ['water', 'pine-crowns', 'cabin', 'tent', 'great-tree', 'festoons', 'festoon-lights', 'ad-frames', 'portal-trim', 'rocks', 'suspension', 'crystals', 'portal', 'tunnel-hill', 'mushrooms', 'flowers', 'windmill', 'fireflies', 'waterfall'],
+    neon: ['city', 'lotus-hall', 'festoon-lights', 'ad-frames', 'wheel', 'tower', 'lamps', 'rail', 'piers', 'tram', 'fireworks', 'tunnel-roof'],
+    lantern: ['water', 'temple', 'pavilion', 'pagoda', 'dragon', 'dragon-head', 'ad-frames', 'portal-trim', 'teahouses', 'windows', 'lanterns', 'sky-lanterns', 'cherry-crowns', 'stone-lanterns', 'portal', 'tunnel-lanterns', 'waterfall'],
   };
   for (const track of TRACKS) {
     for (const quality of ['high', 'mid', 'low']) {

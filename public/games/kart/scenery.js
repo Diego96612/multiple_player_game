@@ -6,9 +6,10 @@ import {
 } from './terrain.js';
 import * as tex from './textures.js';
 import * as model from './models.js';
+import * as ornate from './ornate.js';
 import { CHEER, FONT, SWAY, animate, glowing, instances, paint, pick, ribbon, signTexture, wordTexture } from './parts.js';
 import { buildRoad } from './road.js';
-import { buildBay, buildCity, buildForest, buildGates, buildLantern } from './themes.js';
+import { buildBay, buildCity, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 
 export { ribbon };
 
@@ -362,7 +363,7 @@ function buildUndergrowth(ctx) {
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.5, rot: p.k * 6.28 }));
   const bushes = spots.filter((_, i) => i % 3 !== 0).map((p) => ({ ...p, size: 11 + p.k * 13 }));
   const rocks = spots.filter((_, i) => i % 3 === 0).map((p) => ({ ...p, size: 3 + p.k ** 3 * 17, h: p.h - 1 }));
-  group.add(instances(THREE, model.bush(THREE), animate(new THREE.MeshLambertMaterial({ map: ctx.leafMap, vertexColors: true, side: THREE.DoubleSide }), clock, SWAY.replace('0.018', '0.05')), bushes, { color: (p) => pick(forest ? [0x7d9a48, 0x97a04a, 0x6a8a44] : [0x86ad4e, 0x74a047, 0x9ab85a], p.k), name: 'bushes' }));
+  group.add(instances(THREE, model.bush(THREE, q.crowd === 1 ? 1 : 0), animate(new THREE.MeshLambertMaterial({ map: ctx.leafMap, vertexColors: true, side: THREE.DoubleSide }), clock, SWAY.replace('0.018', '0.05')), bushes, { color: (p) => pick(forest ? [0x7d9a48, 0x97a04a, 0x6a8a44] : [0x86ad4e, 0x74a047, 0x9ab85a], p.k), name: 'bushes' }));
   group.add(instances(THREE, model.rock(THREE, q.crowd === 1 ? 2 : 1), new THREE.MeshLambertMaterial({ vertexColors: true }), rocks, { color: (p) => pick([0x9a958a, 0x847f76, 0xaaa496], p.k), name: 'rocks' }));
 }
 
@@ -401,7 +402,7 @@ function buildTrackside(ctx) {
   const span = track.width + 44;
   const arch = new THREE.Group();
   arch.name = 'gantry';
-  const frame = new THREE.Mesh(model.gantry(THREE, span, neon), solid);
+  const frame = new THREE.Mesh(model.gantry(THREE, span, neon, ornate.gantryCrown(THREE, span, neon)), solid);
   frame.castShadow = true;
   arch.add(frame);
   const banner = signTexture(THREE, 1024, 112, (c2, w, h) => {
@@ -434,7 +435,7 @@ function buildTrackside(ctx) {
 
   // 看台與觀眾
   const stand = landmarks.find((m) => m.type === 'stand');
-  const { geo, seats } = model.grandstand(THREE, neon);
+  const { geo, seats } = model.grandstand(THREE, neon, (y) => ornate.standCanopy(THREE, y, neon));
   const seat = new THREE.Group();
   seat.name = 'grandstand';
   const building = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
@@ -464,7 +465,7 @@ function buildTrackside(ctx) {
       const [x, y] = at(half + 74);
       if (isFree(x, y, 40)) boards.push({ x, y, h: groundHeight(track, x, y), rot: facing, flip: side > 0 });
     }
-    for (const step of [0, 0.5]) {
+    for (const step of q.crowd === 1 ? [0, 0.5] : i % 2 ? [] : [0]) {
       const [x, y] = at(half + 62);
       const tx = x + Math.cos(p.angle) * step * track.spacing;
       const ty = y + Math.sin(p.angle) * step * track.spacing;
@@ -499,6 +500,7 @@ function buildTrackside(ctx) {
   const lit = neon || lantern;
   const ads = (neon ? NEON_ADS : lantern ? LANTERN_ADS : ADS).map(([text, back, front]) => wordTexture(THREE, 512, lit ? 256 : 112, text, { back, front, glow: neon, size: lit ? 150 : 74 }));
   const gap = Math.floor(n / 24);
+  const frames = [];
   for (let i = Math.floor(gap / 2), k = 0; i < n; i += gap) {
     if (pts[i].wall || Math.abs(corner[i]) > 0.3) continue;
     const p = pts[i];
@@ -508,15 +510,18 @@ function buildTrackside(ctx) {
       if (!isFree(x, y, 36)) continue;
       const mat = lit ? new THREE.MeshBasicMaterial({ map: ads[k % ads.length], toneMapped: false }) : new THREE.MeshLambertMaterial({ map: ads[k % ads.length] });
       const turn = -p.angle + (side > 0 ? Math.PI : 0);
+      frames.push({ x, y, h: groundHeight(track, x, y) + (lit ? 36 : 14), rot: turn });
       // 兩面都貼，從背面看字才不會左右顛倒
       for (const back of [0, Math.PI]) {
-        put(new THREE.PlaneGeometry(74, lit ? 37 : 16), x, y, turn + back, groundHeight(track, x, y) + (lit ? 36 : 11), mat).name = 'ad';
+        put(new THREE.PlaneGeometry(74, lit ? 37 : 16), x, y, turn + back, groundHeight(track, x, y) + (lit ? 36 : 14), mat).name = 'ad';
       }
       if (lit) for (const dx of [-26, 26]) put(new THREE.CylinderGeometry(1, 1, 22, 6), x + Math.cos(p.angle) * dx, y + Math.sin(p.angle) * dx, 0, groundHeight(track, x, y) + 9, new THREE.MeshLambertMaterial({ color: neon ? 0x3a3d55 : 0x5a2a20 }));
       k++;
       break;
     }
   }
+
+  group.add(instances(THREE, ornate.signFrame(THREE, 74, lit ? 37 : 16, neon ? 0x5a4fc0 : lantern ? 0x9a2c22 : deco === 'trees' ? 0x7a5030 : 0x2f8f96), solid, frames, { name: 'ad-frames' }));
 
   // 世界邊界的圍欄（場地到這裡為止）；水面上改用浮球
   const posts = [];
@@ -536,7 +541,7 @@ function buildTrackside(ctx) {
     edge(-5, y, Math.PI / 2);
     edge(WORLD.w + 5, y, Math.PI / 2);
   }
-  group.add(instances(THREE, model.fence(THREE, neon ? 0x4a4e74 : deco === 'trees' ? 0x8a6a48 : deco === 'lantern' ? 0xa8382c : 0xf1ede2), solid, posts, { name: 'fence' }));
+  group.add(instances(THREE, ornate.balustrade(THREE, neon ? 0x4a4e74 : deco === 'trees' ? 0x8a6a48 : deco === 'lantern' ? 0xa8382c : 0xf1ede2, q.crowd === 1), solid, posts, { name: 'fence' }));
   if (buoys.length) {
     group.add(instances(THREE, new THREE.SphereGeometry(1, 8, 5), new THREE.MeshLambertMaterial({ color: 0xffffff }), buoys, { color: (_, i) => (i % 2 ? 0xffffff : 0xf0562f), shadow: false, name: 'buoys' }));
   }
@@ -580,6 +585,7 @@ export function buildScenery(THREE, track, quality = 'high') {
 
   buildTrackside(ctx);
   buildGates(ctx);
+  buildFestoons(ctx);
   const wild = deco === 'trees';
   const far = scatter(track, {
     seed: 410, count: neon ? 0 : q.farTrees * 5, clear: 60, box: [-1100, -1100, WORLD.w + 1100, WORLD.h + 1100],

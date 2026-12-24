@@ -186,9 +186,9 @@ test('跑出賽道會變慢', () => {
   const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
   skipCountdown(race);
   const k = race.karts[0];
-  k.x = 1500;
-  k.y = 1430; // 兩段路中間的草地
-  k.seg = 0;
+  // 路環中間的大片草地，往前 240 單位都碰不到路
+  const near = nearestOnTrack(race.track, 300, 850);
+  Object.assign(k, { x: 300, y: 850, z: race.track.pts[near.seg].z, seg: near.seg });
   k.angle = 0;
   k.moveAngle = 0;
   setInput(race, 1, { gas: true });
@@ -588,7 +588,7 @@ const lineUp = (n, gap = 8, track = TRACKS[1]) => {
   const race = createRace({ track, players: P(n), seed: 1 });
   race.phase = 'race';
   race.karts.forEach((k, i) => {
-    const seg = 200 + i * gap;
+    const seg = 60 + i * gap; // 起跑後的直線，沒有加速板
     const p = track.pts[seg];
     Object.assign(k, { x: p.x, y: p.y, z: p.z, seg, angle: p.angle, moveAngle: p.angle, progress: seg });
   });

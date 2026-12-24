@@ -68,7 +68,9 @@ test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回�
   assert.match(await a.textContent('#lapText'), /圈 1\/1/);
 
   // 電腦玩家跑完後有 30 秒（加速中）倒數，比賽結束
-  await screen.waitForFunction(() => window.__party.phase === 'results', null, { timeout: 30000 });
+  // 沒有顯示卡時每一格要畫很久，縮小視窗才不會等太久
+  await screen.setViewportSize({ width: 480, height: 270 });
+  await screen.waitForFunction(() => window.__party.phase === 'results', null, { timeout: 45000 });
   const rows = await screen.$$eval('#resultList li', (els) => els.map((e) => e.textContent));
   assert.equal(rows.length, 4);
   assert.match(rows[0], /電腦/);

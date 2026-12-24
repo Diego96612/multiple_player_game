@@ -201,14 +201,18 @@ function standSpot(track) {
 }
 
 const LANDMARKS = {
-  water: [{ type: 'lighthouse', x: 1560, y: 740, r: 34, angle: 0 }],
+  water: [{ type: 'lighthouse', x: 1560, y: 740, r: 34, angle: 0 }, { type: 'palace', x: 2935, y: 890, r: 96, angle: -0.5 }],
   trees: [
-    { type: 'cabin', x: 1290, y: 1330, r: 48, angle: 0.4 }, { type: 'cabin', x: 2640, y: 780, r: 48, angle: -0.6 },
-    { type: 'cabin', x: 2010, y: 1330, r: 48, angle: 1.1 }, { type: 'tent', x: 880, y: 1075, r: 30, angle: 0.9 },
-    { type: 'tent', x: 1010, y: 1010, r: 30, angle: 2.1 }, { type: 'tent', x: 960, y: 640, r: 30, angle: 0.2 },
+    { type: 'greattree', x: 1090, y: 1360, r: 96, angle: 0 },
+    { type: 'cabin', x: 1330, y: 650, r: 48, angle: 0.4 }, { type: 'cabin', x: 2690, y: 1200, r: 48, angle: -0.6 },
+    { type: 'cabin', x: 1720, y: 740, r: 48, angle: 1.1 }, { type: 'tent', x: 470, y: 790, r: 30, angle: 0.9 },
+    { type: 'tent', x: 600, y: 890, r: 30, angle: 2.1 }, { type: 'tent', x: 440, y: 920, r: 30, angle: 0.2 },
   ],
-  neon: [{ type: 'wheel', x: 2560, y: 1180, r: 100, angle: 0 }, { type: 'tower', x: 960, y: 1240, r: 60, angle: 0 }],
-  lantern: [{ type: 'temple', x: 1880, y: 1200, r: 120, angle: 0 }, { type: 'pavilion', x: 480, y: 1240, r: 26, angle: 0 }],
+  neon: [{ type: 'wheel', x: 560, y: 470, r: 100, angle: 0 }, { type: 'tower', x: 2580, y: 440, r: 60, angle: 0 }, { type: 'opera', x: 850, y: 1340, r: 92, angle: 0 }],
+  lantern: [
+    { type: 'temple', x: 1870, y: 1170, r: 120, angle: 0 }, { type: 'pavilion', x: 480, y: 1240, r: 26, angle: 0 },
+    { type: 'pagoda', x: 1190, y: 420, r: 56, angle: 0.3 },
+  ],
 };
 
 const infoCache = new WeakMap();
@@ -245,7 +249,7 @@ export function waterLine(track, x, y) {
     return Math.max(lagoon, inlet, y - southCoast(x), 40 + wobble(x, 0, 12, 50) - y);
   }
   if (deco === 'trees') {
-    const pond = 135 - Math.hypot((x - 850) / 1.2, y - 860);
+    const pond = 125 - Math.hypot((x - 960) / 1.2, y - 1020);
     const river = y < 430 ? 62 - Math.abs(x - 1850 - Math.sin(y / 130) * 26) : -1e4;
     const tarn = 100 - Math.hypot(x - 1845, y - 400);
     return Math.max(pond, river, tarn) + wobble(x, y, 9, 40);

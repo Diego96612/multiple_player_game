@@ -3,6 +3,7 @@ import { WORLD } from './tracks.js';
 import { WATER_LEVEL, groundHeight, lerp, outside, rand, scatter, smooth, trackDistance, trackInfo, waterLine } from './terrain.js';
 import * as tex from './textures.js';
 import * as model from './models.js';
+import * as ornate from './ornate.js';
 import { SWAY, animate, glowing, instances, paint, pick, ribbon, wordTexture } from './parts.js';
 
 const TRAM = { z: 760, h: 196 };
@@ -152,7 +153,9 @@ const facing = (track, p) => {
 export function buildBay(ctx) {
   const { THREE, track, group, put, tick } = ctx;
   const house = trackInfo(track).landmarks.find((m) => m.type === 'lighthouse');
-  put(model.lighthouse(THREE), house.x, house.y, 0, house.z - 1).name = 'lighthouse';
+  put(ornate.spiralLighthouse(THREE), house.x, house.y, 0, house.z - 1).name = 'lighthouse';
+  const castle = trackInfo(track).landmarks.find((m) => m.type === 'palace');
+  put(ornate.palace(THREE), castle.x, castle.y, castle.angle, castle.z).name = 'palace';
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   // 沙灘傘
@@ -161,13 +164,13 @@ export function buildBay(ctx) {
   const kinds = [[0xe8503a, 0xfdf6e8], [0x2d8fc4, 0xfdf6e8], [0xf2b632, 0xfdf6e8]];
   kinds.forEach(([a, b], i) => {
     const list = beach.filter((_, k) => k % 3 === i);
-    if (list.length) group.add(instances(THREE, model.parasol(THREE, a, b), paintMat, list, { name: 'parasols' }));
+    if (list.length) group.add(instances(THREE, ornate.frillParasol(THREE, a, b), paintMat, list, { name: 'parasols' }));
   });
 
   // 海灘商店街
-  const shops = plots(track, { seed: 630, count: 1500, clear: 34, gap: 62, max: 26, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
+  const shops = plots(track, { seed: 630, count: 1500, clear: 34, gap: 62, max: ctx.q.crowd < 1 ? 13 : 26, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.15 }));
-  group.add(instances(THREE, model.beachShop(THREE), ctx.solid, shops, { color: (p) => pick([0xffd166, 0x7fd8c8, 0xff9aa2, 0x9ad0f5, 0xffffff], p.k), name: 'shops' }));
+  group.add(instances(THREE, ornate.shellShop(THREE), ctx.solid, shops, { color: (p) => pick([0xffd166, 0x7fd8c8, 0xff9aa2, 0x9ad0f5, 0xffffff], p.k), name: 'shops' }));
 
   // 帆船：潟湖裡幾艘、外海幾艘，隨波搖晃
   const boatGeo = model.sailboat(THREE);
@@ -223,10 +226,13 @@ export function buildBay(ctx) {
 
   // 山坡上的小鎮
   const homes = plots(track, {
-    seed: 620, count: 2600, clear: 44, gap: 72, max: 130, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
+    seed: 620, count: 2600, clear: 44, gap: 72, max: ctx.q.crowd < 1 ? 52 : 130, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
     test: (p) => p.s < -110 && outside(p.x, p.y) < 430,
   }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 5, rot: facing(track, p), size: 0.95 + p.k * 0.5 }));
-  group.add(instances(THREE, model.house(THREE), ctx.solid, homes, { color: (p) => pick([0xffffff, 0xf6e6c4, 0xf3d2bd, 0xd9e6ee, 0xffe0a8], rand(Math.round(p.x), 3)), name: 'houses' }));
+  for (const style of [0, 1, 2]) {
+    const list = homes.filter((_, i) => i % 3 === style);
+    group.add(instances(THREE, ornate.villa(THREE, style), ctx.solid, list, { color: (p) => pick([0xffffff, 0xfff0d2, 0xffe2cf, 0xe2f0f6, 0xffeabc], rand(Math.round(p.x), 3)), name: 'houses' }));
+  }
 
   waterfall(ctx, [1500, 250], [1600, 250], 46);
   buildBalloons(ctx, [[0xe8503a, 0xfff3dc], [0x2d8fc4, 0xf6d34a], [0x7a5fc4, 0xffe9b8]], [[900, -500, 430, 150], [2500, -520, 420, 130], [-400, 700, 390, 130], [1500, 1130, 330, 90], [3500, 900, 420, 140]]);
@@ -235,8 +241,12 @@ export function buildBay(ctx) {
 export function buildForest(ctx) {
   const { THREE, track, group, put, tick } = ctx;
   for (const m of trackInfo(track).landmarks) {
-    if (m.type === 'cabin') put(model.cabin(THREE), m.x, m.y, -m.angle, m.z).name = 'cabin';
-    if (m.type === 'tent') put(model.tent(THREE, m.angle > 1 ? 0x3f86a8 : 0xe2872f), m.x, m.y, -m.angle, m.z).name = 'tent';
+    if (m.type === 'cabin') put(ornate.storyCabin(THREE), m.x, m.y, -m.angle, m.z).name = 'cabin';
+    if (m.type === 'greattree') {
+      put(ornate.greatTree(THREE, ctx.q.crowd === 1), m.x, m.y, 0, m.z).name = 'great-tree';
+      put(ornate.greatTreeLights(THREE), m.x, m.y, 0, m.z, glowing(THREE)).castShadow = false;
+    }
+    if (m.type === 'tent') put(ornate.festivalTent(THREE, m.angle > 1 ? 0x3f86a8 : 0xe2872f), m.x, m.y, -m.angle, m.z).name = 'tent';
   }
 
   // 吊橋下的峽谷瀑布
@@ -244,8 +254,10 @@ export function buildForest(ctx) {
   waterfall(ctx, [1690, 120], [1800, 120], 44);
 
   // 巨大蘑菇
-  const caps = plots(track, { seed: 660, count: 700, clear: 40, gap: 90, max: 34 }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: p.k * 6, size: 0.5 + p.k * 0.9 }));
-  group.add(instances(THREE, model.mushroom(THREE), ctx.solid, caps, { color: (p) => pick([0xff6b57, 0xffb347, 0xc98bff, 0xff8fb0], p.k), name: 'mushrooms' }));
+  const caps = plots(track, { seed: 660, count: 700, clear: 40, gap: 90, max: ctx.q.crowd < 1 ? 16 : 34 }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: p.k * 6, size: 0.5 + p.k * 0.9 }));
+  [0xff6b57, 0xffa238, 0xb070ff, 0xff7aa5].forEach((color, i) => {
+    group.add(instances(THREE, ornate.bellMushroom(THREE, color), ctx.solid, caps.filter((_, k) => k % 4 === i), { name: 'mushrooms' }));
+  });
 
   // 花田
   const blooms = scatter(track, { seed: 670, count: 5200, clear: 18, test: (p) => p.d < 240 }).slice(0, ctx.q.crowd < 1 ? 500 : 1300)
@@ -258,11 +270,11 @@ export function buildForest(ctx) {
 
   // 山坡風車
   const mills = plots(track, { seed: 680, count: 500, clear: 60, gap: 320, max: 6, test: (p) => p.d < 260 }).map((p) => {
-    const { body, sails } = model.windmill(THREE);
+    const { body, sails } = ornate.petalMill(THREE);
     const h = groundHeight(track, p.x, p.y) - 3;
     const turn = facing(track, p);
     put(body, p.x, p.y, turn, h).name = 'windmill';
-    const s = put(sails, p.x + Math.sin(turn) * 26, p.y + Math.cos(turn) * 26, turn, h + 74);
+    const s = put(sails, p.x + Math.sin(turn) * 28, p.y + Math.cos(turn) * 28, turn, h + 74);
     s.castShadow = false;
     return s;
   });
@@ -366,42 +378,34 @@ export function buildCity(ctx) {
       const tall = rand(id, 705) ** 2.4;
       const h = Math.round((60 + smooth(60, 900, out) * 150 + tall * lerp(110, 430, smooth(60, 800, out))) / 13) * 13;
       list.push({ id, x: bx, z: bz, w: 66 + rand(id, 706) * 34, d: 66 + rand(id, 707) * 34, h, color: pick([0x59608a, 0x6a5f8c, 0x4c5a78, 0x70667e], rand(id, 708)) });
-      if (tall > 0.4) list.push({ id: id + 9000, x: bx, z: bz, w: 40, d: 40, h: h + 52, color: 0x4c5a78 });
+      
     }
   }
-  const walls = tex.facade(THREE, q.small);
-  const city = new THREE.Mesh(model.buildings(THREE, list), new THREE.MeshLambertMaterial({ map: walls.map, emissiveMap: walls.glow, emissive: 0xffffff, emissiveIntensity: 0.95, vertexColors: true }));
+  // 有招牌的樓用八角塔，牌子才貼得住
+  const faces = list.filter((b) => outside(b.x, b.z) < 260 && b.h > 50).filter((_, i) => i % 3 === 0);
+  for (const b of faces) b.sign = true;
+  if (q.crowd < 1) for (const b of list) b.plain = !b.sign && outside(b.x, b.z) > 60;
+  const colors = [0xff3df5, 0x30f2ff, 0xffa63d, 0x8d6bff];
+  const skyline = ornate.towers(THREE, list, colors);
+  const facade = tex.facade(THREE, q.small);
+  const city = new THREE.Mesh(skyline.walls, new THREE.MeshLambertMaterial({ map: facade.map, emissiveMap: facade.glow, emissive: 0xffffff, emissiveIntensity: 0.95, vertexColors: true, side: THREE.DoubleSide }));
   city.name = 'city';
   group.add(city);
-
-  // 樓頂的霓虹燈條
-  const colors = [0xff3df5, 0x30f2ff, 0xffa63d, 0x8d6bff];
-  const trims = list.filter((b) => b.id < 9000 && rand(b.id, 710) < 0.5).flatMap((b) => {
-    const color = pick(colors, rand(b.id, 711));
-    const y = b.h - 3;
-    return [
-      { geo: new THREE.BoxGeometry(b.w + 2, 2.2, 1.4), at: [b.x, y, b.z - b.d / 2 - 0.6], color },
-      { geo: new THREE.BoxGeometry(b.w + 2, 2.2, 1.4), at: [b.x, y, b.z + b.d / 2 + 0.6], color },
-      { geo: new THREE.BoxGeometry(1.4, 2.2, b.d + 2), at: [b.x - b.w / 2 - 0.6, y, b.z], color },
-      { geo: new THREE.BoxGeometry(1.4, 2.2, b.d + 2), at: [b.x + b.w / 2 + 0.6, y, b.z], color },
-    ];
-  });
   const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  group.add(new THREE.Mesh(model.mergeParts(THREE, trims), lightMat));
+  group.add(new THREE.Mesh(skyline.trims, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide })));
 
   // 牆面大招牌
-  const faces = list.filter((b) => b.id < 9000 && outside(b.x, b.z) < 260 && b.h > 50);
   const ads = SIGNS.map(([text, back, front]) => wordTexture(THREE, 512, 256, text, { back, front, glow: true, size: 150 }));
-  faces.filter((_, i) => i % 3 === 0).forEach((b, i) => {
+  faces.forEach((b, i) => {
     const toX = WORLD.w / 2 - b.x;
     const toZ = WORLD.h / 2 - b.z;
     const alongX = Math.abs(toX / WORLD.w) > Math.abs(toZ / WORLD.h);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(64, 32), new THREE.MeshBasicMaterial({ map: ads[i % ads.length], toneMapped: false }));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(46, 23), new THREE.MeshBasicMaterial({ map: ads[i % ads.length], toneMapped: false }));
     if (alongX) {
-      sign.position.set(b.x + Math.sign(toX) * (b.w / 2 + 1.5), b.h * 0.66, b.z);
+      sign.position.set(b.x + Math.sign(toX) * (b.w / 2 + 2.5), b.h * 0.36, b.z);
       sign.rotation.y = (Math.sign(toX) * Math.PI) / 2;
     } else {
-      sign.position.set(b.x, b.h * 0.66, b.z + Math.sign(toZ) * (b.d / 2 + 1.5));
+      sign.position.set(b.x, b.h * 0.36, b.z + Math.sign(toZ) * (b.w / 2 + 2.5));
       sign.rotation.y = toZ > 0 ? 0 : Math.PI;
     }
     group.add(sign);
@@ -434,7 +438,7 @@ export function buildCity(ctx) {
     const reach = p.bridge ? half + 5 : half + 24;
     lamps.push({ x: p.x + p.nx * side * reach, y: p.y + p.ny * side * reach, h: p.z, rot: -Math.atan2(-p.ny * side, -p.nx * side), tx: x - p.nx * side * 24, ty: y - p.ny * side * 24, color: k % 4 < 2 ? 0xffc98a : 0xaad8ff });
   }
-  group.add(instances(THREE, model.lampPost(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), lamps, { name: 'lamps' }));
+  group.add(instances(THREE, ornate.scrollLamp(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), lamps, { name: 'lamps' }));
   const spot = tex.softSpot(THREE, 64);
   const pool = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const glow = { map: spot, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false };
@@ -501,6 +505,12 @@ export function buildCity(ctx) {
     r.position.y = 136 - i * 26 + Math.sin(t * 0.9 + i) * 5;
   }));
 
+  // 蓮花劇院
+  const hall = landmarks.find((m) => m.type === 'opera');
+  const lotus = ornate.lotusHall(THREE);
+  put(lotus.solid, hall.x, hall.y, 0, 0).name = 'lotus-hall';
+  put(lotus.glow, hall.x, hall.y, 0, 0, lightMat).castShadow = false;
+
   // 空中電車：橫跨整座城市，來回行駛
   const beam = [{ geo: new THREE.BoxGeometry(5200, 7, 9), at: [WORLD.w / 2, TRAM.h, TRAM.z], color: 0x565b88 }, { geo: new THREE.BoxGeometry(5200, 1.4, 9.6), at: [WORLD.w / 2, TRAM.h - 4, TRAM.z], color: 0x30f2ff }];
   for (let x = -880; x < WORLD.w + 900; x += 176) {
@@ -510,7 +520,7 @@ export function buildCity(ctx) {
   put(model.mergeParts(THREE, beam), 0, 0, 0, 0).name = 'tram-rail';
   const tram = new THREE.Group();
   tram.name = 'tram';
-  const car = model.tramCar(THREE);
+  const car = ornate.streamCar(THREE);
   for (let i = 0; i < 4; i++) {
     const m = new THREE.Mesh(car, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a3d66 }));
     m.position.x = i * -70;
@@ -527,23 +537,29 @@ export function buildLantern(ctx) {
   const { half, landmarks } = trackInfo(track);
   const { pts, n } = track;
   const glow = glowing(THREE);
+  const both = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); // 屋頂從底下也看得到
   for (const m of landmarks) {
     if (m.type === 'temple') {
-      put(model.temple(THREE), m.x, m.y, m.angle, m.z).name = 'temple';
+      put(model.temple(THREE), m.x, m.y, m.angle, m.z, both).name = 'temple';
+      put(ornate.templeWings(THREE), m.x, m.y, m.angle, m.z, both);
       const lights = [];
       for (let i = 0; i < 3; i++) for (const x of [-1, -0.5, 0.5, 1]) for (const z of [-1, 1]) lights.push({ x: m.x + x * (72 - i * 14), y: m.y + z * (60 - i * 10), h: m.z + 40 + i * 46 });
       group.add(instances(THREE, lanternGeo, glow, lights, { shadow: false }));
     }
-    if (m.type === 'pavilion') put(model.pavilion(THREE), m.x, m.y, 0, m.z).name = 'pavilion';
+    if (m.type === 'pavilion') put(ornate.lotusPavilion(THREE), m.x, m.y, 0, m.z, both).name = 'pavilion';
+    if (m.type === 'pagoda') {
+      put(ornate.pagoda(THREE), m.x, m.y, m.angle, m.z, both).name = 'pagoda';
+      put(ornate.pagodaGlow(THREE), m.x, m.y, m.angle, m.z, glow).castShadow = false;
+    }
   }
 
   // 沿路的茶樓
-  const lots = plots(track, { seed: 850, count: 2600, clear: 46, gap: 78, max: q.crowd < 1 ? 60 : 110, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
+  const lots = plots(track, { seed: 850, count: 2600, clear: 46, gap: 78, max: q.crowd < 1 ? 42 : 110, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: facing(track, p), size: 0.9 + p.k * 0.35 }));
   for (const stories of [1, 2, 3]) {
     const list = lots.filter((_, i) => (i % 3) + 1 === stories);
-    group.add(instances(THREE, model.teahouse(THREE, stories), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), list, { name: 'teahouses' }));
-    group.add(instances(THREE, model.teahouseGlow(THREE, stories), glow, list, { shadow: false, name: 'windows' }));
+    group.add(instances(THREE, ornate.curvedTeahouse(THREE, stories), both, list, { name: 'teahouses' }));
+    group.add(instances(THREE, ornate.curvedTeahouseGlow(THREE, stories), glow, list, { shadow: false, name: 'windows' }));
   }
 
   // 橫跨老街的燈籠串
@@ -611,9 +627,79 @@ export function buildLantern(ctx) {
     }
   }
   group.add(instances(THREE, model.mergeParts(THREE, [
-    { geo: new THREE.CylinderGeometry(2.4, 4, 13, 6), at: [0, 6, 0], color: 0x8d877c }, { geo: new THREE.BoxGeometry(9, 2, 9), at: [0, 13, 0], color: 0x9a9488 },
-    { geo: new THREE.BoxGeometry(6, 6, 6), at: [0, 17, 0], color: 0xffc56a }, { geo: new THREE.ConeGeometry(8, 5, 4), at: [0, 22, 0], rot: [0, Math.PI / 4, 0], color: 0x8d877c },
-  ]), solid, stones, { name: 'stone-lanterns' }));
+    { geo: ornate.lathe(THREE, [[4.4, -1], [3.6, 2], [1.8, 4], [1.6, 10], [5, 13], [5, 14.4], [0, 14.4]], 6), color: 0x9a9488 },
+    { geo: ornate.lathe(THREE, [[3, 0], [3.6, 3], [3, 6]], 6), at: [0, 14.4, 0], color: 0xffc56a },
+    { geo: ornate.polyRoof(THREE, 6, 9, 6, 2.4, 0.12, 2), at: [0, 19.4, 0], color: 0x8d877c },
+  ]), both, stones, { name: 'stone-lanterns' }));
 
   waterfall(ctx, [1960, 860], [1880, 760], 40);
+  buildDragon(ctx, glow);
+}
+
+/** 龍燈：沿著賽道上空蜿蜒飛行 */
+function buildDragon({ THREE, track, group, tick }, glow) {
+  const { pts, n } = track;
+  const joints = 44;
+  const { body, head } = ornate.dragon(THREE);
+  const scales = instances(THREE, body, glow, Array.from({ length: joints }, () => ({ x: 0, y: 0 })), { shadow: false, name: 'dragon' });
+  scales.frustumCulled = false;
+  const face = new THREE.Mesh(head, glow);
+  face.scale.setScalar(1.5);
+  face.name = 'dragon-head';
+  group.add(scales, face);
+  const place = (t, back, out) => {
+    const at = ((((t * 13 - back) % n) + n) % n);
+    const i = Math.floor(at);
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const wave = t * 1.6 - back * 0.16;
+    const side = Math.sin(wave) * 34;
+    return out.set(lerp(a.x, b.x, at - i) + a.nx * side, a.z + 176 + Math.sin(wave * 0.7) * 22, lerp(a.y, b.y, at - i) + a.ny * side);
+  };
+  const p = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  const m4 = new THREE.Matrix4();
+  const turn = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const size = new THREE.Vector3();
+  const aim = () => {
+    q.sub(p);
+    return euler.set(0, -Math.atan2(q.z, q.x), Math.atan2(q.y, Math.hypot(q.x, q.z)), 'YXZ');
+  };
+  tick.push((t) => {
+    for (let i = 0; i < joints; i++) {
+      place(t, i * 1.5, p);
+      place(t, i * 1.5 - 0.8, q);
+      turn.setFromEuler(aim());
+      const k = i / joints;
+      scales.setMatrixAt(i, m4.compose(p, turn, size.set(1.15, 1.35 - k * 0.9, 1.35 - k * 0.9)));
+    }
+    scales.instanceMatrix.needsUpdate = true;
+    place(t, -2, p);
+    place(t, -3, q);
+    face.position.copy(p);
+    face.rotation.copy(aim());
+  });
+}
+
+/** 每隔一段路就有一道橫跨賽道的彩飾：旗串燈柱、花藤拱門或霓虹拱 */
+export function buildFestoons(ctx) {
+  const { THREE, track, group } = ctx;
+  const deco = track.theme.deco;
+  if (deco === 'lantern') return; // 山城已經有燈籠串
+  const { pts, n } = track;
+  const w = trackInfo(track).half + 22;
+  const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];
+  const list = [];
+  for (let i = 18; i < n - 12; i += 34) {
+    const p = pts[i];
+    if (p.wall || busy.some((g) => Math.min(Math.abs(g - i), n - Math.abs(g - i)) < 9)) continue;
+    // 頭頂有橋的地方、柱子會踩到別段路的地方都不放
+    if (pts.some((o) => o.bridge && Math.hypot(o.x - p.x, o.y - p.y) < w + 70)) continue;
+    if ([-1, 1].some((s) => trackDistance(track, p.x + p.nx * s * w, p.y + p.ny * s * w).d < w - 8)) continue;
+    list.push({ x: p.x, y: p.y, h: p.z, rot: -p.angle });
+  }
+  const { solid, light } = ornate.festoon(THREE, deco, w, ctx.q.crowd === 1);
+  if (solid.attributes.position.count) group.add(instances(THREE, solid, new THREE.MeshLambertMaterial({ vertexColors: true }), list, { name: 'festoons' }));
+  group.add(instances(THREE, light, glowing(THREE), list, { shadow: false, name: 'festoon-lights' }));
 }

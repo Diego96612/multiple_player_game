@@ -172,6 +172,13 @@ function drawStructures(ctx, track) {
   }
 }
 
+const LANDMARK_ART = {
+  lighthouse: [8, 28, '#f9f5ea', '#d2412f', '#f0c765'], palace: [6, 92, '#d9c7a4', '#fff4e0', '#2a9d9a'],
+  cabin: [4, 38, '#9a4632', '#b35a3c', '#3f7a6a'], tent: [12, 20, '#e2872f', '#fff3dc', '#e2872f'], greattree: [9, 100, '#c9682c', '#e8a83c', '#f5cf78'],
+  wheel: [16, 62, '#30f2ff', '#1f2140', '#ff3df5'], tower: [10, 50, '#ff3df5', '#1f2140', '#30f2ff'], opera: [14, 90, '#ff3df5', '#ff9ae6', '#8d6bff'],
+  temple: [4, 96, '#35786a', '#2d6b5c', '#f0c765'], pavilion: [6, 34, '#35786a', '#2d6b5c', '#f0c765'], pagoda: [8, 52, '#35786a', '#b03a2a', '#f0c765'],
+};
+
 function drawLandmark(ctx, m, neon) {
   ctx.save();
   ctx.translate(m.x, m.y);
@@ -186,23 +193,20 @@ function drawLandmark(ctx, m, neon) {
     ctx.shadowColor = 'transparent';
     ctx.fillStyle = neon ? '#ff3df5' : '#c8403a';
     for (let i = 0; i < 10; i += 2) ctx.fillRect(-95 + i * 19, -24, 19, 48);
-  } else if (m.type === 'cabin') {
-    ctx.fillStyle = '#7a4a2c';
-    ctx.fillRect(-30, -22, 60, 22);
-    ctx.fillStyle = '#93603a';
-    ctx.fillRect(-30, 0, 60, 22);
-  } else if (m.type === 'tent') {
-    ctx.fillStyle = '#e2872f';
-    ctx.fillRect(-15, -12, 30, 24);
   } else {
-    const [fill, ring] = { lighthouse: ['#ffffff', '#d8432f'], temple: ['#35786a', '#e8b84a'], pavilion: ['#35786a', '#c8372a'], wheel: ['#1f2140', '#30f2ff'], tower: ['#1f2140', '#ff3df5'] }[m.type];
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = ring;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(0, 0, m.type === 'lighthouse' || m.type === 'pavilion' ? 24 : 60, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // 一圈一圈的花瓣形屋頂：[花瓣數, 半徑, 外圈色, 內圈色, 中心色]
+    const [petals, size, outer, inner, dot] = LANDMARK_ART[m.type];
+    [[size, outer], [size * 0.62, inner], [size * 0.22, dot]].forEach(([r, color], k) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i <= petals * 8; i++) {
+        const a = (i / (petals * 8)) * Math.PI * 2;
+        const far = r * (0.86 + Math.abs(Math.sin((a * petals) / 2 + k)) * 0.24);
+        ctx.lineTo(Math.cos(a) * far, Math.sin(a) * far);
+      }
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+    });
   }
   ctx.restore();
 }

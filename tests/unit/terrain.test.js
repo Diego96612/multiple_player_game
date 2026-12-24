@@ -82,7 +82,7 @@ test('水：海灣有潟湖和外海，森林和山城有池塘，霓虹沒有�
   assert.ok(waterDepth(bay, 1300, 720) > 0);
   assert.ok(waterDepth(bay, 1500, 2100) > 0);
   assert.ok(groundHeight(bay, 1560, 740) > 0, '燈塔的小島在水面上');
-  assert.ok(waterDepth(forest, 850, 860) > 0);
+  assert.ok(waterDepth(forest, 960, 1020) > 0);
   assert.ok(waterDepth(lantern, 480, 1240) > 0);
   assert.equal(groundHeight(neon, 960, 1000) <= 0, true);
   assert.ok(waterLine(neon, 400, 450) < 0);

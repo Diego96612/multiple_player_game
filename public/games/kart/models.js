@@ -24,10 +24,12 @@ export function mergeParts(THREE, parts) {
     );
     nm.getNormalMatrix(m);
     color.set(part.color ?? 0xffffff);
+    const own = part.color == null ? g.attributes.color : null; // 已經上好色的幾何就用它自己的顏色
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).applyMatrix4(m);
       pos.push(v.x, v.y, v.z);
+      if (own) color.fromBufferAttribute(own, i);
       const shade = part.shade ? part.shade(v.x, v.y, v.z) : 1;
       col.push(color.r * shade, color.g * shade, color.b * shade);
       v.fromBufferAttribute(g.attributes.normal, i).applyMatrix3(nm).normalize();
@@ -46,6 +48,23 @@ export function mergeParts(THREE, parts) {
 
 const box = (THREE, x, y, z) => new THREE.BoxGeometry(x, y, z);
 const tube = (THREE, a, b, h, n = 8) => new THREE.CylinderGeometry(a, b, h, n);
+
+/** 圓角的牆體，底部在 y = 0 */
+export function block(THREE, w, h, d, r = 5) {
+  const x = w / 2;
+  const y = d / 2;
+  const s = new THREE.Shape();
+  s.moveTo(-x + r, -y);
+  s.lineTo(x - r, -y);
+  s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r);
+  s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y);
+  s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r);
+  s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 3 }).rotateX(-Math.PI / 2);
+}
 
 /** 把球面弄得凹凸不平，用在樹冠和岩石 */
 function lumpy(THREE, radius, detail, amount, seed, faceted = false) {
@@ -104,15 +123,18 @@ export function broadleaf(THREE, detail = 2) {
     { geo: tube(THREE, 0.012, 0.022, 0.3, 5), at: [0.07, 0.48, 0.02], rot: [0, 0, -0.6], color: 0x6a5038 },
     { geo: tube(THREE, 0.012, 0.022, 0.3, 5), at: [-0.07, 0.5, -0.03], rot: [0.2, 0, 0.6], color: 0x6a5038 },
   ]);
-  const blobs = [[0, 0.72, 0, 0.27], [0.19, 0.6, 0.06, 0.19], [-0.18, 0.62, -0.07, 0.2], [0.03, 0.6, -0.2, 0.18], [-0.05, 0.62, 0.2, 0.18]];
+  // 一片片扁平的雲層往上疊，越高越小，輪廓才不會像一顆球
+  const blobs = [[0.02, 0.96, 0, 0.13], [-0.07, 0.83, 0.05, 0.19], [0.13, 0.72, -0.05, 0.21], [-0.17, 0.62, -0.06, 0.21], [0.1, 0.55, 0.16, 0.19], [0.05, 0.56, -0.19, 0.17]];
+  if (detail < 2) blobs.splice(4, 1);
+  const flat = [1.25, 0.62, 1.25];
   const shade = (x, y) => 0.5 + Math.max(0, Math.min(1, (y - 0.4) / 0.5)) * 0.6;
   const crown = [];
   for (const [i, [x, y, z, r]] of blobs.entries()) {
-    crown.push({ geo: lumpy(THREE, r, detail, 0.5, i), at: [x, y, z], color: 0x8c8c8c, shade });
+    crown.push({ geo: lumpy(THREE, r, detail, 0.75, i), at: [x, y, z], scale: flat, color: 0x8c8c8c, shade });
   }
   const shell = [];
   for (const [i, [x, y, z, r]] of blobs.entries()) {
-    shell.push({ geo: lumpy(THREE, r * 1.17, detail, 0.5, i), at: [x, y, z], color: 0xffffff, shade });
+    shell.push({ geo: lumpy(THREE, r * 1.17, detail, 0.75, i), at: [x, y, z], scale: flat, color: 0xffffff, shade });
   }
   return { trunk, solid: mergeParts(THREE, crown), crown: mergeParts(THREE, shell) };
 }
@@ -175,79 +197,6 @@ export function tuft(THREE) {
   return g;
 }
 
-function gable(THREE, w, h, d) {
-  // 三角屋頂，屋脊沿著 z
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0);
-  s.lineTo(w / 2, 0);
-  s.lineTo(0, h);
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  g.translate(0, 0, -d / 2);
-  return g;
-}
-
-/** 海邊的小房子（約 40 寬） */
-export function house(THREE) {
-  return mergeParts(THREE, [
-    { geo: box(THREE, 40, 30, 32), at: [0, 15, 0], color: 0xffffff },
-    { geo: gable(THREE, 48, 17, 38), at: [0, 30, 0], color: 0xc4583a },
-    { geo: box(THREE, 5, 12, 5), at: [11, 42, 7], color: 0xd9cdb8 },
-    ...[[-11, 17], [11, 17]].flatMap(([x, y]) => [
-      { geo: box(THREE, 9, 9, 33), at: [x, y, 0], color: 0x3c5468 },
-      { geo: box(THREE, 11, 1.4, 34), at: [x, y - 5.4, 0], color: 0xe9e4d8 },
-    ]),
-    { geo: box(THREE, 8, 17, 33), at: [0, 8.5, 0], color: 0x7a5030 },
-  ]);
-}
-
-export function cabin(THREE) {
-  const parts = [];
-  for (let i = 0; i < 7; i++) {
-    const y = 2.5 + i * 4.4;
-    const c = i % 2 ? 0x8a5a36 : 0x7a4d2c;
-    for (const z of [-19, 19]) parts.push({ geo: tube(THREE, 2.3, 2.3, 58, 7), at: [0, y, z], rot: [0, 0, Math.PI / 2], color: c });
-    for (const x of [-25, 25]) parts.push({ geo: tube(THREE, 2.3, 2.3, 44, 7), at: [x, y, 0], rot: [Math.PI / 2, 0, 0], color: c });
-  }
-  parts.push(
-    { geo: gable(THREE, 54, 22, 66), at: [0, 31, 0], rot: [0, Math.PI / 2, 0], color: 0x4b4038 },
-    { geo: gable(THREE, 40, 17, 52), at: [0, 31, 0], rot: [0, Math.PI / 2, 0], color: 0x8a5a36 },
-    { geo: box(THREE, 7, 34, 7), at: [15, 44, -8], color: 0x8d8a84 },
-    { geo: box(THREE, 12, 20, 2), at: [0, 10, 21.6], color: 0x4a2f1c },
-    { geo: box(THREE, 10, 9, 2), at: [-15, 17, 21.4], color: 0xffd98a },
-    { geo: box(THREE, 10, 9, 2), at: [15, 17, 21.4], color: 0xffd98a },
-    { geo: box(THREE, 58, 2, 14), at: [0, 1, 27], color: 0x9b7350 },
-  );
-  return mergeParts(THREE, parts);
-}
-
-export function tent(THREE, color) {
-  return mergeParts(THREE, [
-    { geo: gable(THREE, 28, 21, 32), color },
-    { geo: gable(THREE, 12, 15, 32.6), color: 0x33302c },
-  ]);
-}
-
-export function lighthouse(THREE) {
-  const parts = [{ geo: tube(THREE, 21, 25, 10, 20), at: [0, 5, 0], color: 0x9a958a }];
-  const bands = 6;
-  for (let i = 0; i < bands; i++) {
-    const r = (k) => lerp(15, 9, k / bands);
-    parts.push({ geo: tube(THREE, r(i + 1), r(i), 20, 20), at: [0, 20 + i * 20, 0], color: i % 2 ? 0xd2412f : 0xf6f3ec });
-  }
-  parts.push(
-    { geo: tube(THREE, 14, 12, 3, 20), at: [0, 131.5, 0], color: 0x2c3440 },
-    { geo: tube(THREE, 7, 7, 14, 12), at: [0, 140, 0], color: 0xfff2b0 },
-    { geo: new THREE.ConeGeometry(10, 11, 16), at: [0, 152, 0], color: 0xb93526 },
-    { geo: box(THREE, 7, 14, 3), at: [0, 17, 14], color: 0x51361f },
-  );
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    parts.push({ geo: tube(THREE, 0.5, 0.5, 7, 4), at: [Math.cos(a) * 13, 136, Math.sin(a) * 13], color: 0x2c3440 });
-  }
-  parts.push({ geo: new THREE.TorusGeometry(13, 0.5, 4, 24), at: [0, 139.5, 0], rot: [Math.PI / 2, 0, 0], color: 0x2c3440 });
-  return mergeParts(THREE, parts);
-}
-
 export function sailboat(THREE) {
   const hull = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
   const sail = (w, h) => {
@@ -267,24 +216,8 @@ export function sailboat(THREE) {
   ]);
 }
 
-/** 沙灘傘與躺椅 */
-export function parasol(THREE, a, b) {
-  const parts = [{ geo: tube(THREE, 0.5, 0.5, 26, 5), at: [0, 13, 0], color: 0xe9e4d8 }];
-  for (let i = 0; i < 8; i++) {
-    parts.push({ geo: new THREE.ConeGeometry(15, 6, 2, 1, true, (i / 8) * Math.PI * 2, Math.PI / 4), at: [0, 26, 0], color: i % 2 ? a : b });
-  }
-  for (const z of [-9, 9]) {
-    parts.push(
-      { geo: box(THREE, 15, 1, 6), at: [2, 4, z], color: 0xf7f3ea },
-      { geo: box(THREE, 9, 1, 6), at: [-8, 7, z], rot: [0, 0, -0.75], color: 0xf7f3ea },
-      { geo: box(THREE, 13, 3, 1), at: [1, 2, z], color: 0xa9774a },
-    );
-  }
-  return mergeParts(THREE, parts);
-}
-
 /** 看台：長 190、面向 -z；回傳座位位置讓觀眾坐 */
-export function grandstand(THREE, neon) {
+export function grandstand(THREE, neon, canopy = () => []) {
   const steps = 6;
   const parts = [];
   const seats = [];
@@ -300,8 +233,7 @@ export function grandstand(THREE, neon) {
     }
   }
   const top = 8 + steps * 7;
-  parts.push({ geo: box(THREE, 200, 2.5, 68), at: [0, top + 36, 3], rot: [0.1, 0, 0], color: neon ? 0x2a2c48 : 0xf2f4f7 });
-  parts.push({ geo: box(THREE, 200, 6, 1.5), at: [0, top + 38, -31], color: neon ? 0xff3df5 : 0xd8432f });
+  parts.push(...canopy(top + 34));
   for (const x of [-94, -47, 0, 47, 94]) parts.push({ geo: tube(THREE, 1.6, 1.6, top + 34, 7), at: [x, (top + 34) / 2, 29], color: frame });
   parts.push({ geo: box(THREE, 192, 9, 1), at: [0, 6, -26], color: neon ? 0x1a1c30 : 0xffffff });
   return { geo: mergeParts(THREE, parts), seats };
@@ -316,8 +248,8 @@ export function spectator(THREE) {
 }
 
 /** 起終點的桁架拱門，橫跨 z 方向 */
-export function gantry(THREE, span, neon) {
-  const parts = [];
+export function gantry(THREE, span, neon, extra = []) {
+  const parts = [...extra];
   const steel = neon ? 0x5a5f8a : 0xb8bfc9;
   for (const z of [-span / 2, span / 2]) {
     for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) parts.push({ geo: tube(THREE, 0.9, 0.9, 62, 5), at: [dx, 31, z + dz], color: steel });
@@ -331,29 +263,12 @@ export function gantry(THREE, span, neon) {
   return mergeParts(THREE, parts);
 }
 
-export function lampPost(THREE) {
-  return mergeParts(THREE, [
-    { geo: tube(THREE, 1, 1.7, 74, 7), at: [0, 37, 0], color: 0x3a3d55 },
-    { geo: box(THREE, 26, 1.4, 1.6), at: [12, 74, 0], color: 0x3a3d55 },
-    { geo: box(THREE, 13, 2, 4.4), at: [23, 73, 0], color: 0x3a3d55 },
-  ]);
-}
-
 export function tyreStack(THREE, fine = true) {
   const parts = [];
   for (let i = 0; i < 3; i++) {
     parts.push({ geo: new THREE.TorusGeometry(4.2, 2.3, fine ? 6 : 4, fine ? 10 : 7), at: [0, 2.3 + i * 4.2, 0], rot: [Math.PI / 2, 0, 0], color: 0xffffff });
   }
   return mergeParts(THREE, parts);
-}
-
-/** 木圍欄一節，長 40，沿著 x */
-export function fence(THREE, color) {
-  return mergeParts(THREE, [
-    { geo: box(THREE, 3, 17, 3), at: [-20, 8.5, 0], color },
-    { geo: box(THREE, 40, 2.6, 1.4), at: [0, 13, 0], color },
-    { geo: box(THREE, 40, 2.6, 1.4), at: [0, 7, 0], color },
-  ]);
 }
 
 /** 熱氣球，直徑約 1 */
@@ -377,24 +292,6 @@ export function balloon(THREE, a, b) {
     parts.push({ geo: box(THREE, 0.006, 0.28, 0.006), at: [x, -0.78, z], color: 0x40372c });
   }
   return mergeParts(THREE, parts);
-}
-
-/** 大樓：依實際大小算窗戶的 UV，全部合併成一個幾何 */
-export function buildings(THREE, list) {
-  return mergeParts(THREE, list.map((b) => {
-    const g = box(THREE, b.w, b.h, b.d);
-    const { uv, normal } = g.attributes;
-    const shiftU = Math.floor(rand(b.id, 71) * 8) / 8;
-    const shiftV = Math.floor(rand(b.id, 72) * 16) / 16;
-    for (let i = 0; i < uv.count; i++) {
-      if (Math.abs(normal.getY(i)) > 0.5) uv.setXY(i, 0.01, 0.01);
-      else {
-        const wide = Math.abs(normal.getX(i)) > 0.5 ? b.d : b.w;
-        uv.setXY(i, (uv.getX(i) * Math.max(1, Math.round(wide / 11))) / 8 + shiftU, (uv.getY(i) * Math.max(1, Math.round(b.h / 12))) / 16 + shiftV);
-      }
-    }
-    return { geo: g, at: [b.x, b.h / 2, b.z], color: b.color };
-  }));
 }
 
 /** 紅燈籠，高約 14，中心在原點 */
@@ -430,37 +327,6 @@ export function sweptRoof(THREE, w, d, h, lift = 6) {
   return g;
 }
 
-/** 山城的茶樓：高 stories 層，窗戶透出燈光 */
-export function teahouse(THREE, stories = 2) {
-  const parts = [{ geo: box(THREE, 58, 8, 44), at: [0, 0, 0], color: 0x7a736a }];
-  for (let i = 0; i < stories; i++) {
-    const w = 50 - i * 8;
-    const d = 36 - i * 6;
-    const y = 4 + i * 29;
-    parts.push(
-      { geo: box(THREE, w, 22, d), at: [0, y + 11, 0], color: i % 2 ? 0x6e2f22 : 0x7c3a28 },
-      { geo: sweptRoof(THREE, w + 20, d + 20, 9), at: [0, y + 21, 0], color: 0x2f3a46 },
-      { geo: box(THREE, w + 1.4, 1.6, d + 1.4), at: [0, y + 20, 0], color: 0xd9b25a },
-      { geo: box(THREE, w + 3, 3, d + 3), at: [0, y + 2, 0], color: 0xb03a2a },
-    );
-  }
-  const y = 4 + stories * 29;
-  parts.push({ geo: box(THREE, 36, 2.4, 2.4), at: [0, y + 2, 0], color: 0xd9b25a });
-  return mergeParts(THREE, parts);
-}
-
-/** 茶樓的窗戶，用發光材質另外畫 */
-export function teahouseGlow(THREE, stories = 2) {
-  const parts = [];
-  for (let i = 0; i < stories; i++) {
-    const w = 50 - i * 8;
-    const d = 36 - i * 6;
-    for (const x of [-0.3, 0, 0.3]) parts.push({ geo: box(THREE, w * 0.2, 11, d + 0.8), at: [x * w, 16 + i * 29, 0], color: 0xffc56a });
-    for (const z of [-0.24, 0.24]) parts.push({ geo: box(THREE, w + 0.8, 11, d * 0.26), at: [0, 16 + i * 29, z * d], color: 0xffb04a });
-  }
-  return mergeParts(THREE, parts);
-}
-
 /** 三層的廟 */
 export function temple(THREE) {
   const parts = [
@@ -480,20 +346,6 @@ export function temple(THREE) {
     for (const x of [-0.5, -0.25, 0.25, 0.5]) for (const z of [-1, 1]) parts.push({ geo: tube(THREE, 2.4, 2.4, 34, 8), at: [x * (w + 14), y + 17, z * (d / 2 + 7)], color: 0xd8442e });
   }
   parts.push({ geo: tube(THREE, 0.6, 5, 26, 8), at: [0, 172, 0], color: 0xf0c765 });
-  return mergeParts(THREE, parts);
-}
-
-/** 池塘上的涼亭 */
-export function pavilion(THREE) {
-  const parts = [{ geo: tube(THREE, 26, 28, 6, 8), at: [0, 2, 0], color: 0x9a9286 }];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    parts.push({ geo: tube(THREE, 1.7, 1.7, 34, 6), at: [Math.cos(a) * 19, 22, Math.sin(a) * 19], color: 0xc8372a });
-  }
-  parts.push(
-    { geo: new THREE.ConeGeometry(33, 17, 6), at: [0, 47, 0], color: 0x35786a },
-    { geo: new THREE.SphereGeometry(3, 8, 6), at: [0, 57, 0], color: 0xf0c765 },
-  );
   return mergeParts(THREE, parts);
 }
 
@@ -521,61 +373,19 @@ export function dolphin(THREE) {
   ]);
 }
 
-/** 海灘小店：彩色木屋加遮陽棚 */
-export function beachShop(THREE) {
-  const parts = [
-    { geo: box(THREE, 38, 24, 26), at: [0, 13, 0], color: 0xffffff },
-    { geo: box(THREE, 44, 3, 32), at: [0, 26, 0], color: 0xf4efe2 },
-    { geo: box(THREE, 26, 11, 1), at: [0, 16, 13.3], color: 0x33424c },
-    { geo: box(THREE, 30, 2, 6), at: [0, 9.5, 15], color: 0xb98a5a },
-  ];
-  for (let i = 0; i < 8; i++) parts.push({ geo: box(THREE, 4.6, 1, 12), at: [-16.1 + i * 4.6, 24, 18.4], rot: [0.32, 0, 0], color: i % 2 ? 0xe8503a : 0xfdf6e8 });
-  return mergeParts(THREE, parts);
-}
-
-/** 遊輪 */
+/** 遊輪：尖船頭、圓弧的甲板層 */
 export function liner(THREE) {
-  const parts = [{ geo: box(THREE, 300, 26, 50), at: [0, 13, 0], color: 0x24476e }, { geo: tube(THREE, 25, 25, 26, 12), at: [150, 13, 0], color: 0x24476e }, { geo: box(THREE, 300, 4, 51), at: [0, 27, 0], color: 0xffffff }];
-  for (let i = 0; i < 4; i++) {
-    parts.push({ geo: box(THREE, 240 - i * 34, 13, 42 - i * 5), at: [-14, 35 + i * 14, 0], color: 0xf7f5ee });
-    parts.push({ geo: box(THREE, 236 - i * 34, 4, 43 - i * 5), at: [-14, 36 + i * 14, 0], color: 0x3c5468 });
+  const s = new THREE.Shape();
+  s.moveTo(-160, -20);
+  s.quadraticCurveTo(-172, 0, -160, 20);
+  s.quadraticCurveTo(60, 34, 190, 0);
+  s.quadraticCurveTo(60, -34, -160, -20);
+  const hull = (h) => new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 10 }).rotateX(-Math.PI / 2);
+  const parts = [{ geo: hull(27), color: 0x24476e }, { geo: hull(4), at: [0, 27, 0], color: 0xffffff }];
+  for (let i = 0; i < 5; i++) {
+    parts.push({ geo: block(THREE, 230 - i * 36, 12, 40 - i * 5, 14 - i * 2), at: [-22 - i * 5, 31 + i * 13, 0], color: 0xf7f5ee });
+    parts.push({ geo: block(THREE, 231 - i * 36, 3.6, 41 - i * 5, 14 - i * 2), at: [-22 - i * 5, 35 + i * 13, 0], color: 0x3c5468 });
   }
-  for (const x of [-60, -10]) parts.push({ geo: tube(THREE, 10, 12, 34, 12), at: [x, 102, 0], color: 0xd84a35 });
+  for (const x of [-78, -30]) parts.push({ geo: tube(THREE, 11, 9, 36, 14), at: [x, 110, 0], rot: [0, 0, 0.16], scale: [1.4, 1, 0.8], color: 0xd84a35 });
   return mergeParts(THREE, parts);
-}
-
-/** 巨大蘑菇 */
-export function mushroom(THREE) {
-  const parts = [
-    { geo: tube(THREE, 5, 8, 34, 9), at: [0, 17, 0], color: 0xf0e4cc },
-    { geo: new THREE.SphereGeometry(25, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), at: [0, 30, 0], scale: [1, 0.75, 1], color: 0xffffff },
-    { geo: tube(THREE, 25, 8, 4, 16), at: [0, 29, 0], color: 0xe6d3b4 },
-  ];
-  return mergeParts(THREE, parts);
-}
-
-/** 風車的塔身與葉片（分開，葉片才能轉） */
-export function windmill(THREE) {
-  const body = mergeParts(THREE, [
-    { geo: tube(THREE, 14, 23, 74, 10), at: [0, 37, 0], color: 0xf2eadb },
-    { geo: new THREE.ConeGeometry(18, 20, 10), at: [0, 84, 0], color: 0x9a4a32 },
-    { geo: box(THREE, 10, 18, 4), at: [0, 9, 21], color: 0x6a4326 },
-    { geo: tube(THREE, 2, 2, 16, 6), at: [0, 74, 17], rot: [Math.PI / 2, 0, 0], color: 0x5a4030 },
-  ]);
-  const parts = [];
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    parts.push({ geo: box(THREE, 2, 52, 1.4), at: [-Math.sin(a) * 26, Math.cos(a) * 26, 0], rot: [0, 0, a], color: 0x6a4a30 });
-    parts.push({ geo: box(THREE, 11, 38, 0.6), at: [-Math.sin(a) * 31 + Math.cos(a) * 6, Math.cos(a) * 31 + Math.sin(a) * 6, 0], rot: [0, 0, a], color: 0xfdf6e8 });
-  }
-  return { body, sails: mergeParts(THREE, parts) };
-}
-
-/** 單軌電車一節，長 70，頭朝 +x */
-export function tramCar(THREE) {
-  return mergeParts(THREE, [
-    { geo: box(THREE, 66, 20, 20), at: [0, 14, 0], color: 0xe8ecf8 },
-    { geo: box(THREE, 60, 7, 20.6), at: [0, 17, 0], color: 0x59f0ff },
-    { geo: box(THREE, 66.4, 2, 20.8), at: [0, 7, 0], color: 0xff3df5 },
-  ]);
 }

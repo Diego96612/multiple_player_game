@@ -2,7 +2,8 @@
 import { groundDistance, groundHeight, lerp, fbm, naturalHeight, rand, smooth, trackDistance, trackInfo } from './terrain.js';
 import { RAMP } from './tracks.js';
 import * as tex from './textures.js';
-import { mergeParts } from './models.js';
+import { mergeParts, sweptRoof } from './models.js';
+import { bridgeTower, lathe, scroll } from './ornate.js';
 import { glowing, instances, paint, pick, ribbon } from './parts.js';
 
 const LINES = {
@@ -166,13 +167,8 @@ function suspension({ THREE, track, group, solid, range, half, deco }) {
   const top = red ? 0xd84a35 : 0x7a5030;
   for (const i of towers) {
     const p = track.pts[i % track.n];
-    for (const side of [-1, 1]) {
-      const x = p.x + p.nx * side * (half + 14);
-      const y = p.y + p.ny * side * (half + 14);
-      const base = Math.min(p.z - 20, groundHeight(track, x, y) - 5);
-      parts.push({ geo: new THREE.CylinderGeometry(red ? 5 : 6, red ? 7 : 8, p.z + high - base, 8), at: [x, (p.z + high + base) / 2, y], color: top });
-    }
-    for (const h of [high - 6, high - 22]) parts.push({ geo: new THREE.BoxGeometry(6, 6, (half + 16) * 2), at: [p.x, p.z + h, p.y], rot: [0, -p.angle, 0], color: top });
+    const base = Math.min(...[-1, 1].map((side) => Math.min(p.z - 20, groundHeight(track, p.x + p.nx * side * (half + 14), p.y + p.ny * side * (half + 14)) - 5)));
+    for (const part of bridgeTower(THREE, half + 14, high, p.z - base, top)) parts.push({ geo: mergeParts(THREE, [part]), at: [p.x, p.z, p.y], rot: [0, -p.angle, 0] });
   }
   const sag = (i) => {
     const k = (i - towers[0]) / (towers[1] - towers[0]);
@@ -224,8 +220,31 @@ function hoop(THREE, w, r) {
   return new THREE.TubeGeometry(curve, 26, r, 5);
 }
 
+/** 洞口的裝飾：山洞堆滿嶙峋的岩塊，磚造隧道是翹簷門樓 */
+function portalTrim(THREE, track, i, { w, wide, hill, cave }) {
+  const p = track.pts[i];
+  const parts = [];
+  const put = (x, y, out, part) => parts.push({ ...part, geo: part.color == null ? part.geo : mergeParts(THREE, [part]), color: undefined, scale: 1, rot: [0, -p.angle, 0], at: [p.x + p.nx * x + Math.cos(p.angle) * out, p.z + y, p.y + p.ny * x + Math.sin(p.angle) * out] });
+  for (let k = 0; k < (cave ? 110 : 60); k++) {
+    const x = (rand(k, 111 + i) - 0.5) * 2 * (wide - 20);
+    const y = rand(k, 112 + i) * hill(i, x);
+    const inArch = Math.abs(x) < w + 16 && y < 28 + Math.sqrt(Math.max(0, 1 - (x / (w + 16)) ** 2)) * (HEIGHT - 12);
+    if (inArch) continue;
+    const size = 9 + rand(k, 113) * 15;
+    put(x, y, 0, { geo: new THREE.DodecahedronGeometry(size, 0), rot: [k, k * 2, k * 3], scale: [0.7, 1.15, 1], color: pick(cave ? [0x8a8580, 0x757087, 0x9a948c, 0x68647a] : [0x9a5a48, 0x86493a, 0x7a6a58, 0x5f7a48], rand(k, 114)) });
+  }
+  if (cave) return parts;
+  for (const s of [-1, 1]) {
+    for (const out of [-20, 20]) put(s * (w + 13), 0, out, { geo: lathe(THREE, [[9, -14], [7, 4], [4.6, 8], [4.4, 86], [8, 94], [8, 98]], 9), color: 0xc8372a });
+    put(s * (w + 30), 116, 0, { geo: scroll(THREE, 18, 1.8), rot: [0, (s * Math.PI) / 2, 0], color: 0xf0c765 });
+  }
+  put(0, 100, 0, { geo: sweptRoof(THREE, w * 2 + 84, 74, 24, 18), rot: [0, Math.PI / 2, 0], color: 0x2d6b5c });
+  put(0, 119, 0, { geo: sweptRoof(THREE, w * 1.1, 44, 22, 14), rot: [0, Math.PI / 2, 0], color: 0x35786a });
+  return parts;
+}
+
 function buildTunnels(ctx) {
-  const { THREE, track, group, tick } = ctx;
+  const { THREE, track, group, tick, solid } = ctx;
   const { half } = trackInfo(track);
   const w = half + 7;
   for (const range of track.tunnels) {
@@ -296,6 +315,7 @@ function buildTunnels(ctx) {
         m.rotation.y = -p.angle;
       }
     }
+    add(mergeParts(THREE, [range.from, range.to].flatMap((i) => portalTrim(THREE, track, i, { w, wide, hill, cave }))), solid, 'portal-trim', true);
     if (cave) {
       // 發光水晶
       const gem = mergeParts(THREE, [0, 1, 2, 3].map((k) => ({
@@ -359,7 +379,9 @@ function buildUndersea({ THREE, track, q, group }, tick) {
     const x = p.x + p.nx * off;
     const y = p.y + p.ny * off;
     if (trackDistance(track, x, y, -100).d < half + 14) continue;
-    spots.push({ x, y, h: groundHeight(track, x, y) - 1, rot: rand(i, 98) * 6, size: 0.7 + rand(i, 99) * 1.3, k: rand(i, 100) });
+    const bottom = groundHeight(track, x, y);
+    if (bottom > -52) continue; // 太淺的地方珊瑚會冒出水面
+    spots.push({ x, y, h: bottom - 1, rot: rand(i, 98) * 6, size: 0.7 + rand(i, 99) * 1.3, k: rand(i, 100) });
   }
   const coral = mergeParts(THREE, [0, 1, 2, 3, 4].map((k) => ({
     geo: new THREE.CylinderGeometry(1, 2, 14 + (k % 3) * 6, 5), at: [Math.cos(k * 1.3) * 4, 7 + (k % 3) * 2, Math.sin(k * 1.3) * 4], rot: [Math.sin(k * 1.3) * 0.45, 0, -Math.cos(k * 1.3) * 0.45], color: 0xffffff,
