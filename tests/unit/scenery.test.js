@@ -1,0 +1,125 @@
+// 四條賽道的場景：東西有沒有齊、會不會擋路、手機跑不跑得動
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { TRACKS } from '../../public/games/kart/tracks.js';
+import { treePositions } from '../../public/games/kart/terrain.js';
+import { createKartScene } from '../../public/games/kart/scene3d.js';
+
+const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
+
+// 建一個場景要一秒多，同一條賽道、同一種畫質的測試共用同一份（測試只讀不改）
+const cache = new Map();
+const worldOf = (track, quality = 'high') => {
+  const key = `${track.id}-${quality}`;
+  if (!cache.has(key)) cache.set(key, createKartScene(THREE, { track, players: P(6), quality }));
+  return cache.get(key);
+};
+
+const names = (world) => {
+  const found = new Map();
+  world.scene.traverse((o) => o.name && found.set(o.name, [...(found.get(o.name) ?? []), o]));
+  return found;
+};
+
+test('四條賽道、三種畫質都能建出完整場景，每台車一個模型', () => {
+  const special = {
+    bay: ['water', 'lighthouse', 'palm-crowns', 'houses', 'parasols', 'buoys', 'shops', 'boat', 'liner', 'dolphin', 'gull', 'suspension', 'seawall', 'undersea', 'coral', 'fish', 'waterfall', 'balloon'],
+    forest: ['water', 'pine-crowns', 'cabin', 'tent', 'rocks', 'suspension', 'crystals', 'portal', 'tunnel-hill', 'mushrooms', 'flowers', 'windmill', 'fireflies', 'waterfall'],
+    neon: ['city', 'wheel', 'tower', 'lamps', 'rail', 'piers', 'tram', 'fireworks', 'tunnel-roof'],
+    lantern: ['water', 'temple', 'pavilion', 'teahouses', 'windows', 'lanterns', 'sky-lanterns', 'cherry-crowns', 'stone-lanterns', 'portal', 'tunnel-lanterns', 'waterfall'],
+  };
+  for (const track of TRACKS) {
+    for (const quality of ['high', 'mid', 'low']) {
+      const world = worldOf(track, quality);
+      const found = names(world);
+      assert.equal(world.karts.size, 6);
+      assert.ok(world.scene.fog);
+      for (const name of ['sky', 'terrain', 'asphalt', 'gantry', 'grandstand', 'crowd', 'chevrons', 'tyres', 'fence', 'bridge', 'tunnel', 'pads', 'jump', 'gate', 'ad', ...special[track.id]]) {
+        assert.ok(found.has(name), `${track.id} ${quality} 少了 ${name}`);
+      }
+      // 所有座標都是正常數字
+      world.scene.traverse((o) => {
+        const p = o.geometry?.attributes.position;
+        if (p) for (let i = 0; i < p.array.length; i++) if (!Number.isFinite(p.array[i])) assert.fail(`${track.id} ${o.name} 有壞掉的座標`);
+      });
+    }
+  }
+});
+
+test('畫質越低三角形越少，手機每條賽道都在 50 萬以內', () => {
+  const count = (track, quality) => {
+    let sum = 0;
+    const world = worldOf(track, quality);
+    world.scene.traverse((o) => {
+      if (!o.geometry || o.isPoints || o.isLine) return;
+      const g = o.geometry;
+      sum += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
+    });
+    return sum;
+  };
+  for (const track of TRACKS) {
+    const low = count(track, 'low');
+    assert.ok(low < 500_000, `${track.id} 手機 ${low}`);
+  }
+  const mid = count(TRACKS[0], 'mid');
+  assert.ok(count(TRACKS[0], 'low') < mid && mid < count(TRACKS[0], 'high') * 0.8);
+});
+
+test('路面朝上，而且沒有東西蓋在路面上', () => {
+  for (const track of TRACKS) {
+    const found = names(worldOf(track));
+    // 急彎內側不可以翻面（翻面的地方會變成破洞）
+    const { attributes: { position: p }, index } = found.get('asphalt')[0].geometry;
+    let up = 0;
+    let down = 0;
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k));
+      const area = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+      if (area > 0) up += area;
+      else down -= area;
+    }
+    assert.ok(down / up < 0.0002, `${track.id} 有 ${down} 面積翻面`);
+    // 樹、岩石、輪胎牆、路燈的底部都在路面之外
+    const m = new THREE.Matrix4();
+    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'rocks', 'bushes', 'tyres', 'lamps', 'chevrons', 'grass', 'parasols', 'fence', 'shops', 'houses', 'mushrooms', 'teahouses', 'poles', 'stone-lanterns', 'cherry-trunks']) {
+      for (const inst of found.get(name) ?? []) {
+        for (let i = 0; i < inst.count; i++) {
+          inst.getMatrixAt(i, m);
+          const x = m.elements[12];
+          const z = m.elements[14];
+          const y = m.elements[13];
+          // 橋墩下方和高架上層高度差很多，不算擋路
+          const near = Math.min(...track.pts.filter((q) => Math.abs(q.z - y) < 60).map((q) => Math.hypot(q.x - x, q.y - z)));
+          assert.ok(near > track.width / 2, `${track.id} 的 ${name} 擋在路上`);
+        }
+      }
+    }
+  }
+});
+
+test('場內的樹 2D 與 3D 位置一致', () => {
+  for (const track of TRACKS.slice(0, 2)) {
+    const trees = treePositions(track);
+    assert.ok(trees.length > 30);
+    const found = names(worldOf(track));
+    const spots = new Set();
+    const m = new THREE.Matrix4();
+    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks']) {
+      for (const inst of found.get(name) ?? []) {
+        for (let i = 0; i < inst.count; i++) {
+          inst.getMatrixAt(i, m);
+          spots.add(`${m.elements[12].toFixed(1)},${m.elements[14].toFixed(1)}`);
+        }
+      }
+    }
+    for (const t of trees) assert.ok(spots.has(`${Math.fround(t.x).toFixed(1)},${Math.fround(t.y).toFixed(1)}`));
+  }
+  assert.deepEqual(treePositions(TRACKS[2]), []);
+});
+
+test('場景可以整個釋放，釋放後還能再建新的', () => {
+  worldOf(TRACKS[2], 'low').dispose();
+  cache.delete('neon-low');
+  assert.equal(worldOf(TRACKS[2], 'low').karts.size, 6);
+});

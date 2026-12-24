@@ -3,6 +3,7 @@ import { TRACKS } from './games/kart/tracks.js';
 import { drawTrackLayer } from './games/kart/render.js';
 import { startKartRace } from './games/kart/screen-game.js';
 import { chooseViewMode } from './games/kart/net.js';
+import { CHARACTERS, CLASSES, DEFAULT_LOADOUT, cleanClass, cleanLoadout } from './games/kart/loadout.js';
 import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
 
@@ -17,7 +18,8 @@ const state = {
   token: '',
   joinBase: '',
   players: new Map(), // id -> {id,name,color,order,connected}
-  settings: { trackId: TRACKS[0].id, laps: 3, bots: 0, view: 'auto' },
+  settings: { trackId: TRACKS[0].id, laps: 3, bots: 0, view: 'auto', cc: 150 },
+  loadouts: new Map(), // 玩家 id -> 手機挑好的角色和配備
   game: null,
   results: null,
   racers: new Set(),
@@ -83,7 +85,6 @@ function buildTrackButtons() {
     const cv = document.createElement('canvas');
     cv.width = 320;
     cv.height = 180;
-    cv.getContext('2d').drawImage(drawTrackLayer(t, 0.2), 0, 0, 320, 180);
     const name = document.createElement('strong');
     name.textContent = t.name;
     const desc = document.createElement('small');
@@ -101,12 +102,29 @@ function buildTrackButtons() {
   }
 }
 
+/** 縮圖畫起來很花時間：一張一張畫，中間讓出主執行緒，才不會擋住連線和操作 */
+function drawThumbnails(index = 0) {
+  const t = TRACKS[index];
+  if (!t) return;
+  setTimeout(() => {
+    const cv = document.querySelector(`.track-btn[data-track="${t.id}"] canvas`);
+    cv?.getContext('2d').drawImage(drawTrackLayer(t, 0.2), 0, 0, cv.width, cv.height);
+    drawThumbnails(index + 1);
+  }, 30);
+}
+
+function characterName(id) {
+  const loadout = state.loadouts.get(id) ?? DEFAULT_LOADOUT;
+  return CHARACTERS.find((c) => c.id === loadout.char)?.name ?? '';
+}
+
 function updateSettings(patch) {
   const s = state.settings;
   if (patch.trackId && TRACKS.some((t) => t.id === patch.trackId)) s.trackId = patch.trackId;
   if (patch.laps != null) s.laps = Math.max(1, Math.min(9, Math.round(Number(patch.laps)) || 3));
   if (patch.bots != null) s.bots = Math.max(0, Math.min(8, Math.round(Number(patch.bots)) || 0));
   if (['auto', 'split', 'phone'].includes(patch.view)) s.view = patch.view;
+  if (patch.cc != null && Object.hasOwn(CLASSES, patch.cc)) s.cc = cleanClass(patch.cc);
   renderLobby();
 }
 
@@ -121,7 +139,13 @@ function renderLobby() {
     li.dataset.id = String(p.id);
     const name = document.createElement('span');
     name.textContent = p.name;
-    li.append(name);
+    const who = document.createElement('small');
+    who.className = 'who';
+    who.textContent = characterName(p.id);
+    const label = document.createElement('div');
+    label.className = 'label-col';
+    label.append(name, who);
+    li.append(label);
     if (p.id === lead) {
       const tag = document.createElement('span');
       tag.className = 'tag';
@@ -145,6 +169,7 @@ function renderLobby() {
   $('lapsSelect').value = String(state.settings.laps);
   $('botsSelect').value = String(state.settings.bots);
   $('viewSelect').value = state.settings.view;
+  $('ccSelect').value = String(state.settings.cc);
   const mode = chooseViewMode(players.length, state.settings.view);
   $('viewHint').textContent =
     mode === 'split' ? `電視分割成 ${players.length} 格，每人看自己的第三人稱畫面` :
@@ -187,7 +212,7 @@ function startRace() {
     canvas: $('game'),
     canvas3d: $('game3d'),
     THREE,
-    players: racers.map(({ id, name, color }) => ({ id, name, color })),
+    players: racers.map(({ id, name, color }) => ({ id, name, color, loadout: cleanLoadout(state.loadouts.get(id)) })),
     settings: { ...state.settings },
     send,
     simSpeed,
@@ -246,6 +271,7 @@ function onMessage(msg) {
       state.token = msg.token;
       sessionStorage.setItem('party.room', JSON.stringify({ code: msg.code, token: msg.token }));
       state.players.clear();
+      state.loadouts.clear(); // 手機收到「主畫面上線」會再送一次
       for (const p of msg.players) state.players.set(p.id, { ...p });
       state.joinBase = chooseBase();
       renderJoin();
@@ -287,6 +313,11 @@ function onMessage(msg) {
 function handleInput(id, data) {
   if (!data || typeof data !== 'object') return;
   const isLeader = id === leaderId();
+  // 任何人任何時候都可以換裝，下一場比賽生效
+  if (data.t === 'pick') {
+    pickLoadout(id, data.loadout);
+    return;
+  }
   if (state.phase === 'race') {
     state.game?.input(id, data);
     return;
@@ -297,6 +328,13 @@ function handleInput(id, data) {
   } else if (state.phase === 'results' && isLeader && data.t === 'next') {
     backToLobby();
   }
+}
+
+function pickLoadout(id, input) {
+  const loadout = cleanLoadout(input);
+  if (JSON.stringify(state.loadouts.get(id)) === JSON.stringify(loadout)) return;
+  state.loadouts.set(id, loadout);
+  if (state.phase === 'lobby') renderLobby();
 }
 
 function connect() {
@@ -332,6 +370,7 @@ async function init() {
   $('lapsSelect').addEventListener('change', (e) => updateSettings({ laps: e.target.value }));
   $('botsSelect').addEventListener('change', (e) => updateSettings({ bots: e.target.value }));
   $('viewSelect').addEventListener('change', (e) => updateSettings({ view: e.target.value }));
+  $('ccSelect').addEventListener('change', (e) => updateSettings({ cc: e.target.value }));
   $('startBtn').addEventListener('click', startRace);
   $('againBtn').addEventListener('click', backToLobby);
   $('soundBtn').addEventListener('click', () => {
@@ -362,6 +401,7 @@ async function init() {
     // 拿不到就用目前網址
   }
   connect();
+  drawThumbnails();
 }
 
 init();

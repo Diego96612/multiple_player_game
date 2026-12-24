@@ -25,8 +25,14 @@ test('快照編碼再解碼，位置、角度、狀態都還原得回來', () =>
   c.finished = true;
   c.connected = false;
   race.boxes[1].active = false;
-  race.traps.push({ x: 100.123, y: 200.456, owner: 1, age: 0 });
-  race.orbs.push({ x: 300, y: 400, angle: 0, owner: 1, target: null, age: 0 });
+  a.z = 33.33;
+  a.hop = 12.5;
+  Object.assign(a, { slipTime: 1, waveTime: 0.2, pull: { id: 2, time: 1 } });
+  Object.assign(b, { cloakTime: 1, stormTime: 1 });
+  c.pilotTime = 1;
+  race.coins[3].active = false;
+  race.traps.push({ x: 100.123, y: 200.456, owner: 1, age: 0 }, { kind: 'frost', x: 5, y: 6, z: 7, owner: 1, age: 0 });
+  race.orbs.push({ x: 300, y: 400, angle: 0, owner: 1, target: null, age: 0 }, { kind: 'comet', x: 1, y: 2, z: 3 });
 
   const msg = encodeSnapshot(race);
   assert.equal(msg.kind, 'snap');
@@ -36,6 +42,8 @@ test('快照編碼再解碼，位置、角度、狀態都還原得回來', () =>
   const va = view.karts[0];
   assert.ok(Math.abs(va.x - a.x) <= 0.05 && Math.abs(va.y - a.y) <= 0.05);
   assert.ok(Math.abs(va.angle - a.angle) < 0.001);
+  assert.equal(va.z, 33.3);
+  assert.equal(va.hop, 12.5);
   assert.equal(va.boost, true);
   assert.equal(va.drift, 2);
   assert.equal(view.karts[1].shield, true);
@@ -46,8 +54,15 @@ test('快照編碼再解碼，位置、角度、狀態都還原得回來', () =>
   assert.equal(view.boxes.length, race.boxes.length);
   assert.equal(view.boxes[1].active, false);
   assert.equal(view.boxes[0].active, true);
-  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5 }]);
-  assert.deepEqual(view.orbs, [{ x: 300, y: 400 }]);
+  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5, z: 0, kind: 'gum' }, { x: 5, y: 6, z: 7, kind: 'frost' }]);
+  assert.deepEqual(view.orbs, [{ x: 300, y: 400, z: 0, kind: 'orb' }, { x: 1, y: 2, z: 3, kind: 'comet' }]);
+  // 手機解出來的特效要跟主畫面自己畫的一樣
+  const own = viewFromRace(race);
+  for (const key of ['slip', 'wave', 'cloak', 'pilot', 'storm', 'pull', 'shield', 'boost', 'finished']) {
+    assert.deepEqual(view.karts.map((k) => k[key]), own.karts.map((k) => k[key]), key);
+  }
+  assert.deepEqual(view.coins.map((v) => v.active), race.coins.map((v) => v.active));
+  assert.deepEqual(view.boxes.map((v) => v.twin), race.boxes.map((v) => v.twin));
   assert.equal(view.phase, 'race');
 });
 
@@ -126,7 +141,7 @@ test('分割畫面版面', () => {
 
 test('手機端平滑：第一次直接貼上、之後慢慢靠近、距離太遠會瞬移', () => {
   const shown = new Map();
-  const k = { id: 1, x: 100, y: 100, angle: 0, moveAngle: 0, speed: 100 };
+  const k = { id: 1, x: 100, y: 100, z: 0, hop: 0, angle: 0, moveAngle: 0, speed: 100 };
   // 收到快照 0.1 秒後，預測往前 10
   let out = smoothKarts([k], shown, 0.1, 0.5);
   assert.equal(out[0].x, 110);

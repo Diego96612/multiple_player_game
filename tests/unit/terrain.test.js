@@ -1,13 +1,13 @@
 // 地形與地標：2D 地圖和 3D 場景共用的計算
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACKS, WORLD } from '../../public/games/kart/tracks.js';
+import { RAMP, TRACKS, WORLD } from '../../public/games/kart/tracks.js';
 import {
-  WATER_LEVEL, cornerStrength, crossingFlags, fbm, groundColor, groundHeight, noise2, outside, rand,
-  rideHeight, scatter, smooth, trackDistance, trackInfo, waterDepthLine,
+  WATER_LEVEL, cornerStrength, fbm, groundColor, groundDistance, groundHeight, noise2, outside, rampLift, rand,
+  rideHeight, roadHeight, scatter, smooth, surfaceHeight, trackDistance, trackInfo, treePositions, waterDepth, waterLine,
 } from '../../public/games/kart/terrain.js';
 
-const [bay, forest, neon] = TRACKS;
+const [bay, forest, neon, lantern] = TRACKS;
 
 test('亂數和雜訊固定、在 0~1 之間、可以無縫重複', () => {
   for (let i = 0; i < 500; i++) {
@@ -26,34 +26,93 @@ test('亂數和雜訊固定、在 0~1 之間、可以無縫重複', () => {
   assert.equal(smooth(1, 0, 0), 1);
 });
 
-test('整條賽道的路面和路肩都是平的，不會被地形蓋住', () => {
+test('土不會從路面冒出來，路肩緊貼著路', () => {
   for (const track of TRACKS) {
-    for (const p of track.pts) {
-      for (const k of [-1, -0.5, 0, 0.5, 1]) {
-        const off = k * (track.width / 2 + 14);
-        assert.equal(Math.abs(groundHeight(track, p.x + p.nx * off, p.y + p.ny * off)), 0);
+    const half = track.width / 2;
+    track.pts.forEach((p, i) => {
+      if (p.bridge) {
+        // 橋面底下的地一定比橋低
+        assert.ok(groundHeight(track, p.x, p.y) < p.z - 5, `${track.id} 第 ${i} 點的橋被土蓋住`);
+        return;
       }
-    }
+      for (const k of [-1, -0.5, 0, 0.5, 1]) {
+        const h = groundHeight(track, p.x + p.nx * k * half, p.y + p.ny * k * half);
+        assert.ok(h <= p.z + 0.01, `${track.id} 第 ${i} 點冒出 ${h - p.z}`);
+        if (Math.abs(k) === 1 && !p.wall && !track.pts[(i + 8) % track.n].wall && !track.pts[(i - 8 + track.n) % track.n].wall) {
+          assert.ok(h > p.z - 6, `${track.id} 第 ${i} 點的路肩懸空 ${p.z - h}`);
+        }
+      }
+    });
   }
 });
 
-test('水：海灣有湖和外海，森林有池塘，霓虹沒有水', () => {
-  assert.ok(groundHeight(bay, 600, 400) < WATER_LEVEL);
-  assert.ok(groundHeight(bay, 800, 1400) < WATER_LEVEL);
-  assert.ok(groundHeight(bay, 800, 400) > 0, '燈塔的小島在水面上');
-  assert.ok(groundHeight(forest, 415, 470) < WATER_LEVEL);
-  assert.equal(groundHeight(neon, 400, 450), 0);
-  assert.ok(waterDepthLine(neon, 400, 450, 100) < 0);
-  assert.equal(rideHeight(bay, 600, 400), WATER_LEVEL - 2);
+test('四條賽道都有高低起伏，坡度開得上去，不同層的路離得夠遠', () => {
+  for (const track of TRACKS) {
+    const z = track.pts.map((p) => p.z);
+    assert.ok(Math.max(...z) - Math.min(...z) > 80, `${track.id} 太平`);
+    track.pts.forEach((p, i) => {
+      const q = track.pts[(i + 1) % track.n];
+      assert.ok(Math.abs(q.z - p.z) / track.spacing < 0.26, `${track.id} 第 ${i} 點太陡`);
+      for (let j = i + 30; j < track.n - 30 && j < i + track.n - 30; j += 3) {
+        const o = track.pts[j];
+        if (Math.abs(o.z - p.z) > 60) continue;
+        assert.ok(Math.hypot(o.x - p.x, o.y - p.y) > track.width, `${track.id} 第 ${i} 和 ${j} 點的路疊在一起`);
+      }
+    });
+  }
 });
 
-test('場外有山，場內只有小起伏', () => {
+test('立體交叉：霓虹高架從下層路面上方跨過去，可以用高度分辨上下層', () => {
+  let found = null;
+  neon.pts.forEach((p, i) => {
+    if (!p.bridge) return;
+    neon.pts.forEach((q, j) => {
+      if (!q.bridge && Math.hypot(p.x - q.x, p.y - q.y) < 8) found = [i, j];
+    });
+  });
+  assert.ok(found, '高架要跨過下層');
+  const [up, low] = found.map((i) => neon.pts[i]);
+  assert.ok(up.z - low.z > 75, '底下的車要過得去');
+  assert.ok(Math.abs(surfaceHeight(neon, up.x, up.y, up.z) - up.z) < 3);
+  assert.ok(Math.abs(surfaceHeight(neon, up.x, up.y, low.z) - low.z) < 3);
+  assert.equal(groundDistance(neon, up.x, up.y).index === found[0], false, '算地形時不看橋');
+});
+
+test('水：海灣有潟湖和外海，森林和山城有池塘，霓虹沒有水', () => {
+  assert.ok(waterDepth(bay, 1300, 720) > 0);
+  assert.ok(waterDepth(bay, 1500, 2100) > 0);
+  assert.ok(groundHeight(bay, 1560, 740) > 0, '燈塔的小島在水面上');
+  assert.ok(waterDepth(forest, 850, 860) > 0);
+  assert.ok(waterDepth(lantern, 480, 1240) > 0);
+  assert.equal(groundHeight(neon, 960, 1000) <= 0, true);
+  assert.ok(waterLine(neon, 400, 450) < 0);
+  assert.equal(rideHeight(bay, 1300, 720), WATER_LEVEL - 2, '開進水裡只會沉一點');
+});
+
+test('海底隧道：最深的一段在水面下，入口引道沒有水淹進來', () => {
+  const deep = bay.pts.filter((p) => p.tunnel === 'glass' && p.z < -100);
+  assert.ok(deep.length > 10);
+  for (const p of deep) assert.ok(waterDepth(bay, p.x, p.y) > 20, '頭頂上有海水');
+  for (const p of bay.pts.filter((q) => q.z < -2 && q.z > -98 && !q.bridge)) assert.ok(waterDepth(bay, p.x, p.y) <= 0, `引道淹水 z=${p.z}`);
+});
+
+test('跳台斜面只在跳台前面墊高', () => {
+  for (const track of TRACKS) {
+    const p = track.pts[track.jumps[0].seg];
+    const at = (d) => rampLift(track, p.x + Math.cos(p.angle) * d, p.y + Math.sin(p.angle) * d, p.z);
+    assert.ok(Math.abs(at(-0.001) - RAMP.height) < 0.01);
+    assert.ok(at(-RAMP.length / 2) > 2 && at(-RAMP.length / 2) < RAMP.height);
+    assert.equal(at(5), 0);
+    assert.equal(at(-RAMP.length - 5), 0);
+    assert.equal(rampLift(track, p.x, p.y, p.z + 90), 0, '不同層不算');
+  }
+  assert.equal(roadHeight(bay, 3), bay.pts[3].z);
+});
+
+test('場外有山', () => {
   let peak = 0;
-  for (let x = -3000; x < 4600; x += 200) peak = Math.max(peak, groundHeight(forest, x, -2600));
+  for (let x = -3000; x < 6200; x += 200) peak = Math.max(peak, groundHeight(forest, x, -2600));
   assert.ok(peak > 250);
-  for (let x = 0; x <= WORLD.w; x += 40) {
-    for (let y = 0; y <= WORLD.h; y += 40) assert.ok(groundHeight(forest, x, y) < 16);
-  }
   assert.equal(outside(800, 450), 0);
   assert.equal(outside(-30, -40), 50);
 });
@@ -65,22 +124,14 @@ test('彎道偵測：直線接近 0，急彎接近 1，方向相反正負號也�
   assert.ok(c.filter((v) => Math.abs(v) < 0.05).length > 30);
 });
 
-test('只有八字賽道有交叉口', () => {
-  assert.ok(!crossingFlags(bay).some(Boolean));
-  assert.ok(!crossingFlags(forest).some(Boolean));
-  const x = crossingFlags(neon);
-  assert.ok(x.some(Boolean) && !x.every(Boolean));
-  x.forEach((on, i) => {
-    if (on) assert.ok(Math.hypot(neon.pts[i].x - 800, neon.pts[i].y - 450) < 220);
-  });
-});
-
 test('地標不會壓到賽道', () => {
   for (const track of TRACKS) {
     const { landmarks } = trackInfo(track);
     assert.equal(landmarks[0].type, 'stand');
     assert.equal(trackInfo(track), trackInfo(track), '只算一次');
     for (const m of landmarks) assert.ok(trackDistance(track, m.x, m.y).d > track.width / 2 + 25, `${track.id} ${m.type}`);
+    // 跨路的大門不可以放在橋或隧道裡
+    for (const g of track.gates) assert.ok(!track.pts[g].tunnel && !track.pts[g].bridge || track.id === 'neon', `${track.id} 大門`);
   }
 });
 
@@ -89,21 +140,28 @@ test('散布點避開賽道、地標和水', () => {
   assert.ok(list.length > 20);
   for (const p of list) {
     assert.ok(p.d >= bay.width / 2 + 40);
-    assert.ok(groundHeight(bay, p.x, p.y) > WATER_LEVEL);
+    assert.ok(waterLine(bay, p.x, p.y) < 0);
   }
-  for (const p of scatter(bay, { seed: 1, count: 300, clear: 40, inWater: true })) assert.ok(groundHeight(bay, p.x, p.y) < WATER_LEVEL);
+  for (const p of scatter(bay, { seed: 1, count: 300, clear: 40, inWater: true })) assert.ok(waterLine(bay, p.x, p.y) > 0);
   assert.equal(scatter(bay, { seed: 1, count: 50, clear: 0, test: () => false }).length, 0);
 });
 
-test('地面顏色都是正常數值，高山是白的、沙灘是黃的', () => {
+test('四種主題的樹種不同，霓虹沒有樹', () => {
+  const kinds = (t) => new Set(treePositions(t).map((p) => p.kind));
+  assert.deepEqual([...kinds(bay)].sort(), ['leaf', 'palm']);
+  assert.deepEqual([...kinds(forest)].sort(), ['leaf', 'pine']);
+  assert.deepEqual([...kinds(lantern)].sort(), ['cherry', 'pine']);
+  assert.deepEqual(treePositions(neon), []);
+});
+
+test('地面顏色都是正常數值，高山是白的', () => {
   for (const track of TRACKS) {
-    for (let x = -200; x < 1900; x += 90) {
-      for (let y = -200; y < 1200; y += 90) {
-        const near = trackDistance(track, x, y);
-        for (const v of groundColor(track, x, y, groundHeight(track, x, y, near.d), near, 0.2)) assert.ok(v >= 0 && v <= 255);
+    for (let x = -200; x < WORLD.w + 200; x += 120) {
+      for (let y = -200; y < WORLD.h + 200; y += 120) {
+        const near = groundDistance(track, x, y);
+        for (const v of groundColor(track, x, y, groundHeight(track, x, y, near), near, 0.2)) assert.ok(v >= 0 && v <= 255);
       }
     }
   }
-  const far = { d: 2000, index: 0 };
-  assert.ok(Math.min(...groundColor(forest, 800, -2000, 900, far, 0.1)) > 200);
+  assert.ok(Math.min(...groundColor(forest, 800, -2000, 900, { d: 2000, index: 0 }, 0.1)) > 200);
 });

@@ -118,18 +118,18 @@ export function broadleaf(THREE, detail = 2) {
 }
 
 /** 灌木 */
-export function bush(THREE) {
+export function bush(THREE, detail = 1) {
   const shade = (x, y) => 0.45 + Math.max(0, y) * 0.75;
   return mergeParts(THREE, [
-    { geo: lumpy(THREE, 0.5, 1, 0.5, 21), at: [0, 0.3, 0], shade },
-    { geo: lumpy(THREE, 0.36, 1, 0.5, 22), at: [0.42, 0.22, 0.12], shade },
-    { geo: lumpy(THREE, 0.34, 1, 0.5, 23), at: [-0.38, 0.2, -0.16], shade },
+    { geo: lumpy(THREE, 0.5, detail, 0.5, 21), at: [0, 0.3, 0], shade },
+    { geo: lumpy(THREE, 0.36, detail, 0.5, 22), at: [0.42, 0.22, 0.12], shade },
+    { geo: lumpy(THREE, 0.34, detail, 0.5, 23), at: [-0.38, 0.2, -0.16], shade },
   ]);
 }
 
-export function rock(THREE) {
+export function rock(THREE, detail = 2) {
   return mergeParts(THREE, [{
-    geo: lumpy(THREE, 1, 2, 1.3, 31, true), scale: [1.15, 0.72, 1], at: [0, 0.25, 0], shade: (x, y) => 0.62 + Math.max(0, y) * 0.45,
+    geo: lumpy(THREE, 1, detail, 1.3, 31, true), scale: [1.15, 0.72, 1], at: [0, 0.25, 0], shade: (x, y) => 0.62 + Math.max(0, y) * 0.45,
   }]);
 }
 
@@ -339,10 +339,10 @@ export function lampPost(THREE) {
   ]);
 }
 
-export function tyreStack(THREE) {
+export function tyreStack(THREE, fine = true) {
   const parts = [];
   for (let i = 0; i < 3; i++) {
-    parts.push({ geo: new THREE.TorusGeometry(4.2, 2.3, 7, 12), at: [0, 2.3 + i * 4.2, 0], rot: [Math.PI / 2, 0, 0], color: 0xffffff });
+    parts.push({ geo: new THREE.TorusGeometry(4.2, 2.3, fine ? 6 : 4, fine ? 10 : 7), at: [0, 2.3 + i * 4.2, 0], rot: [Math.PI / 2, 0, 0], color: 0xffffff });
   }
   return mergeParts(THREE, parts);
 }
@@ -395,4 +395,187 @@ export function buildings(THREE, list) {
     }
     return { geo: g, at: [b.x, b.h / 2, b.z], color: b.color };
   }));
+}
+
+/** 紅燈籠，高約 14，中心在原點 */
+export function lantern(THREE, fine = true) {
+  return mergeParts(THREE, [
+    { geo: new THREE.SphereGeometry(6, fine ? 9 : 7, fine ? 6 : 4), scale: [1, 0.85, 1], color: 0xff4a2a, shade: (x, y) => 1.05 - Math.abs(y) * 0.07 },
+    { geo: tube(THREE, 3, 3, 1.6, fine ? 6 : 4), at: [0, 5.2, 0], color: 0xffc94a },
+    { geo: tube(THREE, 3, 3, 1.6, fine ? 6 : 4), at: [0, -5.2, 0], color: 0xffc94a },
+    { geo: tube(THREE, 0.5, 0.9, 5, 3), at: [0, -8.4, 0], color: 0xffb03a },
+  ]);
+}
+
+/** 天燈：下面開口的紙燈，高約 22 */
+export function skyLantern(THREE) {
+  return mergeParts(THREE, [
+    { geo: tube(THREE, 9, 6.5, 18, 8), at: [0, 11, 0], color: 0xffa640, shade: (x, y) => 1.25 - y * 0.032 },
+    { geo: new THREE.SphereGeometry(9, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), at: [0, 20, 0], scale: [1, 0.45, 1], color: 0xe0702a },
+  ]);
+}
+
+/** 翹屋簷：四個角往上彎的屋頂 */
+export function sweptRoof(THREE, w, d, h, lift = 6) {
+  const g = new THREE.PlaneGeometry(1, 1, 12, 8);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) * 2;
+    const z = p.getZ(i) * 2;
+    const edge = Math.abs(z);
+    p.setXYZ(i, (x * w) / 2, h * (1 - edge) ** 1.35 + lift * Math.abs(x) ** 4 * edge ** 2, (z * d) / 2);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 山城的茶樓：高 stories 層，窗戶透出燈光 */
+export function teahouse(THREE, stories = 2) {
+  const parts = [{ geo: box(THREE, 58, 8, 44), at: [0, 0, 0], color: 0x7a736a }];
+  for (let i = 0; i < stories; i++) {
+    const w = 50 - i * 8;
+    const d = 36 - i * 6;
+    const y = 4 + i * 29;
+    parts.push(
+      { geo: box(THREE, w, 22, d), at: [0, y + 11, 0], color: i % 2 ? 0x6e2f22 : 0x7c3a28 },
+      { geo: sweptRoof(THREE, w + 20, d + 20, 9), at: [0, y + 21, 0], color: 0x2f3a46 },
+      { geo: box(THREE, w + 1.4, 1.6, d + 1.4), at: [0, y + 20, 0], color: 0xd9b25a },
+      { geo: box(THREE, w + 3, 3, d + 3), at: [0, y + 2, 0], color: 0xb03a2a },
+    );
+  }
+  const y = 4 + stories * 29;
+  parts.push({ geo: box(THREE, 36, 2.4, 2.4), at: [0, y + 2, 0], color: 0xd9b25a });
+  return mergeParts(THREE, parts);
+}
+
+/** 茶樓的窗戶，用發光材質另外畫 */
+export function teahouseGlow(THREE, stories = 2) {
+  const parts = [];
+  for (let i = 0; i < stories; i++) {
+    const w = 50 - i * 8;
+    const d = 36 - i * 6;
+    for (const x of [-0.3, 0, 0.3]) parts.push({ geo: box(THREE, w * 0.2, 11, d + 0.8), at: [x * w, 16 + i * 29, 0], color: 0xffc56a });
+    for (const z of [-0.24, 0.24]) parts.push({ geo: box(THREE, w + 0.8, 11, d * 0.26), at: [0, 16 + i * 29, z * d], color: 0xffb04a });
+  }
+  return mergeParts(THREE, parts);
+}
+
+/** 三層的廟 */
+export function temple(THREE) {
+  const parts = [
+    { geo: box(THREE, 190, 10, 150), at: [0, 3, 0], color: 0x9a9286 },
+    { geo: box(THREE, 160, 8, 122), at: [0, 11, 0], color: 0xb0a89a },
+    { geo: box(THREE, 46, 6, 24), at: [0, 6, 80], color: 0xa89f90 },
+  ];
+  for (let i = 0; i < 3; i++) {
+    const w = 116 - i * 28;
+    const d = 84 - i * 20;
+    const y = 15 + i * 46;
+    parts.push(
+      { geo: box(THREE, w, 34, d), at: [0, y + 17, 0], color: 0xa83226 },
+      { geo: sweptRoof(THREE, w + 46, d + 44, 17, 13), at: [0, y + 32, 0], color: i % 2 ? 0x2d6b5c : 0x35786a },
+      { geo: box(THREE, w + 4, 3, d + 4), at: [0, y + 31, 0], color: 0xe8b84a },
+    );
+    for (const x of [-0.5, -0.25, 0.25, 0.5]) for (const z of [-1, 1]) parts.push({ geo: tube(THREE, 2.4, 2.4, 34, 8), at: [x * (w + 14), y + 17, z * (d / 2 + 7)], color: 0xd8442e });
+  }
+  parts.push({ geo: tube(THREE, 0.6, 5, 26, 8), at: [0, 172, 0], color: 0xf0c765 });
+  return mergeParts(THREE, parts);
+}
+
+/** 池塘上的涼亭 */
+export function pavilion(THREE) {
+  const parts = [{ geo: tube(THREE, 26, 28, 6, 8), at: [0, 2, 0], color: 0x9a9286 }];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    parts.push({ geo: tube(THREE, 1.7, 1.7, 34, 6), at: [Math.cos(a) * 19, 22, Math.sin(a) * 19], color: 0xc8372a });
+  }
+  parts.push(
+    { geo: new THREE.ConeGeometry(33, 17, 6), at: [0, 47, 0], color: 0x35786a },
+    { geo: new THREE.SphereGeometry(3, 8, 6), at: [0, 57, 0], color: 0xf0c765 },
+  );
+  return mergeParts(THREE, parts);
+}
+
+/** 海鷗 */
+export function gull(THREE) {
+  const wing = (s) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([3, 0, 0, -3, 0, 0, 0, 3, 7 * s, -3, 0, 0, -4, 1.5, 15 * s, 0, 3, 7 * s], 3));
+    g.computeVertexNormals();
+    return { geo: g, color: 0xffffff };
+  };
+  return mergeParts(THREE, [
+    { geo: new THREE.SphereGeometry(2, 6, 5), scale: [2.6, 0.8, 0.8], color: 0xffffff }, wing(1), wing(-1),
+    { geo: new THREE.ConeGeometry(0.7, 2.4, 5), at: [6, 0, 0], rot: [0, 0, -Math.PI / 2], color: 0xffa030 },
+  ]);
+}
+
+/** 海豚，頭朝 +x */
+export function dolphin(THREE) {
+  return mergeParts(THREE, [
+    { geo: new THREE.SphereGeometry(5, 12, 8), scale: [3, 0.95, 0.9], color: 0x5b7f9e, shade: (x, y) => (y < -1 ? 1.5 : 0.95) },
+    { geo: new THREE.ConeGeometry(1.8, 8, 7), at: [16, -0.6, 0], rot: [0, 0, -Math.PI / 2], color: 0x6b8fae },
+    { geo: new THREE.ConeGeometry(2.6, 7, 4), at: [-2, 6, 0], rot: [0, 0, 0.5], scale: [1, 1, 0.3], color: 0x4c6d8a },
+    { geo: box(THREE, 5, 1, 13), at: [-16, 0, 0], color: 0x4c6d8a },
+  ]);
+}
+
+/** 海灘小店：彩色木屋加遮陽棚 */
+export function beachShop(THREE) {
+  const parts = [
+    { geo: box(THREE, 38, 24, 26), at: [0, 13, 0], color: 0xffffff },
+    { geo: box(THREE, 44, 3, 32), at: [0, 26, 0], color: 0xf4efe2 },
+    { geo: box(THREE, 26, 11, 1), at: [0, 16, 13.3], color: 0x33424c },
+    { geo: box(THREE, 30, 2, 6), at: [0, 9.5, 15], color: 0xb98a5a },
+  ];
+  for (let i = 0; i < 8; i++) parts.push({ geo: box(THREE, 4.6, 1, 12), at: [-16.1 + i * 4.6, 24, 18.4], rot: [0.32, 0, 0], color: i % 2 ? 0xe8503a : 0xfdf6e8 });
+  return mergeParts(THREE, parts);
+}
+
+/** 遊輪 */
+export function liner(THREE) {
+  const parts = [{ geo: box(THREE, 300, 26, 50), at: [0, 13, 0], color: 0x24476e }, { geo: tube(THREE, 25, 25, 26, 12), at: [150, 13, 0], color: 0x24476e }, { geo: box(THREE, 300, 4, 51), at: [0, 27, 0], color: 0xffffff }];
+  for (let i = 0; i < 4; i++) {
+    parts.push({ geo: box(THREE, 240 - i * 34, 13, 42 - i * 5), at: [-14, 35 + i * 14, 0], color: 0xf7f5ee });
+    parts.push({ geo: box(THREE, 236 - i * 34, 4, 43 - i * 5), at: [-14, 36 + i * 14, 0], color: 0x3c5468 });
+  }
+  for (const x of [-60, -10]) parts.push({ geo: tube(THREE, 10, 12, 34, 12), at: [x, 102, 0], color: 0xd84a35 });
+  return mergeParts(THREE, parts);
+}
+
+/** 巨大蘑菇 */
+export function mushroom(THREE) {
+  const parts = [
+    { geo: tube(THREE, 5, 8, 34, 9), at: [0, 17, 0], color: 0xf0e4cc },
+    { geo: new THREE.SphereGeometry(25, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), at: [0, 30, 0], scale: [1, 0.75, 1], color: 0xffffff },
+    { geo: tube(THREE, 25, 8, 4, 16), at: [0, 29, 0], color: 0xe6d3b4 },
+  ];
+  return mergeParts(THREE, parts);
+}
+
+/** 風車的塔身與葉片（分開，葉片才能轉） */
+export function windmill(THREE) {
+  const body = mergeParts(THREE, [
+    { geo: tube(THREE, 14, 23, 74, 10), at: [0, 37, 0], color: 0xf2eadb },
+    { geo: new THREE.ConeGeometry(18, 20, 10), at: [0, 84, 0], color: 0x9a4a32 },
+    { geo: box(THREE, 10, 18, 4), at: [0, 9, 21], color: 0x6a4326 },
+    { geo: tube(THREE, 2, 2, 16, 6), at: [0, 74, 17], rot: [Math.PI / 2, 0, 0], color: 0x5a4030 },
+  ]);
+  const parts = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    parts.push({ geo: box(THREE, 2, 52, 1.4), at: [-Math.sin(a) * 26, Math.cos(a) * 26, 0], rot: [0, 0, a], color: 0x6a4a30 });
+    parts.push({ geo: box(THREE, 11, 38, 0.6), at: [-Math.sin(a) * 31 + Math.cos(a) * 6, Math.cos(a) * 31 + Math.sin(a) * 6, 0], rot: [0, 0, a], color: 0xfdf6e8 });
+  }
+  return { body, sails: mergeParts(THREE, parts) };
+}
+
+/** 單軌電車一節，長 70，頭朝 +x */
+export function tramCar(THREE) {
+  return mergeParts(THREE, [
+    { geo: box(THREE, 66, 20, 20), at: [0, 14, 0], color: 0xe8ecf8 },
+    { geo: box(THREE, 60, 7, 20.6), at: [0, 17, 0], color: 0x59f0ff },
+    { geo: box(THREE, 66.4, 2, 20.8), at: [0, 7, 0], color: 0xff3df5 },
+  ]);
 }

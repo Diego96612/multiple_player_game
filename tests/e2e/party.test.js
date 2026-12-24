@@ -1,54 +1,10 @@
 // 端對端測試：用真的瀏覽器開主畫面，再開好幾支「手機」掃 QR Code 進來比賽
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { createApp } from '../../server/app.js';
+import { devices, setupParty } from './helpers.js';
 
-const require = createRequire(import.meta.url);
-const { chromium, devices } = require('playwright');
-
-let app;
-let base;
-let browser;
-const errors = [];
-
-before(async () => {
-  app = createApp({ port: 0, host: '127.0.0.1', screenGraceMs: 2000 });
-  const port = await app.start();
-  base = `http://127.0.0.1:${port}`;
-  browser = await chromium.launch();
-});
-
-after(async () => {
-  await browser?.close();
-  await app?.stop();
-});
-
-async function openScreen(query = '') {
-  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => errors.push(`screen: ${e.message}`));
-  await page.goto(`${base}/${query}`);
-  await page.waitForFunction(() => window.__party?.code);
-  return page;
-}
-
-async function openPhone(url, name, device = 'Pixel 7') {
-  const ctx = await browser.newContext({ ...devices[device] });
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
-  await page.goto(url);
-  await page.fill('#nameInput', name);
-  await page.click('#joinBtn');
-  return page;
-}
-
-/** 從主畫面的 QR Code 圖片網址取出手機要開的網址（等同掃描） */
-async function scanQr(screen) {
-  const src = await screen.getAttribute('#qr', 'src');
-  const text = decodeURIComponent(new URL(src, base).searchParams.get('text'));
-  return text.replace(/^https?:\/\/[^/]+/, base);
-}
+const party = setupParty();
+const { openScreen, openPhone, scanQr, errors } = party;
 
 test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回到大廳', async () => {
   const screen = await openScreen('?simSpeed=12');
@@ -165,9 +121,9 @@ test('比賽中加入的人先觀戰；斷線重連拿回同一台車；主畫�
 test('沒帶房間代碼的網址也能加入；錯誤代碼會顯示提示', async () => {
   const screen = await openScreen();
   const code = await screen.evaluate(() => window.__party.code);
-  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const ctx = await party.browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
-  await page.goto(`${base}/play`);
+  await page.goto(`${party.base}/play`);
   assert.equal(await page.isVisible('#codeRow'), true);
   // 沒填名字
   await page.fill('#codeInput', 'QQQQ');
@@ -218,74 +174,4 @@ test('主畫面按 Esc 中止比賽，手機回到大廳', async () => {
   await screen.waitForFunction(() => window.__party.phase === 'lobby');
   await a.waitForSelector('#lobbyView:not([hidden])');
   for (const p of [screen, a]) await p.context().close();
-});
-
-test('第三人稱：2 人時電視上下分割成兩個 3D 畫面', async () => {
-  const screen = await openScreen();
-  const url = await scanQr(screen);
-  const a = await openPhone(url, '左邊');
-  const b = await openPhone(url, '右邊');
-  await a.waitForSelector('#leaderPanel:not([hidden])');
-  await screen.waitForFunction(() => /分割成 2 格/.test(document.getElementById('viewHint').textContent));
-  await a.click('#startBtn');
-  await screen.waitForFunction(() => window.__party.game?.mode === 'split');
-  await screen.waitForSelector('#game3d:not([hidden])');
-  // 手機是一般手把，不跑 3D
-  await b.waitForSelector('#padView:not([hidden])');
-  assert.equal(await b.evaluate(() => document.getElementById('padView').classList.contains('view3d')), false);
-  // 3D 畫布真的有畫東西（取中間一點，不是全黑）
-  await screen.waitForTimeout(800);
-  // WebGL 畫完、還沒送去顯示前讀取（同一幀的 requestAnimationFrame 裡）
-  const lit = await screen.evaluate(
-    () =>
-      new Promise((resolve) => {
-        requestAnimationFrame(() => {
-          const c = document.getElementById('game3d');
-          const off = document.createElement('canvas');
-          off.width = c.width;
-          off.height = c.height;
-          const ctx = off.getContext('2d');
-          ctx.drawImage(c, 0, 0);
-          const d = ctx.getImageData(Math.floor(c.width / 2), Math.floor(c.height / 4), 1, 1).data;
-          resolve(d[0] + d[1] + d[2]);
-        });
-      }),
-  );
-  assert.ok(lit > 30, `3D 畫面是黑的：${lit}`);
-  // 比完回大廳時 3D 畫布會收起來
-  await screen.keyboard.press('Escape');
-  await screen.waitForFunction(() => window.__party.phase === 'lobby');
-  assert.equal(await screen.isHidden('#game3d'), true);
-  assert.deepEqual(errors, []);
-  for (const p of [screen, a, b]) await p.context().close();
-});
-
-test('第三人稱：隊長選「手機畫面」，每支手機畫自己的 3D 畫面', async () => {
-  const screen = await openScreen();
-  const url = await scanQr(screen);
-  const a = await openPhone(url, '手機甲', 'Pixel 7 landscape');
-  const b = await openPhone(url, '手機乙', 'iPhone 13 landscape');
-  await a.waitForSelector('#leaderPanel:not([hidden])');
-  await a.click('#viewBtns button[data-view="phone"]');
-  await screen.waitForFunction(() => window.__party.settings.view === 'phone');
-  await a.waitForFunction(() => document.querySelector('#viewBtns button[data-view="phone"]').getAttribute('aria-pressed') === 'true');
-  await a.click('#startBtn');
-  await screen.waitForFunction(() => window.__party.game?.mode === 'phone');
-  for (const p of [a, b]) {
-    await p.waitForFunction(() => document.getElementById('padView').classList.contains('view3d'));
-    await p.waitForFunction(() => window.__pad.view3d && window.__pad.view3d.snaps > 5 && window.__pad.view3d.frames > 3, null, { timeout: 20000 });
-  }
-  // 手機畫面模式下按鈕還是能操作
-  const right = await a.$('[data-key="right"]');
-  const box = await right.boundingBox();
-  await a.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await a.mouse.down();
-  await screen.waitForFunction(() => window.__party.game?.race.karts.find((k) => k.name === '手機甲')?.input.steer === 1);
-  await a.mouse.up();
-  // 回大廳後手機 3D 停止
-  await screen.keyboard.press('Escape');
-  await a.waitForSelector('#lobbyView:not([hidden])');
-  assert.equal(await a.evaluate(() => window.__pad.view3d), null);
-  assert.deepEqual(errors, []);
-  for (const p of [screen, a, b]) await p.context().close();
 });

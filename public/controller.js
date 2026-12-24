@@ -1,6 +1,10 @@
 // 手機手把：掃 QR Code 進來，按鈕狀態即時送到主畫面
-import { ITEMS } from './games/kart/engine.js';
+import { ITEMS } from './games/kart/items.js';
 import { createPhoneView } from './games/kart/phone-view.js';
+import { createGarageView } from './games/kart/garage-view.js';
+import {
+  CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, STATS, STAT_BASE, STAT_MAX, cleanClass, cleanLoadout, optionsOf, randomLoadout, statsOf,
+} from './games/kart/loadout.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -32,7 +36,17 @@ if (!cid) {
   store.set('party.cid', cid);
 }
 
+function loadSavedLoadout() {
+  try {
+    return cleanLoadout(JSON.parse(store.get('party.loadout', 'null')));
+  } catch {
+    return { ...DEFAULT_LOADOUT };
+  }
+}
+
 const state = {
+  loadout: loadSavedLoadout(),
+  tab: 'char',
   code: (params.get('room') || store.get('party.room')).toUpperCase().replace(/[^A-Z]/g, ''),
   name: store.get('party.name'),
   me: null,
@@ -67,7 +81,7 @@ async function startPhoneView(d) {
   $('padView').classList.add('view3d');
   const token = phoneViewToken;
   try {
-    const v = await createPhoneView({ canvas: $('view3d'), trackId: d.trackId, players: d.players || [], myId: state.me.id });
+    const v = await createPhoneView({ canvas: $('view3d'), trackId: d.trackId, players: d.players || [], myId: state.me.id, cc: d.cc });
     if (token !== phoneViewToken) {
       v.stop();
       return;
@@ -84,7 +98,8 @@ async function startPhoneView(d) {
 function show(view) {
   state.view = view;
   if (view !== 'pad') stopPhoneView();
-  for (const v of ['join', 'lobby', 'pad', 'msg']) $(`${v}View`).hidden = v !== view;
+  if (view !== 'garage') stopGarageView(); // 比賽的 3D 開始前，車庫的一定要先放掉
+  for (const v of ['join', 'lobby', 'garage', 'pad', 'msg']) $(`${v}View`).hidden = v !== view;
 }
 
 function overlay(text) {
@@ -188,10 +203,129 @@ async function guessRoom() {
   }
 }
 
+// ---------- 車庫 ----------
+let garage = null;
+let garageToken = 0;
+
+const myColor = () => state.me?.color || '#ffd23f';
+
+function stopGarageView() {
+  garageToken++;
+  garage?.dispose();
+  garage = null;
+  state.garage3d = null;
+}
+
+async function startGarageView() {
+  stopGarageView();
+  const token = garageToken;
+  $('garageNo3d').hidden = true;
+  try {
+    const v = await createGarageView({ container: $('garageStage'), color: myColor(), loadout: state.loadout });
+    if (token !== garageToken) {
+      v.dispose();
+      return;
+    }
+    garage = v;
+    state.garage3d = v.stats;
+    v.update(state.loadout); // 載入期間可能又換過
+    v.setGliding(state.tab === 'glider');
+  } catch (err) {
+    // 沒有 WebGL 就只看文字和數值條
+    console.warn('3D 預覽無法啟動', err);
+    if (token === garageToken) $('garageNo3d').hidden = false;
+  }
+}
+
+const nameOf = (slot) => optionsOf(slot).find((o) => o.id === state.loadout[slot]).name;
+
+const deltaText = (stats) => STATS.filter((s) => stats[s.key])
+  .map((s) => `${s.name}${stats[s.key] > 0 ? '+' : ''}${stats[s.key]}`)
+  .join(' ') || '各項持平';
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function renderGarage() {
+  $('garageSummary').textContent = SLOTS.map(nameOf).join('・');
+  const total = statsOf(state.loadout);
+  for (const row of $('statBars').children) {
+    const value = Math.max(0, Math.min(STAT_MAX, total[row.dataset.stat] + STAT_BASE));
+    row.querySelector('i').style.width = `${(value / STAT_MAX) * 100}%`;
+    row.querySelector('b').textContent = String(value);
+  }
+  for (const b of $('garageTabs').children) b.setAttribute('aria-selected', String(b.dataset.slot === state.tab));
+  const list = $('optionList');
+  list.innerHTML = '';
+  for (const o of optionsOf(state.tab)) {
+    const b = el('button', 'option');
+    b.type = 'button';
+    b.dataset.id = o.id;
+    b.setAttribute('aria-pressed', String(state.loadout[state.tab] === o.id));
+    b.append(el('strong', '', o.name), el('small', '', o.desc), el('em', '', deltaText(o.stats)));
+    b.addEventListener('click', () => setLoadout({ ...state.loadout, [state.tab]: o.id }));
+    list.append(b);
+  }
+}
+
+function sendLoadout() {
+  sendRaw({ t: 'pick', loadout: state.loadout });
+}
+
+function setLoadout(next) {
+  state.loadout = cleanLoadout(next);
+  store.set('party.loadout', JSON.stringify(state.loadout));
+  const scroll = $('optionList').scrollTop;
+  renderGarage();
+  $('optionList').scrollTop = scroll;
+  garage?.update(state.loadout);
+  sendLoadout();
+}
+
+function setupGarage() {
+  for (const s of STATS) {
+    const row = el('div', 'stat');
+    row.dataset.stat = s.key;
+    const bar = el('div', 'bar');
+    bar.append(el('i'));
+    row.append(el('span', '', s.name), bar, el('b'));
+    $('statBars').append(row);
+  }
+  for (const slot of SLOTS) {
+    const b = el('button', '', SLOT_NAMES[slot]);
+    b.type = 'button';
+    b.dataset.slot = slot;
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => {
+      state.tab = slot;
+      renderGarage();
+      $('optionList').scrollTop = 0;
+      garage?.setGliding(slot === 'glider');
+    });
+    $('garageTabs').append(b);
+  }
+  $('garageBtn').addEventListener('click', () => {
+    show('garage');
+    renderGarage();
+    startGarageView();
+  });
+  $('garageDone').addEventListener('click', () => show('lobby'));
+  $('garageRandom').addEventListener('click', () => setLoadout(randomLoadout()));
+  renderGarage();
+}
+
 // ---------- 大廳 ----------
 function renderLobby(data) {
   state.lobby = data;
-  show('lobby');
+  // 正在車庫裡挑東西時，大廳的更新不要把人拉走
+  if (state.view !== 'garage') show('lobby');
+  const cc = cleanClass(data.settings.cc);
+  $('ccText').textContent = `速度等級 ${CLASSES[cc].name}`;
+  for (const b of document.querySelectorAll('#ccBtns button')) b.setAttribute('aria-pressed', String(Number(b.dataset.cc) === cc));
   $('leaderPanel').hidden = !data.leader;
   $('lobbyText').textContent = data.leader
     ? `目前 ${data.count} 位玩家`
@@ -226,6 +360,9 @@ function setupLobby() {
     });
   }
   $('startBtn').addEventListener('click', () => sendRaw({ t: 'start' }));
+  for (const b of document.querySelectorAll('#ccBtns button')) {
+    b.addEventListener('click', () => sendRaw({ t: 'set', cc: Number(b.dataset.cc) }));
+  }
   for (const b of document.querySelectorAll('#viewBtns button')) {
     b.addEventListener('click', () => sendRaw({ t: 'set', view: b.dataset.view }));
   }
@@ -326,8 +463,16 @@ function renderRace(d) {
   const itemBtn = $('itemBtn');
   itemBtn.classList.toggle('ready', !!d.item);
   itemBtn.classList.toggle('rolling', !!d.rolling);
-  $('itemIcon').textContent = d.item ? ITEMS[d.item].icon : d.rolling ? '🎲' : '－';
+  const iconOf = (id) => (id && Object.hasOwn(ITEMS, id) ? ITEMS[id].icon : '');
+  $('itemIcon').textContent = iconOf(d.item) || (d.rolling ? '🎲' : '－');
   $('itemName').textContent = d.item ? d.itemName : d.rolling ? '抽道具中…' : '道具';
+  // 備用道具（右下角）、目前道具剩幾次（右上角）、收集到的能量晶片
+  $('itemSpare').textContent = iconOf(d.spare);
+  $('itemSpare').hidden = !iconOf(d.spare);
+  $('itemSpare').title = d.spare ? d.spareName || '' : '';
+  $('itemCount').textContent = d.count > 1 ? `×${d.count}` : '';
+  $('itemCount').hidden = !(d.count > 1);
+  $('coinText').textContent = `🔋 ${d.coins || 0}`;
   const drift = $('driftBtn');
   drift.classList.remove('lv0', 'lv1', 'lv2');
   if (d.drift >= 0) drift.classList.add(`lv${d.drift}`);
@@ -415,6 +560,7 @@ function connect() {
         document.documentElement.style.setProperty('--me', msg.player.color);
         $('meName').textContent = msg.player.name;
         overlay(msg.screenOnline ? '' : '主畫面離線中，等它回來…');
+        sendLoadout();
         if (state.view === 'join') message('⏳', '已加入！', '等待主畫面…');
         break;
       case 'msg':
@@ -422,6 +568,7 @@ function connect() {
         break;
       case 'screen':
         overlay(msg.online ? '' : '主畫面離線中，等它回來…');
+        if (msg.online) sendLoadout(); // 主畫面重整後不記得大家挑了什麼
         break;
       case 'error':
         state.stopped = true;
@@ -464,6 +611,7 @@ document.addEventListener('visibilitychange', () => {
 
 setupJoin();
 setupLobby();
+setupGarage();
 setupPad();
 show('join');
 await guessRoom();

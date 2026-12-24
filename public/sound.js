@@ -42,6 +42,13 @@ export const sfx = {
   item: () => tone(990, 0.08, 'triangle', 0.08, 400),
   hit: () => tone(200, 0.3, 'sawtooth', 0.08, -150),
   boost: () => tone(300, 0.25, 'sawtooth', 0.05, 500),
+  jump: () => tone(260, 0.3, 'triangle', 0.07, 420),
+  trick: () => tone(880, 0.14, 'triangle', 0.08, 700),
+  slip: () => tone(1200, 0.25, 'sine', 0.06, -700),
+  drum: () => tone(110, 0.45, 'sine', 0.16, -60),
+  coin: () => tone(1320, 0.07, 'triangle', 0.05, 500),
+  storm: () => tone(90, 0.8, 'sawtooth', 0.1, -40),
+  magnet: () => tone(180, 0.5, 'sawtooth', 0.04, 260),
   lap: () => tone(700, 0.15, 'triangle', 0.1, 200),
   finish: () => {
     tone(523, 0.15, 'square', 0.08);

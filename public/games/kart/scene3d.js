@@ -1,8 +1,11 @@
 // 第三人稱 3D 場景：用 Three.js 把同一套 2D 物理畫成立體畫面
 // THREE 由呼叫端傳入，瀏覽器用 /vendor/three/three.module.js，測試用 node_modules 的 three
-import { rideHeight } from './terrain.js';
+import { rampLift, surfaceHeight } from './terrain.js';
 import { buildScenery, MOOD } from './scenery.js';
 import { softSpot } from './textures.js';
+import { buildKart } from './kart-models.js';
+import { cleanLoadout } from './loadout.js';
+import { effectModels, flyingModels, trapModels } from './item-models.js';
 
 /** 名字標籤依鏡頭距離的大小（寬:高 = 4:1） */
 export function labelScale(dist) {
@@ -66,79 +69,6 @@ function makeLabel(THREE, text, color) {
     sprite.scale.copy(labelScale(world.distanceTo(camera.position)));
   };
   return sprite;
-}
-
-/** 一台卡丁車的 3D 模型；車頭朝 +x。shadowMap 是車底柔和影子的貼圖 */
-export function makeKartMesh(THREE, color, shadowMap = null) {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const paint = new THREE.MeshLambertMaterial({ color });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x1b1b22 });
-  const white = new THREE.MeshLambertMaterial({ color: 0xffffff });
-
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(26, 6, 18), paint);
-  chassis.position.set(0, 6, 0);
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 13), paint);
-  nose.position.set(16, 5, 0);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(6, 9, 12), dark);
-  seat.position.set(-7, 12, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(5.2, 12, 10), white);
-  head.position.set(-2, 18, 0);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 7), dark);
-  visor.position.set(2.6, 18.5, 0);
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(4, 2, 22), paint);
-  wing.position.set(-14, 14, 0);
-  const wingPost = new THREE.Mesh(new THREE.BoxGeometry(2, 6, 2), dark);
-  wingPost.position.set(-13, 10, 0);
-  body.add(chassis, nose, seat, head, visor, wing, wingPost);
-
-  const wheelGeo = new THREE.CylinderGeometry(4.6, 4.6, 4, 12);
-  for (const [x, z] of [[9, 10.5], [9, -10.5], [-9, 11], [-9, -11]]) {
-    const w = new THREE.Mesh(wheelGeo, dark);
-    w.rotation.x = Math.PI / 2;
-    w.position.set(x, 4.6, z);
-    body.add(w);
-  }
-
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(52, 38),
-    new THREE.MeshBasicMaterial({ color: 0x000000, map: shadowMap, transparent: true, opacity: 0.62, depthWrite: false }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 1;
-  shadow.renderOrder = 3;
-  root.add(shadow);
-
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(4.5, 18, 8),
-    new THREE.MeshBasicMaterial({ color: 0xffa31a, transparent: true, opacity: 0.9 }),
-  );
-  flame.rotation.z = Math.PI / 2; // 尖端朝後（-x）
-  flame.position.set(-22, 7, 0);
-  flame.visible = false;
-  body.add(flame);
-
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const sparks = [];
-  for (const z of [-11, 11]) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(2.6, 8, 6), sparkMat);
-    s.position.set(-13, 2.5, z);
-    s.visible = false;
-    body.add(s);
-    sparks.push(s);
-  }
-
-  const shield = new THREE.Mesh(
-    new THREE.SphereGeometry(24, 18, 14),
-    new THREE.MeshBasicMaterial({ color: 0x78dcff, transparent: true, opacity: 0.22, depthWrite: false }),
-  );
-  shield.position.y = 10;
-  shield.visible = false;
-  root.add(shield);
-
-  root.userData = { body, flame, sparks, sparkMat, shield, paint };
-  return root;
 }
 
 /** 設定色調與陰影；電視跟手機共用 */
@@ -205,7 +135,9 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   scene.add(map.sky, map.hemi, map.sunLight, map.sunLight.target, map.group);
   map.update(0);
   const kartShadow = softSpot(THREE, 64, true);
-  const groundAt = (x, y) => rideHeight(track, x, y);
+  const groundAt = (x, y, z) => surfaceHeight(track, x, y, z);
+  /** 沒有附高度的東西就用地面高度 */
+  const heightOf = (o) => o.z ?? groundAt(o.x, o.y);
 
   // 道具箱
   const boxGeo = new THREE.BoxGeometry(14, 14, 14);
@@ -215,12 +147,22 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   scene.add(boxGroup);
 
   // 陷阱、電球用物件池
-  const trapGeo = new THREE.SphereGeometry(11, 12, 8);
-  const trapMat = new THREE.MeshLambertMaterial({ color: 0xff6fcf, emissive: 0x551133 });
-  const orbGeo = new THREE.SphereGeometry(8, 12, 10);
-  const orbMat = new THREE.MeshBasicMaterial({ color: 0xd9b3ff });
-  const traps = [];
-  const orbs = [];
+  const trapKinds = trapModels(THREE);
+  const flyKinds = flyingModels(THREE);
+  const fx = effectModels(THREE);
+  const traps = { gum: [], frost: [] };
+  const orbs = Object.fromEntries(Object.keys(flyKinds).map((kind) => [kind, []]));
+  const drones = [];
+  const clouds = [];
+  let coinMesh = null;
+  const dummy = new THREE.Object3D();
+  const ringGeo = new THREE.RingGeometry(0.82, 1, 40);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xfff09a, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+  const rings = [];
+  const waveStart = new Map();
+  const ropeGeo = new THREE.BoxGeometry(1, 1, 1);
+  const ropeMat = new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.8 });
+  const ropes = [];
   function pool(list, geo, mat, count, setup) {
     while (list.length < count) {
       const mesh = new THREE.Mesh(geo, mat);
@@ -236,9 +178,12 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   // 卡丁車
   const karts = new Map();
   for (const p of players) {
-    const mesh = makeKartMesh(THREE, p.color, kartShadow);
+    const mesh = buildKart(THREE, { color: p.color, loadout: cleanLoadout(p.loadout), quality, shadowMap: kartShadow });
     const label = makeLabel(THREE, p.name, p.color);
-    if (label) mesh.add(label);
+    if (label) {
+      label.position.y = (mesh.userData.height ?? 26) + 9;
+      mesh.add(label);
+    }
     mesh.userData.label = label;
     scene.add(mesh);
     karts.set(p.id, mesh);
@@ -259,9 +204,19 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         }
       }
     },
+    /** 手機省效能：離自己太遠的車不畫名牌和影子 */
+    hideFar(x, y, range) {
+      for (const mesh of karts.values()) {
+        const near = Math.hypot(mesh.position.x - x, mesh.position.z - y) < range;
+        mesh.userData.shadow.visible = near;
+        if (mesh.userData.label && !mesh.userData.label.userData.off) mesh.userData.label.visible = near;
+      }
+    },
     hideLabel(id) {
       const label = karts.get(id)?.userData.label;
-      if (label) label.visible = false;
+      if (!label) return;
+      label.visible = false;
+      label.userData.off = true;
     },
     /** 依照目前狀態更新所有物件位置 */
     update(view, time) {
@@ -271,7 +226,15 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         boxMeshes.length = 0;
         for (const b of view.boxes) {
           const m = new THREE.Mesh(boxGeo, boxMat);
-          m.position.set(b.x, 13, b.y);
+          m.position.set(b.x, heightOf(b) + 13, b.y);
+          m.userData.base = heightOf(b);
+          if (b.twin) {
+            // 雙道具箱：上下兩個連在一起
+            const top = new THREE.Mesh(boxGeo, boxMat);
+            top.position.y = 17;
+            top.rotation.y = 0.8;
+            m.add(top);
+          }
           boxGroup.add(m);
           boxMeshes.push(m);
         }
@@ -280,21 +243,67 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
       view.boxes.forEach((b, i) => {
         const m = boxMeshes[i];
         m.visible = b.active;
-        m.rotation.set(time * 1.3, time * 1.7, 0);
-        m.position.y = 13 + Math.sin(time * 3 + i) * 2;
+        m.rotation.set(b.twin ? 0 : time * 1.3, time * 1.7, 0);
+        m.position.y = m.userData.base + 13 + Math.sin(time * 3 + i) * 2;
       });
 
-      pool(traps, trapGeo, trapMat, view.traps.length, (m) => m.scale.set(1, 0.4, 1));
-      view.traps.forEach((t, i) => traps[i].position.set(t.x, groundAt(t.x, t.y) + 3, t.y));
-      pool(orbs, orbGeo, orbMat, view.orbs.length);
-      view.orbs.forEach((o, i) => orbs[i].position.set(o.x, groundAt(o.x, o.y) + 10 + Math.sin(time * 12 + i) * 2, o.y));
+      for (const [kind, { geo, mat }] of Object.entries(trapKinds)) {
+        const list = view.traps.filter((t) => (t.kind ?? 'gum') === kind);
+        pool(traps[kind], geo, mat, list.length, (m) => { m.name = `trap-${kind}`; });
+        list.forEach((t, i) => traps[kind][i].position.set(t.x, heightOf(t), t.y));
+      }
+      for (const [kind, { geo, mat }] of Object.entries(flyKinds)) {
+        const list = view.orbs.filter((o) => (o.kind ?? 'orb') === kind);
+        pool(orbs[kind], geo, mat, list.length, (m) => { m.name = `fly-${kind}`; });
+        list.forEach((o, i) => {
+          orbs[kind][i].position.set(o.x, heightOf(o) + 10 + Math.sin(time * 12 + i) * 2, o.y);
+          const mesh = orbs[kind][i];
+          if (kind === 'comet') {
+            // 頭朝前進方向，尾巴拖在後面
+            const from = mesh.userData.from ?? { x: o.x, y: o.y };
+            if (Math.hypot(o.x - from.x, o.y - from.y) > 1) {
+              mesh.rotation.y = -Math.atan2(o.y - from.y, o.x - from.x);
+              mesh.userData.from = { x: o.x, y: o.y };
+            } else mesh.userData.from = from;
+          } else mesh.rotation.y = time * 14;
+        });
+      }
 
+      const coins = view.coins ?? [];
+      if (coins.length && coinMesh?.count !== coins.length) {
+        coinMesh = new THREE.InstancedMesh(fx.coin.geo, fx.coin.mat, coins.length);
+        coinMesh.name = 'coins';
+        coinMesh.frustumCulled = false;
+        scene.add(coinMesh);
+      }
+      coins.forEach((c, i) => {
+        dummy.position.set(c.x, heightOf(c) + 12 + Math.sin(time * 3 + i) * 1.5, c.y);
+        dummy.rotation.set(0, time * 3 + i * 0.4, 0);
+        dummy.scale.setScalar(c.active ? 1 : 0);
+        dummy.updateMatrix();
+        coinMesh.setMatrixAt(i, dummy.matrix);
+      });
+      if (coinMesh) coinMesh.instanceMatrix.needsUpdate = true;
+
+      const waves = [];
+      const pulls = [];
+      const pilots = [];
+      const rained = [];
       for (const k of view.karts) {
         const mesh = karts.get(k.id);
         if (!mesh) continue;
         const u = mesh.userData;
-        mesh.position.set(k.x, groundAt(k.x, k.y), k.y);
-        mesh.rotation.y = -k.angle;
+        const base = heightOf(k);
+        const lift = rampLift(track, k.x, k.y, base);
+        const cos = Math.cos(k.angle);
+        const sin = Math.sin(k.angle);
+        // 車頭跟著坡度抬起；飛在空中時保持水平
+        const rise = k.hop > 0 ? 0 : groundAt(k.x + cos * 14, k.y + sin * 14, base) - groundAt(k.x - cos * 14, k.y - sin * 14, base) + (lift > 0 ? 5 : 0);
+        const pitch = Math.atan2(Math.max(-16, Math.min(16, rise)), 28);
+        u.pitch = (u.pitch ?? pitch) + (pitch - (u.pitch ?? pitch)) * 0.25;
+        mesh.position.set(k.x, base + lift + (k.hop || 0), k.y);
+        mesh.rotation.set(0, -k.angle, u.pitch, 'YXZ');
+        u.shadow.position.y = 1 - (k.hop || 0);
         u.body.rotation.y = -(k.spinAngle || 0);
         u.body.position.y = k.spinAngle ? Math.abs(Math.sin(k.spinAngle * 0.5)) * 6 : 0;
         u.flame.visible = !!k.boost;
@@ -305,10 +314,53 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
           if (sparkOn) s.scale.setScalar(0.7 + Math.random() * 0.8);
         }
         if (sparkOn) u.sparkMat.color.set(k.drift === 2 ? 0xff8a1a : k.drift === 1 ? 0x3dc8ff : 0xffffff);
-        u.shield.visible = !!k.shield;
+        u.shield.visible = !!(k.shield || k.cloak);
+        if (k.cloak) u.shield.material.color.setHSL(0.56 + Math.sin(time * 2.4) * 0.17, 0.9, 0.62); // 極光：綠、藍、紫之間慢慢變
+        else if (u.wasCloak) u.shield.material.color.set(0x78dcff);
+        u.wasCloak = !!k.cloak;
+        if (k.pilot) pilots.push(mesh.position);
+        if (k.storm) rained.push(mesh.position);
+        // 滑翔翼：飛得夠高才打開，慢慢展開
+        const open = k.hop > 14 ? 1 : 0;
+        u.open = (u.open ?? 0) + (open - (u.open ?? 0)) * 0.2;
+        u.glider.visible = u.open > 0.05;
+        u.glider.scale.setScalar(Math.max(0.05, u.open));
+        for (const w of u.wheels) w.rotation.z -= (k.speed || 0) * 0.0035;
+        if (k.wave) waves.push([mesh, k.id]);
+        if (k.pull != null && karts.has(k.pull)) pulls.push([mesh.position, karts.get(k.pull).position]);
         u.paint.transparent = !k.connected;
         u.paint.opacity = k.connected ? 1 : 0.45;
       }
+
+      // 震波：從車子往外擴散的光圈
+      const seen = new Set(waves.map(([, id]) => id));
+      for (const id of waveStart.keys()) if (!seen.has(id)) waveStart.delete(id);
+      pool(rings, ringGeo, ringMat, waves.length, (m) => {
+        m.rotation.x = -Math.PI / 2;
+        m.name = 'wave';
+      });
+      waves.forEach(([mesh, id], i) => {
+        if (!waveStart.has(id)) waveStart.set(id, time);
+        rings[i].position.copy(mesh.position).y += 6;
+        rings[i].scale.setScalar(20 + Math.min(1, (time - waveStart.get(id)) / 0.45) * 190);
+      });
+      const above = (list, model, spots, lift, spin) => {
+        pool(list, model.geo, model.mat, spots.length, (m) => { m.name = model.name; });
+        spots.forEach((at, i) => {
+          list[i].position.copy(at).y += lift + Math.sin(time * 5 + i) * 1.5;
+          list[i].rotation.y = time * spin;
+        });
+      };
+      above(drones, fx.drone, pilots, 56, 6);
+      above(clouds, fx.cloud, rained, 58, 0.4);
+      // 磁力繩：兩台車之間的光束
+      pool(ropes, ropeGeo, ropeMat, pulls.length, (m) => { m.name = 'rope'; });
+      pulls.forEach(([a, b], i) => {
+        const rope = ropes[i];
+        rope.position.copy(a).add(b).multiplyScalar(0.5).y += 10;
+        rope.scale.set(1.4 + Math.sin(time * 40) * 0.5, 1.4, a.distanceTo(b));
+        rope.lookAt(b.x, b.y + 10, b.z);
+      });
     },
     dispose() {
       scene.traverse((o) => {
@@ -327,6 +379,13 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   };
 }
 
+const lerpTo = (a, b, t) => a + (b - a) * t;
+
+/** 速度越快，鏡頭拉越遠、看越廣，才來得及反應 */
+export function cameraFor(cc) {
+  return cc === 600 ? { fov: 5, view: { dist: 76, look: 60, follow: 6.5 } } : { fov: 0, view: {} };
+}
+
 /** 跟在車子後面的鏡頭 */
 export function createChaseCamera(THREE, fov = 70) {
   const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 3, 7000);
@@ -340,21 +399,31 @@ export function createChaseCamera(THREE, fov = 70) {
  * @param {{x:number,y:number,angle:number,speed:number}} kart
  * @param {number} dt
  */
-export function updateChaseCamera(cam, kart, dt, { dist = 62, height = 30, look = 45, groundAt = null } = {}) {
+export function updateChaseCamera(cam, kart, dt, { dist = 66, height = 41, look = 45, follow = 5, groundAt = null } = {}) {
   const ud = cam.userData;
   if (ud.yaw == null) ud.yaw = kart.angle;
   let d = kart.angle - ud.yaw;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
-  ud.yaw += d * Math.min(1, dt * 5);
+  ud.yaw += d * Math.min(1, dt * follow);
   const back = dist + Math.min(25, Math.max(0, kart.speed) * 0.05);
   const cx = Math.cos(ud.yaw);
   const cz = Math.sin(ud.yaw);
   const x = kart.x - cx * back;
   const z = kart.y - cz * back;
-  // 開到草坡上時鏡頭跟著墊高，不會鑽進地底
-  const lift = groundAt ? Math.max(0, groundAt(x, z), groundAt(kart.x, kart.y)) : 0;
-  cam.position.set(x, height + lift, z);
-  cam.lookAt(kart.x + cx * look, 8 + lift, kart.y + cz * look);
+  const base = kart.z ?? 0;
+  const hop = kart.hop ?? 0;
+  const at = (px, pz) => (groundAt ? groundAt(px, pz, base) : base);
+  const tx = kart.x + cx * look;
+  const tz = kart.y + cz * look;
+  // 高度慢慢跟上，過坡頂和跳台時畫面才不會跳
+  const wantLift = Math.max(base, at(x, z)) + hop * 0.45;
+  const wantLook = lerpTo(base, Math.max(base - 14, Math.min(base + 14, at(tx, tz))), 0.8) + hop * 0.7;
+  const k = ud.lift == null || Math.abs(wantLift - ud.lift) > 60 ? 1 : Math.min(1, dt * 9);
+  ud.lift = (ud.lift ?? 0) + (wantLift - (ud.lift ?? 0)) * k;
+  ud.look = (ud.look ?? 0) + (wantLook - (ud.look ?? 0)) * k;
+  // 不管怎麼平滑，鏡頭都不可以鑽進地底
+  cam.position.set(x, Math.max(height + ud.lift, at(x, z) + 9), z);
+  cam.lookAt(tx, 8 + ud.look, tz);
   return cam;
 }

@@ -2,7 +2,7 @@
 import { WORLD } from './tracks.js';
 import { ITEMS, standings } from './engine.js';
 import {
-  WATER_LEVEL, groundColor, groundHeight, lerp, safeOffset, smooth, trackDistance, trackInfo, treePositions,
+  groundColor, groundDistance, groundHeight, lerp, safeOffset, smooth, trackInfo, treePositions, waterDepth,
 } from './terrain.js';
 
 
@@ -29,8 +29,8 @@ function drawGround(track, w, h) {
   for (let j = 0; j <= h; j++) {
     for (let i = 0; i <= w; i++) {
       const q = j * (w + 1) + i;
-      nears[q] = trackDistance(track, i * sx, j * sy);
-      heights[q] = groundHeight(track, i * sx, j * sy, nears[q].d);
+      nears[q] = groundDistance(track, i * sx, j * sy);
+      heights[q] = groundHeight(track, i * sx, j * sy, nears[q]);
     }
   }
   for (let j = 0; j < h; j++) {
@@ -38,18 +38,20 @@ function drawGround(track, w, h) {
       const q = j * (w + 1) + i;
       const z = heights[q];
       let [r, g, b] = groundColor(track, i * sx, j * sy, z, nears[q]);
-      if (!neon && z < WATER_LEVEL) {
-        const deep = smooth(WATER_LEVEL, WATER_LEVEL - 14, z);
-        r = lerp(96, 22, deep);
-        g = lerp(190, 98, deep);
-        b = lerp(196, 146, deep);
-        const foam = smooth(WATER_LEVEL - 1.6, WATER_LEVEL - 0.3, z) * 0.8; // 岸邊的浪花
-        r = lerp(r, 240, foam);
-        g = lerp(g, 240, foam);
-        b = lerp(b, 236, foam);
+      const wet = neon ? -1 : waterDepth(track, i * sx, j * sy);
+      if (wet > 0) {
+        const deep = smooth(0, 14, wet);
+        const night = track.theme.deco === 'lantern' ? 0.5 : 1;
+        r = lerp(96, 22, deep) * night;
+        g = lerp(190, 98, deep) * night;
+        b = lerp(196, 146, deep) * night;
+        const foam = smooth(5, 0.5, wet) * 0.8; // 岸邊的浪花
+        r = lerp(r, 240 * night, foam);
+        g = lerp(g, 240 * night, foam);
+        b = lerp(b, 236 * night, foam);
       } else {
         const light = 1 + ((heights[q + 1] - z) / sx + (heights[q + w + 1] - z) / sy) * 1.1;
-        const k = neon ? 0.42 : light; // 夜晚的地面壓暗，霓虹線條才明顯
+        const k = neon ? 0.42 : track.theme.deco === 'lantern' ? light * 0.72 : Math.max(0.45, Math.min(1.5, light)); // 夜晚的地面壓暗，霓虹線條才明顯
         r *= k;
         g *= k;
         b *= k;
@@ -90,8 +92,9 @@ function drawTreeTop(ctx, t) {
   ctx.arc(t.x + 6, t.y + 7, t.r, 0, Math.PI * 2);
   ctx.fill();
   const g = ctx.createRadialGradient(t.x - t.r * 0.35, t.y - t.r * 0.35, 1, t.x, t.y, t.r);
-  g.addColorStop(0, t.kind === 'pine' ? '#4f8248' : '#93b04f');
-  g.addColorStop(1, t.kind === 'pine' ? '#1c4428' : '#42672a');
+  const [light, dark] = t.kind === 'pine' ? ['#4f8248', '#1c4428'] : t.kind === 'cherry' ? ['#ffc2d8', '#b8597c'] : ['#93b04f', '#42672a'];
+  g.addColorStop(0, light);
+  g.addColorStop(1, dark);
   ctx.fillStyle = g;
   ctx.beginPath();
   for (let a = 0; a < 16; a++) {
@@ -100,6 +103,73 @@ function drawTreeTop(ctx, t) {
   }
   ctx.closePath();
   ctx.fill();
+}
+
+/** 沿著某一段路畫線 */
+function strokeRange(ctx, pts, { from, to }) {
+  ctx.beginPath();
+  for (let i = from; i <= to; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+}
+
+const DECKS = { water: '#d84a35', trees: '#8d6238', neon: '#30f2ff', lantern: '#c8372a' };
+const TUBES = { glass: 'rgba(120, 220, 255, 0.55)', cave: 'rgba(92, 90, 114, 0.92)', brick: 'rgba(120, 62, 48, 0.92)', light: 'rgba(150, 70, 230, 0.6)' };
+
+/** 橋（蓋在下面的路上）、隧道、加速帶、跳台 */
+function drawStructures(ctx, track) {
+  const { pts, width, theme } = track;
+  const deck = theme.deco === 'neon' ? '#2c2e4c' : '#5a5b60';
+  ctx.lineCap = 'butt';
+  for (const b of track.bridges) {
+    for (const [w, color] of [[width + 34, 'rgba(0,0,0,0.28)'], [width + 18, DECKS[theme.deco]], [width, deck]]) {
+      ctx.lineWidth = w;
+      ctx.strokeStyle = color;
+      strokeRange(ctx, pts, b);
+    }
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.setLineDash([30, 40]);
+    strokeRange(ctx, pts, b);
+    ctx.setLineDash([]);
+  }
+  for (const t of track.tunnels) {
+    ctx.lineWidth = width + 16;
+    ctx.strokeStyle = TUBES[t.kind];
+    strokeRange(ctx, pts, t);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.setLineDash([12, 26]);
+    strokeRange(ctx, pts, t);
+    ctx.setLineDash([]);
+  }
+  for (const { seg, lane } of track.pads) {
+    const p = pts[seg];
+    ctx.save();
+    ctx.translate(p.x + p.nx * lane, p.y + p.ny * lane);
+    ctx.rotate(p.angle);
+    ctx.fillStyle = '#ff8a1f';
+    ctx.fillRect(-27, -25, 54, 50);
+    ctx.fillStyle = '#ffec6e';
+    for (const x of [-18, 2]) {
+      ctx.beginPath();
+      ctx.moveTo(x, -20);
+      ctx.lineTo(x + 18, 0);
+      ctx.lineTo(x, 20);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  for (const { seg } of track.jumps) {
+    const p = pts[seg];
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.angle);
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = i % 2 ? '#2b2b30' : '#ffcf3a';
+      ctx.fillRect(-46, -width * 0.46 + (i * width * 0.92) / 12, 46, (width * 0.92) / 12);
+    }
+    ctx.restore();
+  }
 }
 
 function drawLandmark(ctx, m, neon) {
@@ -125,12 +195,12 @@ function drawLandmark(ctx, m, neon) {
     ctx.fillStyle = '#e2872f';
     ctx.fillRect(-15, -12, 30, 24);
   } else {
-    const [fill, ring] = { lighthouse: ['#ffffff', '#d8432f'], wheel: ['#1f2140', '#30f2ff'], tower: ['#1f2140', '#ff3df5'] }[m.type];
+    const [fill, ring] = { lighthouse: ['#ffffff', '#d8432f'], temple: ['#35786a', '#e8b84a'], pavilion: ['#35786a', '#c8372a'], wheel: ['#1f2140', '#30f2ff'], tower: ['#1f2140', '#ff3df5'] }[m.type];
     ctx.fillStyle = fill;
     ctx.strokeStyle = ring;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(0, 0, m.type === 'lighthouse' ? 13 : 46, 0, Math.PI * 2);
+    ctx.arc(0, 0, m.type === 'lighthouse' || m.type === 'pavilion' ? 24 : 60, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
@@ -148,7 +218,7 @@ export function drawTrackLayer(track, scale = 1) {
   const { pts, width } = track;
   const neon = th.deco === 'neon';
 
-  const gw = Math.round(Math.min(480, WORLD.w * scale));
+  const gw = Math.round(Math.min(480, WORLD.w * scale * 0.4)); // 底圖用低解析度再放大，差別不明顯但快很多
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(drawGround(track, gw, Math.round((gw * WORLD.h) / WORLD.w)), 0, 0, WORLD.w, WORLD.h);
 
@@ -175,6 +245,7 @@ export function drawTrackLayer(track, scale = 1) {
   strokePath(ctx, pts);
   ctx.setLineDash([]);
   drawKerbs(ctx, track);
+  drawStructures(ctx, track);
 
   for (const m of trackInfo(track).landmarks) drawLandmark(ctx, m, neon);
   for (const t of treePositions(track)) drawTreeTop(ctx, t);
@@ -196,9 +267,13 @@ export function drawTrackLayer(track, scale = 1) {
   return c;
 }
 
+// 賽道比畫面大很多，車子和道具畫大一點才看得清楚
+const ZOOM = 2;
+
 function drawKart(ctx, k, time) {
   ctx.save();
   ctx.translate(k.x, k.y);
+  ctx.scale(ZOOM, ZOOM);
   const spin = k.spinTime > 0 ? k.spinAngle : 0;
   ctx.rotate(k.angle + spin);
   if (!k.connected && !k.bot) ctx.globalAlpha = 0.45;
@@ -221,7 +296,7 @@ function drawKart(ctx, k, time) {
   }
   // 甩尾火花：藍色 → 橘色
   if (k.drifting) {
-    const lvl = k.driftTime >= 1.35 ? '#ff8a1a' : k.driftTime >= 0.55 ? '#3dc8ff' : 'rgba(255,255,255,0.6)';
+    const lvl = k.driftTime >= k.cfg.driftLevel2 ? '#ff8a1a' : k.driftTime >= k.cfg.driftLevel1 ? '#3dc8ff' : 'rgba(255,255,255,0.6)';
     ctx.fillStyle = lvl;
     for (const side of [-1, 1]) {
       for (let i = 0; i < 3; i++) {
@@ -262,13 +337,20 @@ function drawKart(ctx, k, time) {
   ctx.fillRect(0, -3, 3, 6);
   ctx.restore();
 
-  if (k.shieldTime > 0) {
+  if (k.stormTime > 0) {
+    ctx.font = '44px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🌧️', k.x, k.y);
+  }
+  if (k.shieldTime > 0 || k.cloakTime > 0 || k.pilotTime > 0) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(120,220,255,0.9)';
-    ctx.fillStyle = 'rgba(120,220,255,0.18)';
+    const hue = k.shieldTime > 0 ? 195 : 200 + Math.sin(time * 2.4) * 60;
+    ctx.strokeStyle = `hsla(${hue}, 100%, 72%, 0.9)`;
+    ctx.fillStyle = `hsla(${hue}, 100%, 72%, 0.2)`;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(k.x, k.y, 22 + Math.sin(time * 8) * 1.5, 0, Math.PI * 2);
+    ctx.arc(k.x, k.y, (22 + Math.sin(time * 8) * 1.5) * ZOOM, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -277,26 +359,29 @@ function drawKart(ctx, k, time) {
 
 function drawLabel(ctx, k, place) {
   const text = `${place} ${k.name}`;
+  ctx.save();
+  ctx.translate(k.x, k.y - 72);
+  ctx.scale(ZOOM, ZOOM);
   ctx.font = 'bold 15px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
   const w = ctx.measureText(text).width + 12;
-  const x = k.x - w / 2;
-  const y = k.y - 36;
   ctx.fillStyle = 'rgba(0,0,0,0.55)';
   ctx.beginPath();
-  ctx.roundRect(x, y, w, 20, 6);
+  ctx.roundRect(-w / 2, 0, w, 20, 6);
   ctx.fill();
   ctx.fillStyle = k.color;
-  ctx.fillRect(x, y + 17, w, 3);
+  ctx.fillRect(-w / 2, 17, w, 3);
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, k.x, y + 9);
+  ctx.fillText(text, 0, 9);
+  ctx.restore();
 }
 
 function drawBox(ctx, b, time) {
   if (!b.active) return;
   ctx.save();
   ctx.translate(b.x, b.y);
+  ctx.scale(1.6, 1.6);
   ctx.rotate(time * 1.6);
   const hue = (time * 120) % 360;
   ctx.fillStyle = `hsla(${hue}, 90%, 60%, 0.85)`;
@@ -321,6 +406,8 @@ function drawBox(ctx, b, time) {
   ctx.restore();
 }
 
+const ORB_LOOK = { orb: ['#d9b3ff', '#b46bff', 11], marble: ['#5b8bff', '#9a5bff', 11], disc: ['#ffb02e', '#ff5a3c', 13], comet: ['#ffd166', '#ff3d3d', 18] };
+
 /**
  * 每一幀的繪製
  * @param {CanvasRenderingContext2D} ctx
@@ -340,8 +427,28 @@ export function drawFrame(ctx, race, trackLayer, view, time, toasts = []) {
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
   ctx.drawImage(trackLayer, 0, 0, WORLD.w, WORLD.h);
 
+  for (const c of race.coins) {
+    if (!c.active) continue;
+    ctx.fillStyle = '#35f0c0';
+    ctx.strokeStyle = '#123a52';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, 4 + 7 * Math.abs(Math.cos(time * 3 + c.x)), 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
   for (const b of race.boxes) drawBox(ctx, b, time);
   for (const tr of race.traps) {
+    if (tr.kind === 'frost') {
+      ctx.fillStyle = 'rgba(170,235,255,0.85)';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      continue;
+    }
     ctx.fillStyle = '#ff6fcf';
     ctx.strokeStyle = '#b8338f';
     ctx.lineWidth = 2;
@@ -356,13 +463,32 @@ export function drawFrame(ctx, race, trackLayer, view, time, toasts = []) {
   }
   for (const o of race.orbs) {
     ctx.save();
-    ctx.shadowColor = '#b46bff';
+    const [fill, glow, size] = ORB_LOOK[o.kind ?? 'orb'];
+    ctx.shadowColor = glow;
     ctx.shadowBlur = 16;
-    ctx.fillStyle = '#d9b3ff';
+    ctx.fillStyle = fill;
     ctx.beginPath();
-    ctx.arc(o.x, o.y, 9, 0, Math.PI * 2);
+    ctx.arc(o.x, o.y, size, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  ctx.lineWidth = 7;
+  for (const k of race.karts) {
+    const rival = k.pull && race.karts.find((o) => o.id === k.pull.id);
+    if (rival) {
+      ctx.strokeStyle = 'rgba(255,90,90,0.8)';
+      ctx.beginPath();
+      ctx.moveTo(k.x, k.y);
+      ctx.lineTo(rival.x, rival.y);
+      ctx.stroke();
+    }
+    if (k.waveTime > 0) {
+      ctx.strokeStyle = 'rgba(255,240,154,0.85)';
+      ctx.beginPath();
+      ctx.arc(k.x, k.y, 30 + (1 - k.waveTime / race.cfg.waveTime) * race.cfg.drumRange, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   const order = standings(race);
@@ -415,7 +541,7 @@ function drawStandings(ctx, order, race, x, w, h) {
   ctx.fillText(race.track.name, x + 16, 16);
   ctx.font = '500 15px "Noto Sans TC", "Microsoft JhengHei", sans-serif';
   ctx.fillStyle = '#9aa3c7';
-  ctx.fillText(`共 ${race.cfg.laps} 圈・${order.length} 台車`, x + 16, 48);
+  ctx.fillText(`${race.cc}cc・共 ${race.cfg.laps} 圈・${order.length} 台車`, x + 16, 48);
 
   const rowH = Math.max(22, Math.min(40, (h - 90) / Math.max(1, order.length)));
   const font = Math.round(Math.min(18, rowH * 0.5));

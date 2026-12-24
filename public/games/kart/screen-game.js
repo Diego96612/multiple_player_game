@@ -4,7 +4,8 @@ import { createRace, step, setInput, useItem, setConnected, standings, results, 
 import { drawTrackLayer, drawFrame } from './render.js';
 import { drawSplitHud } from './hud.js';
 import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
-import { createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera } from './scene3d.js';
+import { cleanLoadout, randomLoadout } from './loadout.js';
+import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera } from './scene3d.js';
 import { sfx } from '../../sound.js';
 
 const BOT_NAMES = ['電腦阿福', '電腦小美', '電腦阿強', '電腦豆豆', '電腦旺旺', '電腦米粒', '電腦飛飛', '電腦胖虎'];
@@ -14,6 +15,7 @@ export function makeBots(count, startId = 10000) {
     id: startId + i,
     name: BOT_NAMES[i % BOT_NAMES.length] + (i >= BOT_NAMES.length ? Math.floor(i / BOT_NAMES.length) + 1 : ''),
     color: `hsl(${(i * 47 + 200) % 360}, 25%, 70%)`,
+    loadout: randomLoadout(),
     bot: true,
   }));
 }
@@ -24,15 +26,15 @@ export function makeBots(count, startId = 10000) {
  * @param {HTMLCanvasElement} [o.canvas3d] 3D 畫布（分割畫面用）
  * @param {any} [o.THREE] Three.js 模組（分割畫面用）
  * @param {Array<{id:number,name:string,color:string}>} o.players
- * @param {{trackId:string, laps:number, bots:number, view?:'auto'|'split'|'phone'}} o.settings
+ * @param {{trackId:string, laps:number, bots:number, cc?:50|150|600, view?:'auto'|'split'|'phone'}} o.settings
  * @param {(to:number|'all', data:object)=>void} o.send
  * @param {(res:Array<object>)=>void} o.onEnd
  * @param {number} [o.simSpeed] 測試用：每一幀跑幾倍
  */
 export function startKartRace({ canvas, canvas3d, THREE, players, settings, send, onEnd, simSpeed = 1 }) {
   const track = getTrack(settings.trackId);
-  const all = [...players, ...makeBots(settings.bots || 0)];
-  const race = createRace({ track, players: all, laps: settings.laps });
+  const all = [...players.map((p) => ({ ...p, loadout: cleanLoadout(p.loadout) })), ...makeBots(settings.bots || 0)];
+  const race = createRace({ track, players: all, laps: settings.laps, cc: settings.cc });
   let mode = chooseViewMode(players.length, settings.view);
   if (mode === 'split' && !(THREE && canvas3d)) mode = 'phone';
   const ctx = canvas.getContext('2d');
@@ -43,8 +45,9 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     kind: 'race-start',
     trackId: track.id,
     laps: race.cfg.laps,
+    cc: race.cc,
     view: mode === 'phone' ? 'phone' : 'pad',
-    players: all.map(({ id, name, color }) => ({ id, name, color })),
+    players: all.map(({ id, name, color, loadout }) => ({ id, name, color, loadout })),
   };
   send('all', startMessage);
 
@@ -52,6 +55,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let renderer = null;
   let world = null;
   const cameras = [];
+  const lens = cameraFor(race.cc);
   if (mode === 'split') {
     canvas3d.hidden = false;
     renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true, powerPreference: 'high-performance' });
@@ -61,7 +65,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     const slotOf = new Map(humanOrder.map((id, i) => [id, i]));
     world.setLabelLayers(slotOf);
     humanOrder.forEach((id, i) => {
-      const cam = createChaseCamera(THREE, humanOrder.length > 2 ? 72 : 68);
+      const cam = createChaseCamera(THREE, (humanOrder.length > 2 ? 72 : 68) + lens.fov);
       cam.layers.enable(i + 1);
       cameras.push(cam);
     });
@@ -131,6 +135,26 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
           if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 60 });
           sfx.boost();
           break;
+        case 'coin':
+          if (humanIds.has(e.id)) sfx.coin();
+          break;
+        case 'storm':
+          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 200 });
+          break;
+        case 'blast':
+          toast(`${nameOf(e.id)} 被彗星追上了！`, '#ffb36b');
+          sfx.drum();
+          break;
+        case 'slip':
+          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 120 });
+          sfx.slip();
+          break;
+        case 'jump':
+          sfx.jump();
+          break;
+        case 'trick':
+          sfx.trick();
+          break;
         case 'lap': {
           const k = getKart(race, e.id);
           if (e.lap === race.cfg.laps) toast(`${k.name} 進入最後一圈！`, k.color);
@@ -145,6 +169,16 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
         }
         case 'use':
           if (e.item === 'orb') toast(`${nameOf(e.id)} 放出追蹤電球`, '#d9b3ff');
+          else if (e.item === 'comet') toast(`${nameOf(e.id)} 放出彗星，第一名小心！`, '#ffb36b');
+          else if (e.item === 'storm') {
+            toast(`${nameOf(e.id)} 召喚雷雨雲`, '#a9c8ff');
+            sfx.storm();
+          } else if (e.item === 'cloak' || e.item === 'pilot') sfx.finish();
+          else if (e.item === 'drum') {
+            toast(`${nameOf(e.id)} 敲響震波鼓`, '#fff09a');
+            sfx.drum();
+          } else if (e.item === 'magnet') sfx.magnet();
+          else if (e.item === 'spring') sfx.jump();
           break;
         default:
           break;
@@ -165,6 +199,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
         laps: race.cfg.laps,
         item: k.item,
         itemName: k.item ? ITEMS[k.item].name : '',
+        count: k.count,
+        spare: k.spare,
+        spareName: k.spare ? ITEMS[k.spare].name : '',
+        coins: k.coins,
         rolling: k.rolling > 0,
         drift: k.drifting ? (k.driftTime >= race.cfg.driftLevel2 ? 2 : k.driftTime >= race.cfg.driftLevel1 ? 1 : 0) : -1,
         shield: k.shieldTime > 0,
@@ -184,7 +222,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       const cam = cameras[i];
       cam.aspect = cell.w / cell.h;
       cam.updateProjectionMatrix();
-      updateChaseCamera(cam, k, dt, { groundAt: world.groundAt });
+      updateChaseCamera(cam, k, dt, { groundAt: world.groundAt, ...lens.view });
       const y = view.h - cell.y - cell.h; // WebGL 的原點在左下
       renderer.setViewport(cell.x, y, cell.w, cell.h);
       renderer.setScissor(cell.x, y, cell.w, cell.h);

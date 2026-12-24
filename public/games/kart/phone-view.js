@@ -1,9 +1,9 @@
 // 手機畫面模式：手機收到主畫面送來的全場快照，自己畫出第三人稱 3D 畫面
 import { getTrack } from './tracks.js';
-import { makeBoxes, angleDiff } from './engine.js';
+import { makeBoxes, makeCoins, angleDiff } from './engine.js';
 import { decodeSnapshot } from './net.js';
 import {
-  createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera,
+  cameraFor, createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera,
 } from './scene3d.js';
 
 /**
@@ -18,14 +18,16 @@ export function smoothKarts(snapKarts, shown, ahead, blend) {
     const ty = k.y + Math.sin(k.moveAngle) * k.speed * ahead;
     let s = shown.get(k.id);
     if (!s || Math.hypot(tx - s.x, ty - s.y) > 80) {
-      s = { x: tx, y: ty, angle: k.angle };
+      s = { x: tx, y: ty, z: k.z, hop: k.hop, angle: k.angle };
     } else {
       s.x += (tx - s.x) * blend;
       s.y += (ty - s.y) * blend;
+      s.z += (k.z - s.z) * blend;
+      s.hop += (k.hop - s.hop) * blend;
       s.angle += angleDiff(s.angle, k.angle) * blend;
     }
     shown.set(k.id, s);
-    return { ...k, x: s.x, y: s.y, angle: s.angle };
+    return { ...k, x: s.x, y: s.y, z: s.z, hop: s.hop, angle: s.angle };
   });
 }
 
@@ -35,16 +37,19 @@ export function smoothKarts(snapKarts, shown, ahead, blend) {
  * @param {string} o.trackId
  * @param {Array<{id:number,name:string,color:string}>} o.players
  * @param {number} o.myId
+ * @param {50|150|600} [o.cc]
  */
-export async function createPhoneView({ canvas, trackId, players, myId }) {
+export async function createPhoneView({ canvas, trackId, players, myId, cc = 150 }) {
   const THREE = await import('/vendor/three/three.module.js');
   const track = getTrack(trackId);
   const boxes = makeBoxes(track);
+  const coins = makeCoins(track);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   setupRenderer(THREE, renderer, track);
   const world = createKartScene(THREE, { track, players, quality: 'low' });
   world.hideLabel(myId);
-  const cam = createChaseCamera(THREE, 74);
+  const lens = cameraFor(cc);
+  const cam = createChaseCamera(THREE, 74 + lens.fov);
   const shown = new Map();
   const stats = { frames: 0, snaps: 0 };
   let latest = null;
@@ -60,7 +65,8 @@ export async function createPhoneView({ canvas, trackId, players, myId }) {
     renderer.setPixelRatio(tuner.ratio);
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
-    cam.updateProjectionMatrix();
+    // 按鈕疊在畫面下半部，把車子往上移才不會被擋住
+    cam.setViewOffset(w, h, 0, h * 0.17, w, h);
   }
   resize();
   window.addEventListener('resize', resize);
@@ -74,7 +80,8 @@ export async function createPhoneView({ canvas, trackId, players, myId }) {
       const karts = smoothKarts(latest.karts, shown, ahead, 1 - Math.exp(-dt * 18));
       world.update({ ...latest, karts }, now / 1000);
       const me = karts.find((k) => k.id === myId);
-      if (me) updateChaseCamera(cam, me, dt, { groundAt: world.groundAt });
+      if (me) world.hideFar(me.x, me.y, 900);
+      if (me) updateChaseCamera(cam, me, dt, { groundAt: world.groundAt, ...lens.view });
       renderer.render(world.scene, cam);
       stats.frames++;
       tuner.frame(dt);
@@ -86,7 +93,7 @@ export async function createPhoneView({ canvas, trackId, players, myId }) {
   return {
     stats,
     snap(msg) {
-      latest = decodeSnapshot(msg, track, boxes);
+      latest = decodeSnapshot(msg, track, boxes, coins);
       recvAt = performance.now();
       stats.snaps++;
     },

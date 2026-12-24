@@ -1,6 +1,6 @@
 // 地形與地標：純計算，2D 俯視圖跟 3D 場景共用，所以兩邊的湖、樹、建築位置一致
-// 座標沿用 2D 賽道世界（x、y），高度 h 往上為正，路面高度是 0
-import { WORLD } from './tracks.js';
+// 座標沿用 2D 賽道世界（x、y），高度往上為正；水面固定在 WATER_LEVEL
+import { RAMP, WORLD } from './tracks.js';
 
 export const WATER_LEVEL = -3;
 
@@ -55,21 +55,75 @@ export function fbm(x, y, octaves = 4, seed = 0, period = 0) {
   return sum / norm;
 }
 
-/** 離中心線最近的取樣點 */
-export function trackDistance(track, x, y) {
+const CELL = 100;
+const MARGIN = 400;
+
+/** 把取樣點分格存放，找最近點時只要看附近幾個 */
+function makeIndex(pts, ids) {
+  const cols = Math.ceil((WORLD.w + MARGIN * 2) / CELL);
+  const rows = Math.ceil((WORLD.h + MARGIN * 2) / CELL);
+  const cells = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = (c + 0.5) * CELL - MARGIN;
+      const y = (r + 0.5) * CELL - MARGIN;
+      const dist = ids.map((i) => Math.hypot(pts[i].x - x, pts[i].y - y));
+      const reach = Math.min(...dist) + CELL * 1.5;
+      cells.push(ids.filter((_, k) => dist[k] <= reach));
+    }
+  }
+  return (x, y) => {
+    const c = Math.floor((x + MARGIN) / CELL);
+    const r = Math.floor((y + MARGIN) / CELL);
+    return c >= 0 && r >= 0 && c < cols && r < rows ? cells[r * cols + c] : ids;
+  };
+}
+
+const indexCache = new WeakMap();
+function indexOf(track) {
+  let found = indexCache.get(track);
+  if (!found) {
+    const all = track.pts.map((_, i) => i);
+    found = { all: makeIndex(track.pts, all), ground: makeIndex(track.pts, all.filter((i) => !track.pts[i].bridge)) };
+    indexCache.set(track, found);
+  }
+  return found;
+}
+
+function nearest(track, ids, x, y, zHint) {
   const { pts } = track;
   let best = Infinity;
-  let index = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const dx = pts[i].x - x;
-    const dy = pts[i].y - y;
-    const d = dx * dx + dy * dy;
+  let index = ids[0];
+  for (const i of ids) {
+    const p = pts[i];
+    const dz = zHint == null ? 0 : (p.z - zHint) * 2;
+    const d = (p.x - x) ** 2 + (p.y - y) ** 2 + dz * dz;
     if (d < best) {
       best = d;
       index = i;
     }
   }
-  return { d: Math.sqrt(best), index };
+  // 投影到中心線上，得到中間的高度
+  const p = pts[index];
+  const along = (x - p.x) * Math.cos(p.angle) + (y - p.y) * Math.sin(p.angle);
+  const q = pts[(index + (along >= 0 ? 1 : -1) + pts.length) % pts.length];
+  const t = Math.min(1, Math.abs(along) / track.spacing);
+  return { d: Math.hypot(p.x - x, p.y - y), index, z: lerp(p.z, q.z, t) };
+}
+
+/** 離中心線最近的取樣點；zHint 用來分辨橋上和橋下 */
+export function trackDistance(track, x, y, zHint) {
+  return nearest(track, indexOf(track).all(x, y), x, y, zHint);
+}
+
+/** 同上，但不看橋（橋面底下的地形跟橋無關） */
+export function groundDistance(track, x, y) {
+  return nearest(track, indexOf(track).ground(x, y), x, y);
+}
+
+/** 路面高度 */
+export function roadHeight(track, seg, t = 0) {
+  return lerp(track.pts[seg].z, track.pts[(seg + 1) % track.n].z, t);
 }
 
 function angleDelta(a, b) {
@@ -97,25 +151,6 @@ export function cornerStrength(track) {
   });
 }
 
-/** 八字賽道的交叉口：這個取樣點的路面是否跟另一段路重疊 */
-export function crossingFlags(track) {
-  const { pts, width } = track;
-  const n = pts.length;
-  const reach = width / 2 + 14;
-  return pts.map((p, i) => {
-    for (const off of [-width / 2, 0, width / 2]) {
-      const x = p.x + p.nx * off;
-      const y = p.y + p.ny * off;
-      for (let j = 0; j < n; j++) {
-        const gap = Math.min(Math.abs(i - j), n - Math.abs(i - j));
-        if (gap < 30) continue;
-        if ((pts[j].x - x) ** 2 + (pts[j].y - y) ** 2 < reach * reach) return true;
-      }
-    }
-    return false;
-  });
-}
-
 /**
  * 急彎內側的位移上限：彎道半徑比路寬的一半還小時，兩側的線會互相穿過去，
  * 所以縮到剛好碰到前後路段的地方為止
@@ -139,13 +174,11 @@ export function safeOffset(track, i, off) {
   return o;
 }
 
-const POND = { x: 415, y: 470, r: 118 };
-
+/** 看台放在起跑直線旁邊，離中心比較遠、而且不在水裡的那一側 */
 function standSpot(track) {
-  // 看台：起點旁邊，放在離世界中心比較遠的那一側
   const { pts, width } = track;
   let best = null;
-  for (const at of [8, 14, 20, 2, 28, pts.length - 10]) {
+  for (const at of [16, 24, 32, 40, 48]) {
     const p = pts[at % pts.length];
     for (const side of [-1, 1]) {
       const off = side * (width / 2 + 62);
@@ -153,45 +186,42 @@ function standSpot(track) {
       const y = p.y + p.ny * off;
       let clear = Infinity;
       for (const along of [-95, 0, 95]) {
-        for (const depth of [-24, 30]) {
+        for (const depth of [-24, 34]) {
           const cx = x + Math.cos(p.angle) * along + p.nx * side * depth;
           const cy = y + Math.sin(p.angle) * along + p.ny * side * depth;
           clear = Math.min(clear, trackDistance(track, cx, cy).d);
         }
       }
       const away = Math.hypot(x - WORLD.w / 2, y - WORLD.h / 2);
-      const score = (clear > width / 2 + 24 ? 1000 : clear) + away * 0.1;
+      const score = (clear > width / 2 + 24 ? 1000 : clear) + away * 0.1 - (waterLine(track, x, y) > -80 ? 2000 : 0);
       if (!best || score > best.score) best = { score, type: 'stand', x, y, r: 118, side, angle: p.angle };
     }
   }
   return best;
 }
 
+const LANDMARKS = {
+  water: [{ type: 'lighthouse', x: 1560, y: 740, r: 34, angle: 0 }],
+  trees: [
+    { type: 'cabin', x: 1290, y: 1330, r: 48, angle: 0.4 }, { type: 'cabin', x: 2640, y: 780, r: 48, angle: -0.6 },
+    { type: 'cabin', x: 2010, y: 1330, r: 48, angle: 1.1 }, { type: 'tent', x: 880, y: 1075, r: 30, angle: 0.9 },
+    { type: 'tent', x: 1010, y: 1010, r: 30, angle: 2.1 }, { type: 'tent', x: 960, y: 640, r: 30, angle: 0.2 },
+  ],
+  neon: [{ type: 'wheel', x: 2560, y: 1180, r: 100, angle: 0 }, { type: 'tower', x: 960, y: 1240, r: 60, angle: 0 }],
+  lantern: [{ type: 'temple', x: 1880, y: 1200, r: 120, angle: 0 }, { type: 'pavilion', x: 480, y: 1240, r: 26, angle: 0 }],
+};
+
 const infoCache = new WeakMap();
 
-/** 賽道的附加資料（只算一次）：彎道、交叉口、地標 */
+/** 賽道的附加資料（只算一次）：彎道、地標 */
 export function trackInfo(track) {
   let info = infoCache.get(track);
   if (info) return info;
-  const deco = track.theme.deco;
-  const landmarks = [standSpot(track)];
-  if (deco === 'water') landmarks.push({ type: 'lighthouse', x: 800, y: 400, r: 34, angle: 0 });
-  if (deco === 'trees') {
-    landmarks.push(
-      { type: 'cabin', x: 330, y: 310, r: 48, angle: 0.5 },
-      { type: 'cabin', x: 1290, y: 440, r: 48, angle: -0.6 },
-      { type: 'tent', x: 560, y: 560, r: 30, angle: 0.9 },
-      { type: 'tent', x: 610, y: 520, r: 30, angle: 2.1 },
-    );
-  }
-  if (deco === 'neon') {
-    landmarks.push(
-      { type: 'wheel', x: 385, y: 450, r: 90, angle: 0 },
-      { type: 'tower', x: 1215, y: 450, r: 60, angle: 0 },
-    );
-  }
-  info = { half: track.width / 2, corner: cornerStrength(track), crossing: crossingFlags(track), landmarks };
+  info = { half: track.width / 2, corner: cornerStrength(track), landmarks: [] };
   infoCache.set(track, info);
+  const list = [standSpot(track), ...(LANDMARKS[track.theme.deco] ?? [])];
+  // 地標底下整平到同一個高度
+  info.landmarks = list.map((m) => ({ ...m, z: m.type === 'lighthouse' ? 9 : m.type === 'pavilion' ? WATER_LEVEL + 2 : terrainAt(track, m.x, m.y, []) }));
   return info;
 }
 
@@ -202,63 +232,105 @@ export function outside(x, y) {
   return Math.hypot(dx, dy);
 }
 
-const coastY = (x) => 862 + (fbm(x / 160, 3.3, 3, 5) - 0.5) * 30 + Math.max(0, -x - 60) * 0.55 - Math.max(0, x - 1680) * 0.35;
+const wobble = (x, y, seed, size) => (fbm(x / 90, y / 90, 3, seed) - 0.5) * size;
+const southCoast = (x) => 1716 + (fbm(x / 210, 3.3, 3, 5) - 0.5) * 34;
 
-/** 往水裡走多遠（正數在水邊以內），沒有水的地方是很大的負數 */
-export function waterDepthLine(track, x, y, d) {
+/** 往水裡走多遠（正數在水邊以內），附近沒有水時是很大的負數 */
+export function waterLine(track, x, y) {
   const deco = track.theme.deco;
-  const half = track.width / 2;
   if (deco === 'water') {
-    const e = Math.sqrt(((x - 800) / 480) ** 2 + ((y - 420) / 180) ** 2);
-    const lake = (1 - e) * 200 + (fbm(x / 90, y / 90, 3, 9) - 0.5) * 26;
-    const sea = y - coastY(x);
-    return Math.min(Math.max(lake, sea), d - (half + 26));
+    const e = Math.sqrt(((x - 1530) / 740) ** 2 + ((y - 900) / 275) ** 2);
+    const lagoon = (1 - e) * 265 + wobble(x, y, 9, 34);
+    const inlet = y < 760 ? 105 - Math.abs(x - 1665 - wobble(0, y, 11, 60)) + wobble(x, y, 9, 30) : -1e4;
+    return Math.max(lagoon, inlet, y - southCoast(x), 40 + wobble(x, 0, 12, 50) - y);
   }
   if (deco === 'trees') {
-    const r = Math.hypot((x - POND.x) / 1.25, y - POND.y);
-    return Math.min(POND.r - r + (fbm(x / 70, y / 70, 3, 9) - 0.5) * 50, d - (half + 30));
+    const pond = 135 - Math.hypot((x - 850) / 1.2, y - 860);
+    const river = y < 430 ? 62 - Math.abs(x - 1850 - Math.sin(y / 130) * 26) : -1e4;
+    const tarn = 100 - Math.hypot(x - 1845, y - 400);
+    return Math.max(pond, river, tarn) + wobble(x, y, 9, 40);
+  }
+  if (deco === 'lantern') {
+    const pond = 130 - Math.hypot((x - 480) / 1.25, y - 1240) + wobble(x, y, 9, 34);
+    return Math.max(pond, y - 2060 - wobble(x / 2, 0, 12, 90));
   }
   return -1e4;
 }
 
-const ISLANDS = [[500, 2300, 330, 190], [1500, 2050, 210, 120], [2600, 1500, 380, 230], [-700, 2700, 420, 260], [1000, 3400, 500, 330]];
+/** 水岸的坡：[岸邊多寬開始往下, 水底坡度, 最深] */
+const SHORE = { water: [95, 0.5, 134], trees: [110, 0.4, 30], lantern: [120, 0.3, 40] };
 
-/** 地面高度；賽道附近一定是 0 */
-export function groundHeight(track, x, y, known) {
+const ISLANDS = [[500, 4100, 420, 200], [2100, 3700, 260, 130], [3900, 3300, 460, 250], [-900, 4300, 520, 280], [1500, -1900, 480, 260], [3000, -1500, 300, 170], [-300, -1500, 380, 210]];
+
+/** 整體地勢：附近的路有多高，土地就大約多高 */
+function landAt(track, x, y) {
+  let sum = 0;
+  let weight = 0;
+  for (let i = 0; i < track.n; i += 6) {
+    const p = track.pts[i];
+    if (p.bridge || p.z < 0) continue;
+    const w = 1 / ((p.x - x) ** 2 + (p.y - y) ** 2 + 1200) ** 1.5;
+    sum += p.z * w;
+    weight += w;
+  }
+  return sum / weight;
+}
+
+const STEP = 40;
+const COLS = Math.ceil((WORLD.w + MARGIN * 2) / STEP) + 2;
+const landCache = new WeakMap();
+
+/** 場內的地勢算在格點上再內插，同一格只算一次 */
+function lieOfLand(track, x, y) {
+  const gx = (x + MARGIN) / STEP;
+  const gy = (y + MARGIN) / STEP;
+  if (gx < 0 || gy < 0 || x > WORLD.w + MARGIN || y > WORLD.h + MARGIN) return landAt(track, x, y);
+  let grid = landCache.get(track);
+  if (!grid) landCache.set(track, (grid = new Map()));
+  const i = Math.floor(gx);
+  const j = Math.floor(gy);
+  const at = (a, b) => {
+    const key = b * COLS + a;
+    let v = grid.get(key);
+    if (v === undefined) grid.set(key, (v = landAt(track, a * STEP - MARGIN, b * STEP - MARGIN)));
+    return v;
+  };
+  return lerp(lerp(at(i, j), at(i + 1, j), gx - i), lerp(at(i, j + 1), at(i + 1, j + 1), gx - i), gy - j);
+}
+
+/** 沒有鋪路時的地形 */
+export function naturalHeight(track, x, y) {
   const deco = track.theme.deco;
   if (deco === 'neon') return 0;
-  const info = trackInfo(track);
-  const d = known ?? trackDistance(track, x, y).d;
   const out = outside(x, y);
-  const s = waterDepthLine(track, x, y, d);
-  let h = 0;
-
-  // 場內的小起伏
-  const rise = smooth(info.half + 26, info.half + 130, d);
-  if (rise > 0) h += rise * fbm(x / 120, y / 120, 3, 2) * (deco === 'trees' ? 13 : 8);
-
-  // 場外的丘陵和遠山
+  const s = waterLine(track, x, y);
+  let h = lieOfLand(track, x, y) + fbm(x / 170, y / 170, 3, 2) * (deco === 'water' ? 16 : 26) - 6;
+  if (deco === 'trees') {
+    // 洞穴兩側的山壁
+    const t = track.tunnels[0];
+    const mid = track.pts[Math.floor((t.from + t.to) / 2)];
+    h += smooth(420, 60, Math.hypot((x - mid.x) * 1.3, (y - mid.y) * 0.8)) * 95;
+  }
+  if (deco === 'lantern') {
+    h -= smooth(250, 40, Math.hypot(x - 1860, y - 735)) * 100; // 拱橋下的山谷
+    // 一階一階的梯田
+    const k = Math.max(0, h) / 15;
+    const f = k - Math.floor(k);
+    if (h > 0) h = 15 * (Math.floor(k) + smooth(0.6, 1, f));
+  }
   if (out > 40) {
-    const forest = deco === 'trees';
-    const hill = smooth(40, 700, out) * (forest ? 90 : 60) * (0.35 + fbm(x / 380, y / 380, 4, 4) * 1.5);
-    const ridge = 1 - Math.abs(fbm(x / 1000, y / 1000, 3, 6) * 2 - 1);
-    const mount = smooth(700, 2600, out) * (forest ? 900 : 470) * ridge * ridge;
-    h += (hill + mount) * smooth(20, -500, s);
+    const [low, high] = { water: [70, 420], trees: [120, 1050], lantern: [130, 820] }[deco];
+    const hill = smooth(40, 800, out) * low * (0.35 + fbm(x / 420, y / 420, 4, 4) * 1.6);
+    const ridge = 1 - Math.abs(fbm(x / 1100, y / 1100, 3, 6) * 2 - 1);
+    h += (hill + smooth(700, 2900, out) * high * ridge * ridge) * smooth(20, -600, s);
   }
-
-  // 地標底下整平
-  for (const m of info.landmarks) {
-    if (m.type === 'lighthouse') continue;
-    const near = Math.hypot(x - m.x, y - m.y);
-    if (near < m.r + 90) h *= smooth(m.r, m.r + 90, near);
-  }
-
   // 水邊往下斜
-  if (s > -34) h = lerp(h, 0, smooth(-34, 0, s));
-  if (s > 0) h = -Math.min(26, s * 0.24);
+  const [bank, slope, deep] = SHORE[deco];
+  if (s > -bank) h = lerp(h, 0, smooth(-bank, 0, s));
+  if (s > 0) h = -Math.min(deep, s * slope);
   if (deco === 'water') {
-    const isle = Math.hypot(x - 800, y - 400);
-    if (isle < 90) h = Math.max(h, 9 - Math.max(0, isle - 30) * 0.42);
+    const isle = Math.hypot(x - 1560, y - 740);
+    if (isle < 170) h = Math.max(h, 9 - Math.max(0, isle - 34) * 0.55);
     for (const [ix, iy, r, top] of ISLANDS) {
       const q = Math.hypot(x - ix, y - iy) / r;
       if (q < 1.3) h = Math.max(h, (1 - q) * top * (0.55 + fbm(x / 130, y / 130, 4, 12) * 0.9) - 6);
@@ -267,18 +339,72 @@ export function groundHeight(track, x, y, known) {
   return h;
 }
 
-/** 車子站的高度：水裡只會沉到車輪一半 */
+function terrainAt(track, x, y, landmarks, known) {
+  const half = track.width / 2;
+  const { d, index, z } = known ?? groundDistance(track, x, y);
+  let h = naturalHeight(track, x, y);
+  for (const m of landmarks) {
+    if (m.type === 'lighthouse' || m.type === 'pavilion') continue;
+    const near = Math.hypot(x - m.x, y - m.y);
+    if (near < m.r + 90) h = lerp(m.z, h, smooth(m.r, m.r + 90, near));
+  }
+  const bed = track.pts[index].tunnel === 'glass' ? Math.min(h, z) : z;
+  h = lerp(bed, h, smooth(half + 20, half + (track.pts[index].tunnel === 'glass' ? 80 : 150), d));
+  // 橋頭的山坡削到橋面以下
+  const over = trackDistance(track, x, y);
+  if (track.pts[over.index].bridge && over.d < half + 60) h = Math.min(h, lerp(over.z - 6, Math.max(h, over.z), smooth(half + 14, half + 60, over.d)));
+  // 路面正下方的土往下壓，才不會從柏油裡冒出來
+  return h - 3.5 * smooth(half + 3, half - 14, d) - 0.25 * smooth(half + 60, half + 20, d);
+}
+
+/** 地面高度（橋面底下是橋下的地） */
+export function groundHeight(track, x, y, known) {
+  return terrainAt(track, x, y, trackInfo(track).landmarks, known);
+}
+
+/** 水有多深；負數代表沒有水。海底隧道露出水面的入口段要把水挖掉 */
+export function waterDepth(track, x, y) {
+  const deep = WATER_LEVEL - naturalHeight(track, x, y);
+  if (deep < -4 || track.theme.deco !== 'water') return deep;
+  const near = groundDistance(track, x, y);
+  if (track.pts[near.index].z > -100 && near.z < 0) return Math.min(deep, (near.d - track.width / 2 - 6) * 0.4);
+  return deep;
+}
+
+/** 開出賽道時車子站的高度：在水裡只會沉到車輪一半 */
 export function rideHeight(track, x, y) {
-  return Math.max(WATER_LEVEL - 2, groundHeight(track, x, y));
+  const h = groundHeight(track, x, y);
+  return h < WATER_LEVEL - 2 && naturalHeight(track, x, y) < WATER_LEVEL ? WATER_LEVEL - 2 : h;
+}
+
+/** 畫面用：某個位置腳下的高度，zHint 用來分辨橋上橋下 */
+export function surfaceHeight(track, x, y, zHint) {
+  const near = trackDistance(track, x, y, zHint);
+  return near.d < track.width / 2 + 12 ? near.z : rideHeight(track, x, y);
+}
+
+/** 正在爬跳台斜面時要墊高多少（只影響畫面） */
+export function rampLift(track, x, y, z) {
+  for (const { seg } of track.jumps) {
+    const p = track.pts[seg];
+    if (Math.abs(p.z - z) > 24) continue;
+    const dx = x - p.x;
+    const dy = y - p.y;
+    const along = dx * Math.cos(p.angle) + dy * Math.sin(p.angle);
+    if (along < -RAMP.length || along > 0 || Math.abs(dx * p.nx + dy * p.ny) > track.width * 0.46) continue;
+    return RAMP.height * (1 + along / RAMP.length);
+  }
+  return 0;
 }
 
 const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
 const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 const PALETTE = {
-  water: { a: hex('#5f8f3a'), b: hex('#86a84a'), c: hex('#a9ad5e'), edge: hex('#9a8a62'), sand: hex('#e6d2a0'), wet: hex('#b99f6e'), rock: hex('#8c8573') },
+  water: { a: hex('#5f8f3a'), b: hex('#86a84a'), c: hex('#a9ad5e'), edge: hex('#9a8a62'), sand: hex('#e6d2a0'), wet: hex('#b99f6e'), rock: hex('#a08a6c') },
   trees: { a: hex('#476b2c'), b: hex('#6a8a3a'), c: hex('#6b5a36'), edge: hex('#77613f'), sand: hex('#8f7a52'), wet: hex('#574a30'), rock: hex('#7d7b75') },
-  neon: { a: hex('#4a4d66'), b: hex('#575a76'), c: hex('#43465c'), edge: hex('#5e6180'), sand: hex('#343649'), wet: hex('#343649'), rock: hex('#343649') },
+  neon: { a: hex('#4a4d66'), b: hex('#575a76'), c: hex('#43465c'), edge: hex('#5e6180'), sand: hex('#343649'), wet: hex('#343649'), rock: hex('#4a4d66') },
+  lantern: { a: hex('#4d7a45'), b: hex('#6b9150'), c: hex('#7d8a4e'), edge: hex('#8f8574'), sand: hex('#8c8470'), wet: hex('#4a4a40'), rock: hex('#86796a') },
 };
 const SNOW = hex('#f4f7fb');
 const GRAVEL = hex('#c2ae86');
@@ -294,41 +420,39 @@ export function groundColor(track, x, y, h, near, slope = 0) {
   let c = mix(p.a, p.b, smooth(0.3, 0.7, big * 0.6 + small * 0.4));
   c = mix(c, p.c, smooth(0.55, 0.8, small) * 0.55);
   // 路邊被壓過的泥土
-  c = mix(c, p.edge, smooth(info.half + 34, info.half + 6, d + (small - 0.5) * 26) * 0.85);
+  c = mix(c, p.edge, smooth(info.half + 40, info.half + 6, d + (small - 0.5) * 26) * 0.85);
   if (deco === 'neon') return c;
   // 急彎外側的碎石緩衝區
   const bend = info.corner[index];
-  if (Math.abs(bend) > 0.35) {
+  if (Math.abs(bend) > 0.35 && deco !== 'lantern') {
     const q = track.pts[index];
     const side = Math.sign((x - q.x) * q.nx + (y - q.y) * q.ny);
     if (side === -Math.sign(bend)) {
-      const zone = smooth(info.half + 96, info.half + 70, d + (small - 0.5) * 30) * smooth(0.35, 0.95, Math.abs(bend));
+      const zone = smooth(info.half + 100, info.half + 74, d + (small - 0.5) * 30) * smooth(0.35, 0.95, Math.abs(bend));
       c = mix(c, GRAVEL, zone * 0.92);
     }
   }
-  const s = waterDepthLine(track, x, y, d);
-  if (s > -46 && h < 14) c = mix(c, p.sand, smooth(-46, -22, s + (small - 0.5) * 20));
-  if (deco === 'water' && h < 12 && Math.hypot(x - 800, y - 400) < 90) c = mix(p.rock, p.sand, smooth(5, -1, h));
-  if (h < 0) c = mix(c, p.wet, smooth(0, -5, h));
-  if (outside(x, y) > 40) {
-    c = mix(c, p.rock, smooth(0.55, 0.95, slope));
-    if (deco === 'trees') c = mix(c, SNOW, smooth(330, 520, h + (small - 0.5) * 220) * smooth(1.25, 0.7, slope));
-  }
+  const s = waterLine(track, x, y);
+  const beach = deco === 'water' ? smooth(-120, -70, s + (small - 0.5) * 34) * smooth(30, 16, h) : smooth(-46, -22, s + (small - 0.5) * 20) * smooth(22, 12, h);
+  c = mix(c, p.sand, beach);
+  if (h < 0) c = mix(c, p.wet, smooth(0, -5, h) * 0.8);
+  c = mix(c, p.rock, smooth(0.5, 0.95, slope));
+  if (deco === 'trees' && outside(x, y) > 40) c = mix(c, SNOW, smooth(380, 580, h + (small - 0.5) * 220) * smooth(1.25, 0.7, slope));
   return c;
 }
 
 /** 固定的散布點，避開賽道、地標和水 */
-export function scatter(track, { seed, count, clear, box = [0, 0, WORLD.w, WORLD.h], inWater = false, test }) {
+export function scatter(track, { seed, count, clear, box = [0, 0, WORLD.w, WORLD.h], inWater = false, dry = 14, test }) {
   const out = [];
   const info = trackInfo(track);
   for (let i = 0; i < count; i++) {
     const x = lerp(box[0], box[2], rand(i, seed));
     const y = lerp(box[1], box[3], rand(i, seed + 1));
     const near = trackDistance(track, x, y);
-    if (near.d < track.width / 2 + clear) continue;
+    if (near.d < info.half + clear) continue;
     if (info.landmarks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r + 14)) continue;
-    const s = waterDepthLine(track, x, y, near.d);
-    if (inWater ? s < 40 : s > -14) continue;
+    const s = waterLine(track, x, y);
+    if (inWater ? s < 60 : s > -dry) continue;
     const p = { x, y, d: near.d, s, k: rand(i, seed + 2), index: near.index };
     if (test && !test(p)) continue;
     out.push(p);
@@ -336,14 +460,17 @@ export function scatter(track, { seed, count, clear, box = [0, 0, WORLD.w, WORLD
   return out;
 }
 
-/** 場內的樹（2D 與 3D 共用）；kind 是樹種：pine 針葉、leaf 闊葉、palm 棕櫚 */
+const TREES = { water: 640, trees: 1500, lantern: 760 };
+
+/** 場內的樹（2D 與 3D 共用）；kind 是樹種：pine 針葉、leaf 闊葉、palm 棕櫚、cherry 櫻花 */
 export function treePositions(track) {
   const deco = track.theme.deco;
-  if (deco === 'neon') return [];
-  const forest = deco === 'trees';
-  return scatter(track, { seed: 300, count: forest ? 420 : 260, clear: 34 }).map((p, i) => {
+  if (!TREES[deco]) return [];
+  return scatter(track, { seed: 300, count: TREES[deco], clear: 38 }).map((p, i) => {
     const k = rand(i, 303);
-    const kind = forest ? (k > 0.28 ? 'pine' : 'leaf') : p.s > -110 ? 'palm' : 'leaf';
+    const kind = deco === 'trees' ? (k > 0.28 ? 'pine' : 'leaf')
+      : deco === 'lantern' ? (k > 0.42 ? 'cherry' : 'pine')
+        : p.s > -150 ? 'palm' : 'leaf';
     return { x: p.x, y: p.y, r: 13 + p.k * 13, kind };
   });
 }

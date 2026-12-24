@@ -1,17 +1,22 @@
 // 把地形、路面、天空、水和各種裝飾組成一張完整的地圖
 import { WORLD } from './tracks.js';
 import {
-  WATER_LEVEL, clamp01, fbm, groundColor, groundHeight, lerp, outside, rand, safeOffset, scatter, smooth,
-  trackDistance, trackInfo, treePositions, waterDepthLine,
+  WATER_LEVEL, clamp01, fbm, groundColor, groundDistance, groundHeight, outside, rand, scatter, smooth,
+  trackDistance, trackInfo, treePositions, waterDepth, waterLine,
 } from './terrain.js';
 import * as tex from './textures.js';
 import * as model from './models.js';
+import { CHEER, FONT, SWAY, animate, glowing, instances, paint, pick, ribbon, signTexture, wordTexture } from './parts.js';
+import { buildRoad } from './road.js';
+import { buildBay, buildCity, buildForest, buildGates, buildLantern } from './themes.js';
+
+export { ribbon };
 
 /** 畫質：電視 1～2 格用 high，3 格以上用 mid，手機用 low */
 export const QUALITY = {
-  high: { fine: 12.5, tex: 512, small: 256, aniso: 8, shadow: 4096, farTrees: 900, tufts: 4200, detail: 2, layers: 6, crowd: 1 },
-  mid: { fine: 12.5, tex: 512, small: 256, aniso: 4, shadow: 4096, farTrees: 480, tufts: 1800, detail: 1, layers: 5, crowd: 1 },
-  low: { fine: 20, tex: 256, small: 128, aniso: 2, shadow: 2048, farTrees: 260, tufts: 900, detail: 1, layers: 4, crowd: 0.5 },
+  high: { fine: 12.5, tex: 512, small: 256, aniso: 8, shadow: 4096, farTrees: 900, tufts: 8000, detail: 2, layers: 6, crowd: 1 },
+  mid: { fine: 12.5, tex: 512, small: 256, aniso: 4, shadow: 4096, farTrees: 480, tufts: 3400, detail: 1, layers: 5, crowd: 1 },
+  low: { fine: 20, tex: 256, small: 128, aniso: 2, shadow: 2048, farTrees: 240, tufts: 1500, detail: 1, layers: 4, crowd: 0.5 },
 };
 
 /** 每種地圖的天色與光線 */
@@ -28,27 +33,11 @@ export const MOOD = {
     zenith: 0x070a22, horizon: 0x3a2160, fog: [350, 3800], sun: [0.4, 0.62, -0.68], sunColor: 0xa9b8ff, sunPower: 1.5,
     skyLight: 0x9c98d6, groundLight: 0x8c5a92, ambient: 3.3, clouds: [0.52, 0.85], exposure: 1.15, night: 1,
   },
+  lantern: {
+    zenith: 0x101a48, horizon: 0x8a4a6a, fog: [600, 4600], sun: [-0.5, 0.5, -0.7], sunColor: 0xffe3b8, sunPower: 1.7,
+    skyLight: 0xb6a6e0, groundLight: 0xa8603a, ambient: 3.1, clouds: [0.5, 0.8], exposure: 1.12, night: 1,
+  },
 };
-
-/** 在頂點程式插入一小段動作（風吹、觀眾跳動） */
-function animate(material, clock, code) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = clock;
-    shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${code}`);
-  };
-  material.customProgramCacheKey = () => code;
-  return material;
-}
-
-const SWAY = `
-  vec3 root = vec3( instanceMatrix[3] );
-  float bend = position.y * position.y * 0.018;
-  transformed.x += sin( uTime * 1.3 + root.x * 0.013 + root.z * 0.009 ) * bend;
-  transformed.z += cos( uTime * 1.1 + root.z * 0.015 ) * bend * 0.7;`;
-
-const CHEER = `
-  float who = float( gl_InstanceID );
-  transformed.y += max( 0.0, sin( uTime * ( 4.0 + mod( who, 3.0 ) ) + who * 1.7 ) ) * 1.8 * step( 0.45, fract( who * 0.377 ) );`;
 
 function buildSky(THREE, mood, clouds, clock, sun) {
   const h = new THREE.Color(mood.horizon);
@@ -166,9 +155,9 @@ function buildTerrain(THREE, track, q) {
   const zs = axis(WORLD.h, q.fine);
   const nears = [];
   const geo = gridMesh(THREE, xs, zs, (x, z) => {
-    const near = trackDistance(track, x, z);
+    const near = groundDistance(track, x, z);
     nears.push(near);
-    return groundHeight(track, x, z, near.d);
+    return groundHeight(track, x, z, near);
   });
   geo.computeVertexNormals();
   const p = geo.attributes.position;
@@ -185,7 +174,7 @@ function buildTerrain(THREE, track, q) {
     c.setRGB(clamp01(r / 255), clamp01(g / 255), clamp01(b / 255), THREE.SRGBColorSpace);
     col.set([c.r, c.g, c.b], i * 3);
     uv.set([x / 150, z / 150], i * 2);
-    depth[i] = WATER_LEVEL - p.getY(i);
+    depth[i] = track.theme.deco === 'neon' ? -9 : waterDepth(track, x, z);
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -205,7 +194,9 @@ function buildTerrain(THREE, track, q) {
   return { mesh, depth };
 }
 
-function buildWater(THREE, terrain, depth, mood, q, clock, sun) {
+const WATERS = { water: [0x4fd0c4, 0x0b4f86], trees: [0x5f8f78, 0x12404a], lantern: [0x4a6a8a, 0x101c3c] };
+
+function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
   const geo = new THREE.BufferGeometry();
   const src = terrain.geometry.attributes.position;
   const pos = new Float32Array(src.array);
@@ -219,13 +210,13 @@ function buildWater(THREE, terrain, depth, mood, q, clock, sun) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
   geo.setIndex(idx);
-  const lake = mood === MOOD.trees;
+  const [shallow, deepest] = WATERS[track.theme.deco];
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
-      uShallow: { value: new THREE.Color(lake ? 0x5f8f78 : 0x4fd0c4) },
-      uDeep: { value: new THREE.Color(lake ? 0x12404a : 0x0b4f86) },
+      uShallow: { value: new THREE.Color(shallow) },
+      uDeep: { value: new THREE.Color(deepest) },
       uZenith: { value: new THREE.Color(mood.zenith) },
       uHorizon: { value: new THREE.Color(mood.horizon) },
       uSunColor: { value: new THREE.Color(mood.sunColor) },
@@ -270,7 +261,7 @@ function buildWater(THREE, terrain, depth, mood, q, clock, sun) {
         float foam = smoothstep( 1.0, 0.1, vDepth ) + smoothstep( 3.4, 0.4, vDepth ) * lap * 0.55;
         foam *= 0.6 + b.y * 0.9 + 0.35;
         foam = clamp( foam, 0.0, 1.0 );
-        col = mix( col, vec3( 0.95 ), foam );
+        col = mix( col, vec3( ${mood.night ? '0.45' : '0.95'} ), foam );
         float alpha = max( mix( 0.5, 0.97, smoothstep( 0.0, 8.0, vDepth ) ), foam );
         gl_FragColor = vec4( col, alpha * smoothstep( -0.35, 0.05, vDepth ) );
         #include <tonemapping_fragment>
@@ -286,128 +277,6 @@ function buildWater(THREE, terrain, depth, mood, q, clock, sun) {
   mesh.renderOrder = 1;
   return mesh;
 }
-
-/**
- * 沿著中心線拉出一條帶子
- * @param {(i:number)=>Array<[number,number]|[number,number,number]>} profile 第 i 點的橫切面：[左右位移, 高度, u]
- * @param {{skip?:(i:number)=>boolean, repeat?:number, worldUv?:number}} [o]
- */
-export function ribbon(THREE, track, profile, { skip = () => false, repeat = 1, worldUv = 0 } = {}) {
-  const { pts } = track;
-  const n = pts.length;
-  const pos = [];
-  const uv = [];
-  const idx = [];
-  let width = 0;
-  for (let i = 0; i <= n; i++) {
-    const p = pts[i % n];
-    const row = profile(i % n);
-    width = row.length;
-    row.forEach(([want, h, u], k) => {
-      const off = safeOffset(track, i % n, want);
-      const x = p.x + p.nx * off;
-      const z = p.y + p.ny * off;
-      pos.push(x, h, z);
-      if (worldUv) uv.push(x / worldUv, z / worldUv);
-      else uv.push(u ?? k / (width - 1), (i / n) * repeat);
-    });
-  }
-  for (let i = 0; i < n; i++) {
-    if (skip(i)) continue;
-    for (let k = 0; k < width - 1; k++) {
-      const a = i * width + k;
-      idx.push(a, a + 1, a + width, a + 1, a + width + 1, a + width);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  // 位移由負到正時面會朝下，翻過來讓路面朝上
-  const ny = geo.attributes.normal;
-  let sum = 0;
-  for (let i = 0; i < ny.count; i++) sum += ny.getY(i);
-  if (sum < 0) {
-    for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-  }
-  return geo;
-}
-
-function buildRoad(THREE, track, q, neon) {
-  const { half, corner, crossing } = trackInfo(track);
-  const n = track.pts.length;
-  const group = new THREE.Group();
-  group.name = 'road';
-  const flat = () => [-1, -0.5, 0, 0.5, 1].map((k) => [k * half, 0.35, (k + 1) / 2]);
-  const cut = (i) => crossing[i] && crossing[(i + 1) % n];
-  const lines = neon ? { edge: [120, 250, 255], center: [255, 120, 245], glow: [20, 120, 135], tint: [0.5, 0.52, 0.72] }
-    : track.theme.deco === 'trees' ? { edge: [238, 234, 222], center: [240, 196, 70], tint: [1.02, 1, 0.97] }
-      : { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] };
-  const lay = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
-  const surface = new THREE.MeshLambertMaterial({ map: tex.roadSurface(THREE, q.tex, q.aniso, lines), ...lay });
-  const road = new THREE.Mesh(ribbon(THREE, track, flat, { skip: cut, repeat: Math.round(track.length / track.width) }), surface);
-  road.name = 'asphalt';
-  group.add(road);
-  if (crossing.some(Boolean)) {
-    // 交叉口：兩段路用同一塊世界座標貼圖，重疊的地方才會一模一樣
-    const plain = new THREE.MeshLambertMaterial({ map: tex.asphalt(THREE, q.small, q.aniso, lines.tint), ...lay });
-    const patch = new THREE.Mesh(ribbon(THREE, track, flat, { skip: (i) => !cut(i), worldUv: 128 }), plain);
-    patch.name = 'crossing';
-    group.add(patch);
-  }
-
-  // 彎道路緣：微微隆起的兩色水泥
-  const kerbTex = neon ? tex.kerbStripes(THREE, [255, 70, 240], [36, 38, 70], q.aniso)
-    : track.theme.deco === 'trees' ? tex.kerbStripes(THREE, [236, 176, 52], [240, 238, 230], q.aniso)
-      : tex.kerbStripes(THREE, [206, 52, 44], [244, 242, 236], q.aniso);
-  const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTex });
-  const grow = corner.map((c) => smooth(0.12, 0.45, Math.abs(c)));
-  for (const side of [-1, 1]) {
-    const geo = ribbon(THREE, track, (i) => {
-      const k = grow[i];
-      return [[side * (half - 2), 0.42, 0], [side * (half - 2 + 7 * k), 0.42 + 1.5 * k, 0.5], [side * (half - 2 + 13 * k), 0.2 * k, 1]];
-    }, { skip: (i) => crossing[i] || crossing[(i + 1) % n] || (grow[i] < 0.03 && grow[(i + 1) % n] < 0.03), repeat: Math.round(n / 3) });
-    group.add(new THREE.Mesh(geo, kerbMat));
-  }
-
-  // 起跑線與發車格
-  const s = track.pts[0];
-  const start = new THREE.Mesh(new THREE.PlaneGeometry(track.width / 4, track.width), new THREE.MeshLambertMaterial({ map: tex.checker(THREE, 2, 8), ...lay, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-  start.rotation.set(-Math.PI / 2, 0, -s.angle);
-  start.position.set(s.x, 0.6, s.y);
-  group.add(start);
-  group.traverse((o) => {
-    o.receiveShadow = true;
-  });
-  return group;
-}
-
-/** 依照清單大量複製同一個模型 */
-function instances(THREE, geo, mat, list, { color, shadow = true, name } = {}) {
-  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-  const m = new THREE.Matrix4();
-  const pos = new THREE.Vector3();
-  const rot = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const size = new THREE.Vector3();
-  const c = new THREE.Color();
-  list.forEach((p, i) => {
-    euler.set(p.tiltX ?? 0, p.rot ?? 0, p.tilt ?? 0, 'YXZ');
-    const s = p.size ?? 1;
-    m.compose(pos.set(p.x, p.h ?? 0, p.y), rot.setFromEuler(euler), size.set(s * (p.wide ?? 1), s, s * (p.wide ?? 1)));
-    mesh.setMatrixAt(i, m);
-    if (color) mesh.setColorAt(i, c.set(color(p, i)));
-  });
-  mesh.castShadow = shadow;
-  mesh.receiveShadow = shadow;
-  mesh.name = name ?? '';
-  return mesh;
-}
-
-const pick = (list, k) => list[Math.min(list.length - 1, Math.floor(k * list.length))];
 
 function buildTrees(ctx, inner, far) {
   const { THREE, track, q, clock, group } = ctx;
@@ -437,6 +306,17 @@ function buildTrees(ctx, inner, far) {
     group.add(instances(THREE, solid, animate(new THREE.MeshLambertMaterial({ vertexColors: true }), clock, SWAY), broad, { color: leafTone, name: 'leaf-solid' }));
     group.add(instances(THREE, crown, cards(ctx.leafMap), broad, { color: leafTone, name: 'leaf-crowns' }));
   }
+  const cherries = all.filter((t) => t.kind === 'cherry').map((t) => ({ ...t, size: t.r * 3.6 }));
+  if (cherries.length) {
+    const { trunk, solid, crown } = model.broadleaf(THREE, Math.max(0, q.detail - 1));
+    const pink = (t) => pick([0xffc2d8, 0xffa8c8, 0xffd6e4, 0xf78fb4], t.k);
+    const lit = { emissive: 0x4a1c30 };
+    group.add(instances(THREE, trunk, wood, cherries, { name: 'cherry-trunks' }));
+    group.add(instances(THREE, solid, animate(new THREE.MeshLambertMaterial({ vertexColors: true, ...lit }), clock, SWAY), cherries, { color: pink, name: 'cherry-solid' }));
+    const crownMat = cards(ctx.leafMap);
+    crownMat.emissive.set(lit.emissive);
+    group.add(instances(THREE, crown, crownMat, cherries, { color: pink, name: 'cherry-crowns' }));
+  }
   const palms = all.filter((t) => t.kind === 'palm').map((t) => ({ ...t, size: t.r * 4.4, wide: 1 }));
   if (palms.length) {
     const { trunk, crown } = model.palm(THREE);
@@ -447,7 +327,7 @@ function buildTrees(ctx, inner, far) {
 
 function buildUndergrowth(ctx) {
   const { THREE, track, q, clock, group } = ctx;
-  const { half, corner, crossing } = trackInfo(track);
+  const { half, corner } = trackInfo(track);
   const n = track.pts.length;
   const c = new THREE.Color();
   const tint = (p) => {
@@ -460,7 +340,7 @@ function buildUndergrowth(ctx) {
   const tufts = [];
   for (let i = 0; i < q.tufts; i++) {
     const at = Math.floor(rand(i, 501) * n);
-    if (crossing[at]) continue;
+    if (track.pts[at].wall) continue;
     const p = track.pts[at];
     const side = rand(i, 502) < 0.5 ? -1 : 1;
     const off = half + 15 + rand(i, 503) ** 1.7 * 130;
@@ -468,8 +348,8 @@ function buildUndergrowth(ctx) {
     const x = p.x + p.nx * off * side + (rand(i, 504) - 0.5) * 10;
     const y = p.y + p.ny * off * side + (rand(i, 505) - 0.5) * 10;
     const near = trackDistance(track, x, y);
-    if (near.d < half + 13 || waterDepthLine(track, x, y, near.d) > -30) continue;
-    tufts.push({ x, y, h: groundHeight(track, x, y, near.d) - 0.4, d: near.d, index: near.index, k: rand(i, 506), rot: rand(i, 507) * 3, size: 3.5 + rand(i, 508) * 5.5, wide: 1.7 });
+    if (near.d < half + 13 || waterLine(track, x, y) > -14 || near.index !== undefined && track.pts[near.index].wall) continue;
+    tufts.push({ x, y, h: groundHeight(track, x, y) - 0.4, d: near.d, index: near.index, k: rand(i, 506), rot: rand(i, 507) * 3, size: 3.5 + rand(i, 508) * 5.5, wide: 1.7 });
   }
   const grassMat = animate(new THREE.MeshLambertMaterial({ map: tex.grassBlades(THREE, 64), vertexColors: true, alphaTest: 0.4 }), clock, SWAY.replace('0.018', '0.09'));
   const grass = instances(THREE, model.tuft(THREE), grassMat, tufts, { color: tint, shadow: false, name: 'grass' });
@@ -478,60 +358,29 @@ function buildUndergrowth(ctx) {
 
   // 灌木與石頭
   const forest = track.theme.deco === 'trees';
-  const spots = scatter(track, { seed: 520, count: forest ? 420 : 240, clear: 24, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y, p.d) - 0.5, rot: p.k * 6.28 }));
+  const spots = scatter(track, { seed: 520, count: (forest ? 900 : 620) * q.crowd, clear: 24, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
+    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.5, rot: p.k * 6.28 }));
   const bushes = spots.filter((_, i) => i % 3 !== 0).map((p) => ({ ...p, size: 11 + p.k * 13 }));
   const rocks = spots.filter((_, i) => i % 3 === 0).map((p) => ({ ...p, size: 3 + p.k ** 3 * 17, h: p.h - 1 }));
   group.add(instances(THREE, model.bush(THREE), animate(new THREE.MeshLambertMaterial({ map: ctx.leafMap, vertexColors: true, side: THREE.DoubleSide }), clock, SWAY.replace('0.018', '0.05')), bushes, { color: (p) => pick(forest ? [0x7d9a48, 0x97a04a, 0x6a8a44] : [0x86ad4e, 0x74a047, 0x9ab85a], p.k), name: 'bushes' }));
-  group.add(instances(THREE, model.rock(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), rocks, { color: (p) => pick([0x9a958a, 0x847f76, 0xaaa496], p.k), name: 'rocks' }));
+  group.add(instances(THREE, model.rock(THREE, q.crowd === 1 ? 2 : 1), new THREE.MeshLambertMaterial({ vertexColors: true }), rocks, { color: (p) => pick([0x9a958a, 0x847f76, 0xaaa496], p.k), name: 'rocks' }));
 }
 
-/** 文字看板；沒有 canvas 的環境（測試）回傳 null */
-function signTexture(THREE, w, h, draw) {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
-
-const FONT = '"Noto Sans TC", "Microsoft JhengHei", sans-serif';
 const ADS = [
   ['旋風輪胎', '#f7c521', '#1a1a1a'], ['泡泡汽水', '#e0503c', '#ffffff'], ['電球電池', '#5a3fc0', '#fff3a0'], ['火箭機油', '#1d6fb8', '#ffffff'],
 ];
 const NEON_ADS = [
   ['旋風', '#12041f', '#ff4df0'], ['夜市', '#1d0808', '#ffb13d'], ['TURBO', '#04141f', '#3df2ff'], ['拉麵', '#1f0909', '#ff5a4d'], ['電波', '#0b0626', '#a58bff'],
 ];
-
-function adTexture(THREE, [text, back, front], neon) {
-  return signTexture(THREE, 512, neon ? 256 : 112, (ctx, w, h) => {
-    ctx.fillStyle = back;
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = front;
-    ctx.lineWidth = neon ? 10 : 5;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = front;
-    if (neon) {
-      ctx.shadowColor = front;
-      ctx.shadowBlur = 26;
-    }
-    ctx.font = `900 ${neon ? 150 : 74}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2 + 4, w - 60);
-  });
-}
+const LANTERN_ADS = [['芋圓', '#7a1d18', '#ffe2a0'], ['茶坊', '#2c4a3a', '#ffe9b8'], ['天燈', '#8a2a1c', '#fff1c4'], ['山城小吃', '#5a2416', '#ffd98a']];
 
 function buildTrackside(ctx) {
   const { THREE, track, q, clock, group, neon } = ctx;
-  const { half, corner, crossing, landmarks } = trackInfo(track);
+  const { deco } = track.theme;
+  const { half, corner, landmarks } = trackInfo(track);
   const { pts } = track;
   const n = pts.length;
-  const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const { solid } = ctx;
   const put = (geo, x, z, rot = 0, h = groundHeight(track, x, z), mat = solid) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, h, z);
@@ -544,7 +393,7 @@ function buildTrackside(ctx) {
   const isFree = (x, y, clear) => {
     const near = trackDistance(track, x, y);
     return near.d >= half + clear && x > 8 && y > 8 && x < WORLD.w - 8 && y < WORLD.h - 8
-      && waterDepthLine(track, x, y, near.d) < -8 && !landmarks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r);
+      && !pts[near.index].wall && waterLine(track, x, y) < -8 && !landmarks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r);
   };
 
   // 起終點拱門
@@ -579,7 +428,7 @@ function buildTrackside(ctx) {
     face.rotation.y = (dir * Math.PI) / 2;
     arch.add(face);
   }
-  arch.position.set(s.x, 0, s.y);
+  arch.position.set(s.x, s.z, s.y);
   arch.rotation.y = -s.angle;
   group.add(arch);
 
@@ -596,7 +445,7 @@ function buildTrackside(ctx) {
   seat.add(instances(THREE, model.spectator(THREE), animate(new THREE.MeshLambertMaterial({ vertexColors: true }), clock, CHEER), crowd, {
     color: (p, i) => pick([0xe8473c, 0xf2b632, 0x3f7fd6, 0xffffff, 0x4aa65a, 0xe07bb0, 0x30343f, 0x7a5fc4], rand(i, 65)), shadow: false, name: 'crowd',
   }));
-  seat.position.set(stand.x, 0, stand.y);
+  seat.position.set(stand.x, stand.z, stand.y);
   // 模型面向 -z，轉到面向賽道
   seat.rotation.y = -stand.angle + (stand.side > 0 ? 0 : Math.PI);
   group.add(seat);
@@ -606,7 +455,7 @@ function buildTrackside(ctx) {
   const tyres = [];
   for (let i = 0; i < n; i++) {
     const bend = corner[i];
-    if (Math.abs(bend) < 0.55 || crossing[i]) continue;
+    if (Math.abs(bend) < 0.55 || pts[i].wall) continue;
     const side = -Math.sign(bend);
     const p = pts[i];
     const at = (off) => [p.x + p.nx * off * side, p.y + p.ny * off * side];
@@ -640,26 +489,30 @@ function buildTrackside(ctx) {
   }
   if (boards.length) group.add(instances(THREE, new THREE.CylinderGeometry(0.8, 0.8, 12, 6).translate(0, 5, 0), new THREE.MeshLambertMaterial({ color: 0x8d9299 }), boards, { shadow: false }));
   if (tyres.length) {
-    group.add(instances(THREE, model.tyreStack(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), tyres, {
+    group.add(instances(THREE, model.tyreStack(THREE, q.crowd === 1), new THREE.MeshLambertMaterial({ vertexColors: true }), tyres, {
       color: (t) => (neon ? pick([0x26283a, 0xd63fc4], (t.id % 6) / 6) : pick([0x2a2a2c, 0xe9e6df, 0xc23a30], (Math.floor(t.id / 2) % 3) / 3)), name: 'tyres',
     }));
   }
 
   // 直線路段的廣告看板
-  const ads = (neon ? NEON_ADS : ADS).map((a) => adTexture(THREE, a, neon));
-  const gap = Math.floor(n / 11);
+  const lantern = deco === 'lantern';
+  const lit = neon || lantern;
+  const ads = (neon ? NEON_ADS : lantern ? LANTERN_ADS : ADS).map(([text, back, front]) => wordTexture(THREE, 512, lit ? 256 : 112, text, { back, front, glow: neon, size: lit ? 150 : 74 }));
+  const gap = Math.floor(n / 24);
   for (let i = Math.floor(gap / 2), k = 0; i < n; i += gap) {
-    if (crossing[i] || Math.abs(corner[i]) > 0.3) continue;
+    if (pts[i].wall || Math.abs(corner[i]) > 0.3) continue;
     const p = pts[i];
     for (const side of [1, -1]) {
       const x = p.x + p.nx * (half + 42) * side;
       const y = p.y + p.ny * (half + 42) * side;
       if (!isFree(x, y, 36)) continue;
-      const mat = neon ? new THREE.MeshBasicMaterial({ map: ads[k % ads.length], side: THREE.DoubleSide, toneMapped: false })
-        : new THREE.MeshLambertMaterial({ map: ads[k % ads.length], side: THREE.DoubleSide });
-      const sign = put(new THREE.PlaneGeometry(74, neon ? 37 : 16), x, y, -p.angle + (side > 0 ? Math.PI : 0), groundHeight(track, x, y) + (neon ? 36 : 11), mat);
-      sign.name = 'ad';
-      if (neon) for (const dx of [-26, 26]) put(new THREE.CylinderGeometry(1, 1, 22, 6), x + Math.cos(p.angle) * dx, y + Math.sin(p.angle) * dx, 0, 9, new THREE.MeshLambertMaterial({ color: 0x3a3d55 }));
+      const mat = lit ? new THREE.MeshBasicMaterial({ map: ads[k % ads.length], toneMapped: false }) : new THREE.MeshLambertMaterial({ map: ads[k % ads.length] });
+      const turn = -p.angle + (side > 0 ? Math.PI : 0);
+      // 兩面都貼，從背面看字才不會左右顛倒
+      for (const back of [0, Math.PI]) {
+        put(new THREE.PlaneGeometry(74, lit ? 37 : 16), x, y, turn + back, groundHeight(track, x, y) + (lit ? 36 : 11), mat).name = 'ad';
+      }
+      if (lit) for (const dx of [-26, 26]) put(new THREE.CylinderGeometry(1, 1, 22, 6), x + Math.cos(p.angle) * dx, y + Math.sin(p.angle) * dx, 0, groundHeight(track, x, y) + 9, new THREE.MeshLambertMaterial({ color: neon ? 0x3a3d55 : 0x5a2a20 }));
       k++;
       break;
     }
@@ -683,9 +536,9 @@ function buildTrackside(ctx) {
     edge(-5, y, Math.PI / 2);
     edge(WORLD.w + 5, y, Math.PI / 2);
   }
-  group.add(instances(THREE, model.fence(THREE, neon ? 0x4a4e74 : track.theme.deco === 'trees' ? 0x8a6a48 : 0xf1ede2), solid, posts, { name: 'fence' }));
+  group.add(instances(THREE, model.fence(THREE, neon ? 0x4a4e74 : deco === 'trees' ? 0x8a6a48 : deco === 'lantern' ? 0xa8382c : 0xf1ede2), solid, posts, { name: 'fence' }));
   if (buoys.length) {
-    group.add(instances(THREE, new THREE.SphereGeometry(1, 12, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }), buoys, { color: (_, i) => (i % 2 ? 0xffffff : 0xf0562f), shadow: false, name: 'buoys' }));
+    group.add(instances(THREE, new THREE.SphereGeometry(1, 8, 5), new THREE.MeshLambertMaterial({ color: 0xffffff }), buoys, { color: (_, i) => (i % 2 ? 0xffffff : 0xf0562f), shadow: false, name: 'buoys' }));
   }
   ctx.put = put;
 }
@@ -702,223 +555,6 @@ function chevronData(neon) {
   return data;
 }
 
-function buildBay(ctx) {
-  const { THREE, track, group, put, tick } = ctx;
-  put(model.lighthouse(THREE), 800, 400, 0, 8).name = 'lighthouse';
-
-  // 沙灘傘
-  const beach = scatter(track, { seed: 600, count: 900, clear: 34, test: (p) => p.s > -40 && p.s < -18 }).slice(0, 26)
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y, p.d), rot: p.k * 6 }));
-  const kinds = [[0xe8503a, 0xfdf6e8], [0x2d8fc4, 0xfdf6e8], [0xf2b632, 0xfdf6e8]];
-  kinds.forEach(([a, b], i) => {
-    const list = beach.filter((_, k) => k % 3 === i);
-    if (list.length) group.add(instances(THREE, model.parasol(THREE, a, b), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), list, { name: 'parasols' }));
-  });
-
-  // 帆船：湖裡幾艘、外海幾艘，隨波搖晃
-  const boatGeo = model.sailboat(THREE);
-  const boatMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const boats = [[560, 380, 0.4, 0.8], [1010, 470, 2.4, 0.8], [980, 335, 0.2, 0.7], [420, 1130, 0.3, 1.4], [980, 1260, 2.8, 1.5], [1480, 1080, 0.6, 1.3], [1950, 1040, 2.2, 1.6], [150, 1420, 1.0, 1.7]]
-    .map(([x, z, rot, size], i) => {
-      const b = put(boatGeo, x, z, rot, WATER_LEVEL - 2, boatMat);
-      b.scale.setScalar(size);
-      b.castShadow = i < 3;
-      return b;
-    });
-  tick.push((t) => boats.forEach((b, i) => {
-    b.position.y = WATER_LEVEL - 2 + Math.sin(t * 1.1 + i * 2) * 0.8;
-    b.rotation.z = Math.sin(t * 0.8 + i) * 0.05;
-    b.rotation.x = Math.sin(t * 0.9 + i * 1.7) * 0.04;
-  }));
-
-  // 山坡上的小鎮
-  const homes = scatter(track, {
-    seed: 620, count: 700, clear: 60, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
-    test: (p) => outside(p.x, p.y) > 46 && outside(p.x, p.y) < 430 && p.s < -90,
-  }).filter((p, i, all) => !all.slice(0, i).some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 74)).slice(0, 90)
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y, p.d) - 4, rot: Math.round(p.k * 4) * 0.4 + (p.y < 0 ? 0 : Math.PI / 2), size: 0.95 + p.k * 0.5 }));
-  group.add(instances(THREE, model.house(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), homes, { color: (p) => pick([0xffffff, 0xf6e6c4, 0xf3d2bd, 0xd9e6ee], rand(Math.round(p.x), 3)), name: 'houses' }));
-}
-
-function buildForest(ctx) {
-  const { THREE, track, put } = ctx;
-  for (const m of trackInfo(track).landmarks) {
-    if (m.type === 'cabin') put(model.cabin(THREE), m.x, m.y, -m.angle).name = 'cabin';
-    if (m.type === 'tent') put(model.tent(THREE, m.angle > 1 ? 0x3f86a8 : 0xe2872f), m.x, m.y, -m.angle).name = 'tent';
-  }
-}
-
-function buildBalloons(ctx, colors, spots) {
-  const { THREE, group, tick } = ctx;
-  const list = spots.map(([x, z, h, size], i) => {
-    const m = new THREE.Mesh(model.balloon(THREE, ...colors[i % colors.length]), new THREE.MeshLambertMaterial({ vertexColors: true }));
-    m.scale.setScalar(size);
-    m.name = 'balloon';
-    group.add(m);
-    return { m, x, z, h };
-  });
-  tick.push((t) => list.forEach(({ m, x, z, h }, i) => {
-    m.position.set(x + Math.sin(t * 0.03 + i) * 90, h + Math.sin(t * 0.25 + i * 2) * 9, z + Math.cos(t * 0.024 + i) * 60);
-    m.rotation.y = t * 0.05 + i;
-  }));
-}
-
-function buildCity(ctx) {
-  const { THREE, track, q, group, put, tick, clock } = ctx;
-  const { half, crossing, landmarks } = trackInfo(track);
-  const { pts } = track;
-  const n = pts.length;
-
-  // 街區大樓：離賽場越遠越高，形成天際線
-  const list = [];
-  let id = 0;
-  for (let x = -1500; x <= WORLD.w + 1500; x += 128) {
-    for (let z = -1500; z <= WORLD.h + 1500; z += 128) {
-      id++;
-      const bx = x + (rand(id, 701) - 0.5) * 24;
-      const bz = z + (rand(id, 702) - 0.5) * 24;
-      const out = outside(bx, bz);
-      if (out < 92 || rand(id, 703) < 0.14 || (out > 700 && rand(id, 704) < 0.45)) continue;
-      const tall = rand(id, 705) ** 2.4;
-      const h = Math.round((60 + smooth(60, 900, out) * 150 + tall * lerp(110, 430, smooth(60, 800, out))) / 13) * 13;
-      list.push({ id, x: bx, z: bz, w: 66 + rand(id, 706) * 34, d: 66 + rand(id, 707) * 34, h, color: pick([0x59608a, 0x6a5f8c, 0x4c5a78, 0x70667e], rand(id, 708)) });
-      if (tall > 0.4) list.push({ id: id + 9000, x: bx, z: bz, w: 40, d: 40, h: h + 52, color: 0x4c5a78 });
-    }
-  }
-  const walls = tex.facade(THREE, q.small);
-  const city = new THREE.Mesh(model.buildings(THREE, list), new THREE.MeshLambertMaterial({ map: walls.map, emissiveMap: walls.glow, emissive: 0xffffff, emissiveIntensity: 0.95, vertexColors: true }));
-  city.name = 'city';
-  group.add(city);
-
-  // 樓頂的霓虹燈條
-  const colors = [0xff3df5, 0x30f2ff, 0xffa63d, 0x8d6bff];
-  const trims = list.filter((b) => b.id < 9000 && rand(b.id, 710) < 0.5).flatMap((b) => {
-    const color = pick(colors, rand(b.id, 711));
-    const y = b.h - 3;
-    return [
-      { geo: new THREE.BoxGeometry(b.w + 2, 2.2, 1.4), at: [b.x, y, b.z - b.d / 2 - 0.6], color },
-      { geo: new THREE.BoxGeometry(b.w + 2, 2.2, 1.4), at: [b.x, y, b.z + b.d / 2 + 0.6], color },
-      { geo: new THREE.BoxGeometry(1.4, 2.2, b.d + 2), at: [b.x - b.w / 2 - 0.6, y, b.z], color },
-      { geo: new THREE.BoxGeometry(1.4, 2.2, b.d + 2), at: [b.x + b.w / 2 + 0.6, y, b.z], color },
-    ];
-  });
-  const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  group.add(new THREE.Mesh(model.mergeParts(THREE, trims), lightMat));
-
-  // 牆面大招牌
-  const faces = list.filter((b) => b.id < 9000 && outside(b.x, b.z) < 260 && b.h > 90);
-  const ads = NEON_ADS.map((a) => adTexture(THREE, a, true));
-  faces.filter((_, i) => i % 3 === 0).forEach((b, i) => {
-    const toX = WORLD.w / 2 - b.x;
-    const toZ = WORLD.h / 2 - b.z;
-    const alongX = Math.abs(toX / WORLD.w) > Math.abs(toZ / WORLD.h);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(64, 32), new THREE.MeshBasicMaterial({ map: ads[i % ads.length], toneMapped: false }));
-    if (alongX) {
-      sign.position.set(b.x + Math.sign(toX) * (b.w / 2 + 1.5), b.h * 0.66, b.z);
-      sign.rotation.y = (Math.sign(toX) * Math.PI) / 2;
-    } else {
-      sign.position.set(b.x, b.h * 0.66, b.z + Math.sign(toZ) * (b.d / 2 + 1.5));
-      sign.rotation.y = toZ > 0 ? 0 : Math.PI;
-    }
-    group.add(sign);
-  });
-
-  // 賽道兩側的發光護欄，交叉口斷開
-  const cut = (i) => crossing[i] || crossing[(i + 1) % n];
-  for (const [side, color] of [[-1, 0x30f2ff], [1, 0xff3df5]]) {
-    const off = side * (half + 14);
-    const rail = new THREE.Mesh(ribbon(THREE, track, () => [[off, 5.4], [off + side * 1.2, 6.8]], { skip: cut }), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }));
-    rail.name = 'rail';
-    const wall = new THREE.Mesh(ribbon(THREE, track, () => [[off, 0], [off, 5.4]], { skip: cut }), new THREE.MeshLambertMaterial({ color: 0x33365a, side: THREE.DoubleSide }));
-    const spill = new THREE.Mesh(
-      ribbon(THREE, track, () => [[off - side * 34, 0.8, 0], [off, 0.8, 0.5], [off + side * 34, 0.5, 1]], { skip: cut }),
-      new THREE.MeshBasicMaterial({ color, map: tex.softSpot(THREE, 64, true), transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
-    );
-    // 光暈只沿橫向變化
-    const uv = spill.geometry.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 0.5);
-    spill.renderOrder = 2;
-    group.add(rail, wall, spill);
-  }
-
-  // 路燈、地上的光圈與燈頭光暈
-  const lamps = [];
-  for (let i = 0, k = 0; i < n; i += 14, k++) {
-    const side = k % 2 ? 1 : -1;
-    const p = pts[i];
-    const x = p.x + p.nx * side * (half + 24);
-    const y = p.y + p.ny * side * (half + 24);
-    if (trackDistance(track, x, y).d < half + 18) continue;
-    lamps.push({ x, y, rot: -Math.atan2(-p.ny * side, -p.nx * side), tx: x - p.nx * side * 24, ty: y - p.ny * side * 24, color: k % 4 < 2 ? 0xffc98a : 0xaad8ff });
-  }
-  group.add(instances(THREE, model.lampPost(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), lamps, { name: 'lamps' }));
-  const spot = tex.softSpot(THREE, 64);
-  const pool = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const glow = { map: spot, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false };
-  const discs = instances(THREE, pool, new THREE.MeshBasicMaterial({ ...glow, opacity: 0.4 }), lamps.map((l) => ({ ...l, x: l.tx, y: l.ty, h: 1, size: 190 })), { color: (l) => l.color, shadow: false, name: 'pools' });
-  discs.renderOrder = 2;
-  group.add(discs);
-  const halo = new THREE.BufferGeometry();
-  halo.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.tx, 71, l.ty]), 3));
-  halo.setAttribute('color', new THREE.Float32BufferAttribute(lamps.flatMap((l) => new THREE.Color(l.color).toArray()), 3));
-  group.add(new THREE.Points(halo, new THREE.PointsMaterial({ ...glow, size: 40, vertexColors: true, sizeAttenuation: true })));
-
-  // 摩天輪
-  const wheelAt = landmarks.find((m) => m.type === 'wheel');
-  const wheel = new THREE.Group();
-  wheel.name = 'wheel';
-  const R = 92;
-  const ring = [];
-  const cabins = [];
-  for (const z of [-7, 7]) {
-    ring.push({ geo: new THREE.TorusGeometry(R, 1.4, 6, 56), at: [0, 0, z], color: 0x30f2ff });
-    ring.push({ geo: new THREE.TorusGeometry(R * 0.62, 0.9, 5, 44), at: [0, 0, z], color: 0xff3df5 });
-    for (let i = 0; i < 16; i++) ring.push({ geo: new THREE.BoxGeometry(R * 2, 0.8, 0.8), at: [0, 0, z], rot: [0, 0, (i / 16) * Math.PI], color: i % 2 ? 0x8d6bff : 0x30f2ff, shade: () => 0.55 });
-  }
-  wheel.add(new THREE.Mesh(model.mergeParts(THREE, ring), lightMat));
-  const cabinGeo = model.mergeParts(THREE, [
-    { geo: new THREE.CylinderGeometry(6, 5, 9, 10), at: [0, -8, 0], color: 0xffffff },
-    { geo: new THREE.ConeGeometry(7, 4, 10), at: [0, -1.5, 0], color: 0xffffff },
-  ]);
-  for (let i = 0; i < 16; i++) {
-    const c = new THREE.Mesh(cabinGeo, new THREE.MeshLambertMaterial({ vertexColors: true, color: pick(colors, (i % 4) / 4), emissive: pick(colors, (i % 4) / 4), emissiveIntensity: 0.35 }));
-    wheel.add(c);
-    cabins.push(c);
-  }
-  wheel.position.set(wheelAt.x, R + 24, wheelAt.y);
-  group.add(wheel);
-  const legs = [];
-  for (const z of [-16, 16]) for (const d of [-1, 1]) legs.push({ geo: new THREE.CylinderGeometry(2.4, 3.4, 128, 8), at: [d * 27, 58, z], rot: [0, 0, d * 0.45], color: 0x5a5f8a });
-  legs.push({ geo: new THREE.CylinderGeometry(5, 5, 40, 12), at: [0, R + 24, 0], rot: [Math.PI / 2, 0, 0], color: 0x5a5f8a });
-  put(model.mergeParts(THREE, legs), wheelAt.x, wheelAt.y, 0, 0);
-  tick.push((t) => {
-    wheel.rotation.z = t * 0.12;
-    cabins.forEach((c, i) => {
-      const a = (i / 16) * Math.PI * 2;
-      c.position.set(Math.cos(a) * R, Math.sin(a) * R, 0);
-      c.rotation.z = -wheel.rotation.z;
-    });
-  });
-
-  // 全像投影塔
-  const towerAt = landmarks.find((m) => m.type === 'tower');
-  put(model.mergeParts(THREE, [
-    { geo: new THREE.CylinderGeometry(34, 44, 9, 28), at: [0, 4.5, 0], color: 0x3a3d62 },
-    { geo: new THREE.CylinderGeometry(5, 9, 130, 14), at: [0, 65, 0], color: 0x55598a },
-    { geo: new THREE.SphereGeometry(13, 18, 12), at: [0, 136, 0], color: 0x7a7fc0 },
-  ]), towerAt.x, towerAt.y, 0, 0).name = 'tower';
-  const rings = [0, 1, 2, 3].map((i) => {
-    const r = new THREE.Mesh(new THREE.TorusGeometry(24 + i * 8, 1.1, 6, 48), new THREE.MeshBasicMaterial({ color: colors[i], toneMapped: false }));
-    r.position.set(towerAt.x, 136 - i * 26, towerAt.y);
-    group.add(r);
-    return r;
-  });
-  tick.push((t) => rings.forEach((r, i) => {
-    r.rotation.set(Math.PI / 2 + Math.sin(t * 0.7 + i) * 0.3, Math.cos(t * 0.6 + i * 1.3) * 0.3, 0);
-    r.position.y = 136 - i * 26 + Math.sin(t * 0.9 + i) * 5;
-  }));
-}
-
 /**
  * 建立整張地圖
  * @returns {{group:any, sky:any, sun:any, sunLight:any, hemi:any, mood:any, update:(time:number)=>void}}
@@ -933,41 +569,41 @@ export function buildScenery(THREE, track, quality = 'high') {
   const group = new THREE.Group();
   group.name = 'scenery';
   const tick = [];
-  const ctx = { THREE, track, q, neon, mood, clock, group, tick, leafMap: tex.leaves(THREE, q.small) };
+  const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const ctx = { THREE, track, q, neon, mood, clock, group, tick, solid, leafMap: tex.leaves(THREE, q.small), lanternGeo: model.lantern(THREE, q.crowd === 1) };
 
   const sky = buildSky(THREE, mood, tex.cloudNoise(THREE, q.small), clock, sun);
   const { mesh: terrain, depth } = buildTerrain(THREE, track, q);
-  group.add(terrain, buildRoad(THREE, track, q, neon));
-  if (!neon) group.add(buildWater(THREE, terrain, depth, mood, q, clock, sun));
+  group.add(terrain);
+  buildRoad(ctx);
+  if (!neon) group.add(buildWater(THREE, track, terrain, depth, mood, q, clock, sun));
 
   buildTrackside(ctx);
+  buildGates(ctx);
+  const wild = deco === 'trees';
   const far = scatter(track, {
-    seed: 410, count: neon ? 0 : q.farTrees * 4, clear: 60, box: [-1100, -1100, WORLD.w + 1100, WORLD.h + 1100],
+    seed: 410, count: neon ? 0 : q.farTrees * 5, clear: 60, box: [-1100, -1100, WORLD.w + 1100, WORLD.h + 1100],
     test: (p) => {
       const out = outside(p.x, p.y);
-      return out > 24 && out < 1100 && p.s < -60 && (deco === 'trees' || fbm(p.x / 200, p.y / 200, 2, 8) > 0.5);
+      return out > 24 && out < 1100 && p.s < -60 && (wild || fbm(p.x / 200, p.y / 200, 2, 8) > 0.5);
     },
-  }).slice(0, deco === 'trees' ? q.farTrees : Math.round(q.farTrees * 0.6)).map((p, i) => ({
-    x: p.x, y: p.y, r: 15 + p.k * 13, kind: deco === 'trees' ? (rand(i, 411) < 0.78 ? 'pine' : 'leaf') : (p.s > -190 && p.y > 500 ? 'palm' : 'leaf'),
-  }));
-  const inner = treePositions(track);
+  }).slice(0, wild ? q.farTrees : Math.round(q.farTrees * 0.6)).map((p, i) => {
+    const k = rand(i, 411);
+    const kind = wild ? (k < 0.78 ? 'pine' : 'leaf') : deco === 'lantern' ? (k < 0.6 ? 'pine' : 'cherry') : p.s > -190 && p.y > 500 ? 'palm' : 'leaf';
+    return { x: p.x, y: p.y, r: 15 + p.k * 13, kind };
+  });
+  const inner = treePositions(track).filter((_, i) => q.crowd === 1 || i % 2 === 0);
   if (inner.length || far.length) buildTrees(ctx, inner, far);
   if (!neon) buildUndergrowth(ctx);
-  if (deco === 'water') {
-    buildBay(ctx);
-    buildBalloons(ctx, [[0xe8503a, 0xfff3dc], [0x2d8fc4, 0xf6d34a]], [[500, -700, 430, 150], [1500, -420, 340, 120], [-500, 250, 390, 130]]);
-  } else if (deco === 'trees') {
-    buildForest(ctx);
-    buildBalloons(ctx, [[0xd9482f, 0xf5c542], [0x4a8f6a, 0xf4ead2]], [[2100, -350, 520, 150], [300, -900, 560, 140], [900, 1700, 480, 150]]);
-  } else buildCity(ctx);
+  ({ water: buildBay, trees: buildForest, neon: buildCity, lantern: buildLantern })[deco](ctx);
 
   const hemi = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.ambient);
   const sunLight = new THREE.DirectionalLight(mood.sunColor, mood.sunPower);
-  sunLight.position.copy(sun).multiplyScalar(1700).add(new THREE.Vector3(WORLD.w / 2, 0, WORLD.h / 2));
+  sunLight.position.copy(sun).multiplyScalar(2900).add(new THREE.Vector3(WORLD.w / 2, 0, WORLD.h / 2));
   sunLight.target.position.set(WORLD.w / 2, 0, WORLD.h / 2);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(q.shadow, q.shadow);
-  Object.assign(sunLight.shadow.camera, { left: -980, right: 980, top: 760, bottom: -760, near: 200, far: 3200 });
+  Object.assign(sunLight.shadow.camera, { left: -1840, right: 1840, top: 1400, bottom: -1400, near: 100, far: 6000 });
   sunLight.shadow.bias = -0.0006;
   sunLight.shadow.normalBias = 1.2;
 

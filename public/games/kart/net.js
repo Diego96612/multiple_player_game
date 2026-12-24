@@ -1,5 +1,12 @@
 // 主畫面 → 手機的全場狀態（快照），以及畫面模式、分割畫面版面的計算
-import { makeBoxes } from './engine.js';
+import { makeBoxes, makeCoins } from './engine.js';
+
+/** 地上陷阱的種類，快照裡只傳編號 */
+const TRAPS = ['gum', 'frost'];
+/** 飛行道具的種類 */
+const ORBS = ['orb', 'marble', 'disc', 'comet'];
+
+const bitsOf = (list) => list.map((o) => (o.active ? '1' : '0')).join('');
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -20,6 +27,8 @@ export function viewFromRace(race) {
       id: k.id,
       x: k.x,
       y: k.y,
+      z: k.z,
+      hop: k.hop,
       angle: k.angle,
       moveAngle: k.moveAngle,
       speed: k.speed,
@@ -27,10 +36,17 @@ export function viewFromRace(race) {
       shield: k.shieldTime > 0,
       finished: k.finished,
       connected: k.connected || k.bot,
+      slip: k.slipTime > 0,
+      wave: k.waveTime > 0,
+      cloak: k.cloakTime > 0,
+      pilot: k.pilotTime > 0,
+      storm: k.stormTime > 0,
+      pull: k.pull?.id ?? null,
       drift: driftLevel(k, race.cfg),
       spinAngle: k.spinTime > 0 ? k.spinAngle : 0,
     })),
     boxes: race.boxes,
+    coins: race.coins,
     traps: race.traps,
     orbs: race.orbs,
   };
@@ -48,17 +64,23 @@ export function encodeSnapshot(race) {
         (k.shieldTime > 0 ? 2 : 0) |
         (k.finished ? 4 : 0) |
         (k.connected || k.bot ? 8 : 0) |
-        ((driftLevel(k, race.cfg) + 1) << 4);
-      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0];
+        ((driftLevel(k, race.cfg) + 1) << 4) |
+        (k.slipTime > 0 ? 64 : 0) |
+        (k.waveTime > 0 ? 128 : 0) |
+        (k.cloakTime > 0 ? 256 : 0) |
+        (k.pilotTime > 0 ? 512 : 0) |
+        (k.stormTime > 0 ? 1024 : 0);
+      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), ...(k.pull ? [k.pull.id] : [])];
     }),
-    b: race.boxes.map((b) => (b.active ? '1' : '0')).join(''),
-    tr: race.traps.map((t) => [r1(t.x), r1(t.y)]),
-    o: race.orbs.map((o) => [r1(o.x), r1(o.y)]),
+    b: bitsOf(race.boxes),
+    c: bitsOf(race.coins),
+    tr: race.traps.map((t) => [r1(t.x), r1(t.y), Math.round(t.z || 0), Math.max(0, TRAPS.indexOf(t.kind))]),
+    o: race.orbs.map((o) => [r1(o.x), r1(o.y), Math.round(o.z || 0), Math.max(0, ORBS.indexOf(o.kind))]),
   };
 }
 
 /** 手機端還原快照；道具箱位置由賽道算出來，不用每次傳 */
-export function decodeSnapshot(msg, track, boxCache = makeBoxes(track)) {
+export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCache = makeCoins(track)) {
   const karts = (msg.k || []).map((a) => ({
     id: a[0],
     x: a[1],
@@ -70,18 +92,26 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track)) {
     shield: !!(a[6] & 2),
     finished: !!(a[6] & 4),
     connected: !!(a[6] & 8),
+    slip: !!(a[6] & 64),
+    wave: !!(a[6] & 128),
+    cloak: !!(a[6] & 256),
+    pilot: !!(a[6] & 512),
+    storm: !!(a[6] & 1024),
+    pull: a[10] ?? null,
     drift: ((a[6] >> 4) & 3) - 1,
     spinAngle: a[7] || 0,
+    z: a[8] || 0,
+    hop: a[9] || 0,
   }));
-  const bits = msg.b || '';
-  const boxes = boxCache.map((b, i) => ({ x: b.x, y: b.y, active: bits[i] !== '0' }));
+  const restore = (cache, bits = '') => cache.map((b, i) => ({ x: b.x, y: b.y, z: b.z, twin: b.twin, active: bits[i] !== '0' }));
   return {
     time: msg.t,
     phase: msg.ph,
     karts,
-    boxes,
-    traps: (msg.tr || []).map(([x, y]) => ({ x, y })),
-    orbs: (msg.o || []).map(([x, y]) => ({ x, y })),
+    boxes: restore(boxCache, msg.b),
+    coins: restore(coinCache, msg.c),
+    traps: (msg.tr || []).map(([x, y, z, kind]) => ({ x, y, z, kind: TRAPS[kind] ?? 'gum' })),
+    orbs: (msg.o || []).map(([x, y, z, kind]) => ({ x, y, z, kind: ORBS[kind] ?? 'orb' })),
   };
 }
 

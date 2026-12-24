@@ -18,8 +18,8 @@ function skipCountdown(race) {
   return runSteps(race, Math.ceil(CONFIG.countdown * 60) + 2);
 }
 
-test('三條賽道都在畫面內、取樣間距接近 10px', () => {
-  assert.equal(TRACKS.length, 3);
+test('四條賽道都在畫面內、取樣間距接近 10px', () => {
+  assert.equal(TRACKS.length, 4);
   for (const t of TRACKS) {
     assert.ok(t.n > 200);
     assert.ok(Math.abs(t.spacing - SAMPLE_SPACING) < 0.5);
@@ -69,22 +69,24 @@ test('angleDiff 會回到 -π..π', () => {
   assert.ok(Math.abs(angleDiff(0.1, -0.1) + 0.2) < 1e-9);
 });
 
-test('道具機率：最後一名比較容易拿到火箭，第一名拿不太到', () => {
+test('道具機率：落後的人容易拿到追趕道具，領先的人多半拿到防守道具', () => {
   const rng = makeRng(3);
-  const count = (place, total) => {
-    const c = { rocket: 0, gum: 0, orb: 0, shield: 0 };
-    for (let i = 0; i < 4000; i++) c[pickItem(place, total, rng)]++;
+  const count = (place, total, blocked) => {
+    const c = Object.fromEntries(Object.keys(ITEMS).map((id) => [id, 0]));
+    for (let i = 0; i < 6000; i++) c[pickItem(place, total, rng, blocked)]++;
     return c;
   };
   const first = count(0, 10);
   const last = count(9, 10);
   const mid = count(5, 10);
-  assert.ok(last.rocket > first.rocket * 4);
-  assert.ok(first.gum > last.gum * 4);
-  assert.ok(mid.orb > 0);
   const solo = count(0, 1);
+  assert.ok(last.triple > 500 && first.triple === 0);
+  assert.ok(first.gum > last.gum * 4);
+  for (const id of ['cloak', 'pilot', 'storm', 'comet', 'magnet']) assert.equal(first[id], 0, `第一名不該拿到 ${id}`);
+  for (const id of Object.keys(ITEMS)) assert.ok(first[id] + mid[id] + last[id] > 0, `${id} 永遠抽不到`);
   assert.ok(solo.rocket > 0 && solo.gum > 0);
-  assert.equal(pickItem(0, 1, () => 0.999999), 'rocket');
+  assert.equal(count(9, 10, new Set(['storm', 'comet'])).storm, 0);
+  assert.equal(pickItem(0, 1, () => 0.9999999), 'storm');
 });
 
 test('起跑格：50 人也不會重疊，而且都在起跑線後面', () => {
@@ -184,8 +186,8 @@ test('跑出賽道會變慢', () => {
   const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
   skipCountdown(race);
   const k = race.karts[0];
-  k.x = 800;
-  k.y = 420; // 海灣中間（草地 / 水）
+  k.x = 1500;
+  k.y = 1430; // 兩段路中間的草地
   k.seg = 0;
   k.angle = 0;
   k.moveAngle = 0;
@@ -200,8 +202,8 @@ test('離賽道太遠會被放回賽道', () => {
   const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
   skipCountdown(race);
   const k = race.karts[0];
-  k.x = 800;
-  k.y = 450;
+  k.x = 1100;
+  k.y = 560;
   const ev = runSteps(race, Math.ceil(CONFIG.lostRespawn * 60) + 5);
   assert.ok(ev.some((e) => e.type === 'respawn'));
   const near = nearestOnTrack(race.track, k.x, k.y);
@@ -304,7 +306,7 @@ test('泡泡糖：護盾會擋掉、自己剛放的不會黏到自己', () => {
 test('泡泡糖時間到會消失', () => {
   const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
   skipCountdown(race);
-  race.traps.push({ x: 10, y: 890, owner: 1, age: CONFIG.trapLife });
+  race.traps.push({ x: 10, y: 1790, owner: 1, age: CONFIG.trapLife });
   runSteps(race, 1);
   assert.equal(race.traps.length, 0);
 });
@@ -363,7 +365,7 @@ test('被打轉時不能控制、轉完恢復', () => {
   assert.equal(k.spinAngle, 0);
 });
 
-test('全部電腦玩家都能在三條賽道跑完 3 圈', () => {
+test('全部電腦玩家都能在四條賽道跑完 3 圈', () => {
   for (const track of TRACKS) {
     const race = createRace({ track, players: P(8, true), laps: 3, seed: 11 });
     const ev = runSteps(race, 60 * 240);
@@ -469,4 +471,500 @@ test('完賽後不能再用道具', () => {
   k.finished = true;
   assert.deepEqual(useItem(race, 1), []);
   assert.equal(k.item, 'rocket');
+});
+
+test('轉向：輕點只微調，按住漸漸轉過去，放開很快回正，全速時比低速穩', () => {
+  const turn = (speed, hold, frames = 40) => {
+    const race = createRace({ track: TRACKS[0], players: [{ id: 1, name: 'A', color: '#f00' }], seed: 1 });
+    race.phase = 'race';
+    const k = race.karts[0];
+    Object.assign(k, { x: race.track.pts[60].x, y: race.track.pts[60].y, seg: 60, angle: 0, moveAngle: 0, speed });
+    for (let i = 0; i < frames; i++) {
+      setInput(race, 1, { gas: speed === CONFIG.maxSpeed, steer: i < hold ? 1 : 0 });
+      step(race);
+    }
+    return { deg: (k.angle * 180) / Math.PI, wheel: k.wheel };
+  };
+  const tap = turn(CONFIG.maxSpeed, 6);
+  assert.ok(tap.deg > 3 && tap.deg < 10, `輕點 0.1 秒轉了 ${tap.deg} 度`);
+  assert.equal(tap.wheel, 0);
+  const hold = turn(CONFIG.maxSpeed, 30);
+  assert.ok(hold.deg > 45 && hold.deg < 65, `按住 0.5 秒轉了 ${hold.deg} 度`);
+  assert.ok(CONFIG.turnRateFast < CONFIG.turnRate);
+});
+
+const soloAt = (track, seg, extra = {}) => {
+  const race = createRace({ track, players: P(1), seed: 1 });
+  race.phase = 'race';
+  const p = track.pts[(seg + track.n) % track.n];
+  const k = race.karts[0];
+  Object.assign(k, { x: p.x, y: p.y, z: p.z, seg: (seg + track.n) % track.n, angle: p.angle, moveAngle: p.angle, speed: CONFIG.maxSpeed, ...extra });
+  return { race, k, p };
+};
+
+test('加速帶：開過去就加速，開旁邊沒有', () => {
+  const track = TRACKS[0];
+  const pad = track.pads[0];
+  const run = (lane) => {
+    const { race, k, p } = soloAt(track, pad.seg);
+    k.x = p.x + p.nx * lane;
+    k.y = p.y + p.ny * lane;
+    return { ev: runSteps(race, 2), k };
+  };
+  const on = run(pad.lane);
+  assert.ok(on.k.boostTime > 0);
+  assert.ok(on.ev.some((e) => e.type === 'boost' && e.level === 0));
+  assert.equal(run(-pad.lane).k.boostTime, 0);
+});
+
+test('跳台：夠快會飛起來，空中按甩尾鍵做特技，落地有加速', () => {
+  const track = TRACKS[0];
+  const fly = (drift, speed = CONFIG.maxSpeed) => {
+    const { race, k } = soloAt(track, track.jumps[0].seg - 4, { speed });
+    const ev = [];
+    let top = 0;
+    for (let i = 0; i < 150; i++) {
+      setInput(race, 1, { gas: speed === CONFIG.maxSpeed, drift: drift && k.hop > 12 });
+      ev.push(...step(race));
+      top = Math.max(top, k.hop);
+    }
+    return { ev, top, k };
+  };
+  const plain = fly(false);
+  assert.ok(plain.ev.some((e) => e.type === 'jump'));
+  assert.ok(plain.top > 25);
+  assert.equal(plain.k.hop, 0, '會落地');
+  assert.ok(!plain.ev.some((e) => e.type === 'trick'));
+  const stunt = fly(true);
+  assert.equal(stunt.ev.filter((e) => e.type === 'trick').length, 1);
+  assert.ok(stunt.ev.findIndex((e) => e.type === 'boost') > stunt.ev.findIndex((e) => e.type === 'trick'));
+  assert.ok(!fly(false, 90).ev.some((e) => e.type === 'jump'), '太慢飛不起來');
+});
+
+test('橋上的護欄擋得住車，不會掉下去', () => {
+  for (const track of TRACKS) {
+    const b = track.bridges[0];
+    const mid = Math.floor((b.from + b.to) / 2);
+    for (const side of [-1, 1]) {
+      const { race, k, p } = soloAt(track, mid);
+      k.angle = k.moveAngle = p.angle + side * 1.1;
+      for (let i = 0; i < 90; i++) {
+        setInput(race, 1, { gas: true });
+        step(race);
+        const near = nearestOnTrack(track, k.x, k.y, k.seg, 12);
+        if (track.pts[near.seg].wall) assert.ok(near.dist <= track.width / 2 + 0.5, `${track.id} 衝出護欄 ${near.dist}`);
+      }
+    }
+  }
+});
+
+test('闖進橋下或山裡會被放回賽道', () => {
+  const track = TRACKS[2];
+  const mid = track.bridges[0].from + 20;
+  const { race, k, p } = soloAt(track, mid);
+  k.x = p.x + p.nx * (track.width / 2 + 60);
+  k.y = p.y + p.ny * (track.width / 2 + 60);
+  assert.ok(runSteps(race, 1).some((e) => e.type === 'respawn'));
+  assert.equal(k.speed, 0);
+});
+
+test('上下層的車、道具箱、陷阱互相碰不到', () => {
+  const track = TRACKS[2];
+  const race = createRace({ track, players: P(2), seed: 1 });
+  race.phase = 'race';
+  const [a, b] = race.karts;
+  const p = track.pts[30];
+  Object.assign(a, { x: p.x, y: p.y, seg: 30, z: p.z });
+  Object.assign(b, { x: p.x + 4, y: p.y, seg: 30, z: p.z, hop: 90, vz: 1 });
+  step(race);
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 8, '飛在頭上的車不會撞到');
+  race.traps.push({ x: a.x, y: a.y, z: a.z + 96, owner: 9, age: 1 });
+  step(race);
+  assert.equal(race.traps.length, 1, '上層的泡泡糖黏不到下層');
+});
+
+/** 全部的車排在一條直線上，每台隔 gap 個取樣點，1 號在最後面 */
+const lineUp = (n, gap = 8, track = TRACKS[1]) => {
+  const race = createRace({ track, players: P(n), seed: 1 });
+  race.phase = 'race';
+  race.karts.forEach((k, i) => {
+    const seg = 200 + i * gap;
+    const p = track.pts[seg];
+    Object.assign(k, { x: p.x, y: p.y, z: p.z, seg, angle: p.angle, moveAngle: p.angle, progress: seg });
+  });
+  race.coins = [];
+  race.boxes = [];
+  return race;
+};
+const give = (race, id, item, count = 1) => {
+  const k = race.karts.find((o) => o.id === id);
+  Object.assign(k, { item, count });
+  return useItem(race, id);
+};
+
+test('可以同時拿兩個道具，用掉一個後備用的遞補；雙道具箱一次給兩個', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  const box = { x: k.x, y: k.y, z: k.z, twin: true, active: true, respawn: 0 };
+  race.boxes = [box];
+  const ev = runSteps(race, 120);
+  assert.equal(ev.filter((e) => e.type === 'item').length, 2);
+  assert.ok(k.item && k.spare);
+  // 兩格都滿了就不會再抽
+  box.active = true;
+  runSteps(race, 1);
+  assert.equal(k.rolling, 0);
+  Object.assign(k, { item: 'triple', count: 3, spare: 'marbles' });
+  useItem(race, 1);
+  useItem(race, 1);
+  assert.deepEqual([k.item, k.count, k.spare], ['triple', 1, 'marbles']);
+  useItem(race, 1);
+  assert.deepEqual([k.item, k.count, k.spare], ['marbles', 3, null]);
+});
+
+test('每一排道具箱都有一個雙道具箱', () => {
+  for (const track of TRACKS) {
+    const race = createRace({ track, players: P(1) });
+    assert.equal(race.boxes.filter((b) => b.twin).length, track.boxes.length);
+  }
+});
+
+test('能量晶片：收集越多極速越高，最多 8 片，被打中會掉，過一陣子重新出現', () => {
+  const race = lineUp(2);
+  const [k] = race.karts;
+  race.coins = [{ x: k.x, y: k.y, z: k.z, active: true, respawn: 0 }];
+  assert.ok(runSteps(race, 1).some((e) => e.type === 'coin' && e.coins === 1));
+  assert.equal(race.coins[0].active, false);
+  for (const o of race.karts) o.finished = true;
+  race.karts[1].connected = false;
+  k.x += 60;
+  race.cfg = { ...race.cfg, finishGrace: 999 };
+  Object.assign(race.karts[1], { finished: false, connected: true, bot: false });
+  runSteps(race, CONFIG.coinRespawn * 60 + 5);
+  assert.equal(race.coins[0].active, true);
+
+  const top = (coins) => {
+    const r = lineUp(1);
+    r.karts[0].coins = coins;
+    r.karts[0].speed = CONFIG.maxSpeed;
+    setInput(r, 1, { gas: true });
+    runSteps(r, 20);
+    return r.karts[0].speed;
+  };
+  assert.ok(Math.abs(top(CONFIG.coinMax) / top(0) - 1 - CONFIG.coinMax * CONFIG.coinSpeed) < 0.005);
+
+  const hit = lineUp(2, 40);
+  hit.karts[1].coins = 5;
+  hit.traps.push({ kind: 'gum', x: hit.karts[1].x, y: hit.karts[1].y, z: hit.karts[1].z, owner: 9, age: 1 });
+  step(hit);
+  assert.equal(hit.karts[1].coins, 5 - CONFIG.coinLoss);
+});
+
+test('能量晶片都放在路面上，而且不會跟道具箱疊在一起', () => {
+  for (const track of TRACKS) {
+    const race = createRace({ track, players: P(1) });
+    assert.ok(race.coins.length >= 24);
+    for (const c of race.coins) {
+      assert.ok(nearestOnTrack(track, c.x, c.y).dist < track.width / 2 - 15);
+      for (const b of race.boxes) if (Math.abs(b.z - c.z) < 30) assert.ok(Math.hypot(b.x - c.x, b.y - c.y) > 26, track.id);
+    }
+  }
+});
+
+test('冰霜地塊：壓過去會打滑，不會打轉，冰還留著；有護盾就沒事', () => {
+  const race = lineUp(2, 60);
+  const [a, b] = race.karts;
+  give(race, 1, 'frost');
+  assert.equal(race.traps[0].kind, 'frost');
+  Object.assign(race.traps[0], { x: b.x, y: b.y, z: b.z });
+  b.shieldTime = 5;
+  assert.ok(!runSteps(race, 1).some((e) => e.type === 'slip'));
+  b.shieldTime = 0;
+  const ev = runSteps(race, 5);
+  assert.equal(ev.filter((e) => e.type === 'slip').length, 1);
+  assert.equal(b.spinTime, 0);
+  assert.equal(race.traps.length, 1);
+  // 打滑時車頭轉了，車子卻還往原來方向滑
+  const drift = (slip) => {
+    const r = lineUp(1);
+    const k = r.karts[0];
+    Object.assign(k, { speed: 250, slipTime: slip });
+    k.angle += 0.6;
+    runSteps(r, 6);
+    return Math.abs(angleDiff(k.moveAngle, k.angle));
+  };
+  assert.ok(drift(1) > drift(0) * 2);
+  assert.equal(a.slipTime, 0);
+});
+
+test('震波鼓：只震飛最近的 3 台，不會打到自己和不同層的車', () => {
+  const race = lineUp(6, 3);
+  race.karts[1].hop = 90;
+  race.karts[1].vz = 1;
+  const hits = give(race, 1, 'drum').filter((e) => e.type === 'hit').map((e) => e.id);
+  assert.deepEqual(hits, [3, 4, 5]);
+  assert.ok(race.karts[0].waveTime > 0);
+  runSteps(race, 40);
+  assert.equal(race.karts[0].waveTime, 0);
+});
+
+test('彈簧鞋：原地跳起來，空中跳過陷阱，還能做特技', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  give(race, 1, 'spring');
+  assert.ok(k.vz > 0);
+  runSteps(race, 12);
+  assert.ok(k.hop > 30);
+  race.traps.push({ kind: 'gum', x: k.x, y: k.y, z: k.z, owner: 9, age: 1 });
+  setInput(race, 1, { drift: true });
+  const ev = runSteps(race, 1);
+  assert.ok(ev.some((e) => e.type === 'trick'));
+  assert.equal(race.traps.length, 1);
+  // 在空中再用一次不會往上疊
+  const before = k.vz;
+  give(race, 1, 'spring');
+  assert.equal(k.vz, before);
+  assert.equal(k.item, 'spring', '在空中不會浪費掉');
+});
+
+test('磁力繩：把自己拉向前一名，對方變慢；前面沒人就當小加速', () => {
+  const race = lineUp(2, 25);
+  const [a, b] = race.karts;
+  a.speed = b.speed = CONFIG.maxSpeed;
+  give(race, 1, 'magnet');
+  assert.equal(a.pull.id, 2);
+  for (let i = 0; i < 20; i++) {
+    setInput(race, 1, { gas: true });
+    setInput(race, 2, { gas: true });
+    step(race);
+  }
+  assert.ok(a.speed > CONFIG.maxSpeed && b.speed < CONFIG.maxSpeed * 0.95);
+  runSteps(race, 180);
+  assert.equal(a.pull, null, '時間到或追上就放開');
+  const solo = lineUp(1);
+  give(solo, 1, 'magnet');
+  assert.ok(solo.karts[0].boostTime > 0 && !solo.karts[0].pull);
+});
+
+test('彈力珠：直直飛、碰到路邊反彈，打到人就消失', () => {
+  const race = lineUp(1);
+  race.karts[0].angle += 0.9;
+  give(race, 1, 'marbles');
+  const start = race.orbs[0].angle;
+  let bounced = 0;
+  let last = start;
+  for (let i = 0; i < 150 && race.orbs.length; i++) {
+    step(race);
+    const o = race.orbs[0];
+    if (!o) break;
+    if (Math.abs(angleDiff(last, o.angle)) > 0.05) bounced++;
+    last = o.angle;
+    assert.ok(nearestOnTrack(race.track, o.x, o.y).dist < race.track.width / 2 + 25, '不會飛出賽道');
+  }
+  assert.ok(bounced >= 1);
+  runSteps(race, CONFIG.marbleLife * 60);
+  assert.equal(race.orbs.length, 0);
+
+  const duel = lineUp(2, 12);
+  give(duel, 1, 'marbles');
+  assert.ok(runSteps(duel, 40).some((e) => e.type === 'hit' && e.id === 2 && e.cause === 'marble'));
+  assert.equal(duel.orbs.length, 0);
+});
+
+test('迴旋飛盤：飛出去打到人之後繼續飛，最後回到主人手上', () => {
+  const race = lineUp(3, 10);
+  give(race, 1, 'disc');
+  const ev = runSteps(race, CONFIG.discLife * 60);
+  assert.deepEqual(ev.filter((e) => e.type === 'hit').map((e) => e.id).sort(), [2, 3]);
+  assert.equal(race.orbs.length, 0);
+  assert.equal(race.karts[0].spinTime, 0);
+});
+
+test('彗星：跳過中間的人，只對第一名爆炸；領先者換人就改追新的', () => {
+  const race = lineUp(3, 22);
+  give(race, 1, 'comet');
+  assert.equal(race.orbs[0].target, 3);
+  const ev = runSteps(race, 240);
+  assert.deepEqual(ev.filter((e) => e.type === 'hit').map((e) => e.id), [3]);
+  assert.ok(ev.some((e) => e.type === 'blast' && e.id === 3));
+
+  const swap = lineUp(3, 40);
+  give(swap, 1, 'comet');
+  swap.karts[2].finished = true;
+  step(swap);
+  assert.equal(swap.orbs[0].target, 2);
+});
+
+test('極光斗篷：無敵又比較快，撞到的人打轉', () => {
+  const race = lineUp(2, 3);
+  const [a, b] = race.karts;
+  a.spinTime = 1;
+  give(race, 1, 'cloak');
+  assert.equal(a.spinTime, 0, '馬上解除打轉');
+  b.x = a.x + 10;
+  b.y = a.y;
+  race.traps.push({ kind: 'gum', x: a.x, y: a.y, z: a.z, owner: 9, age: 1 });
+  const ev = runSteps(race, 1);
+  assert.deepEqual(ev.filter((e) => e.type === 'hit').map((e) => [e.id, e.cause]), [[2, 'ram']]);
+  runSteps(race, CONFIG.cloakTime * 60 + 2);
+  assert.equal(a.cloakTime, 0);
+});
+
+test('自動領航機：不用按按鈕也會沿著賽道高速前進', () => {
+  for (const track of TRACKS) {
+    const race = lineUp(1, 8, track);
+    const k = race.karts[0];
+    give(race, 1, 'pilot');
+    const from = k.progress;
+    let off = 0;
+    for (let i = 0; i < CONFIG.pilotTime * 60; i++) {
+      step(race);
+      if (k.offroad) off++;
+    }
+    assert.ok(k.progress - from > 100, `${track.id} 只前進 ${k.progress - from}`);
+    assert.ok(off < 12, `${track.id} 開到草地 ${off} 步`);
+    assert.ok(k.pilotTime < 1e-6);
+  }
+});
+
+test('雷雨雲：排在前面的人變慢，護盾會被消耗，無敵的人不受影響', () => {
+  const race = lineUp(5, 20);
+  race.karts[2].shieldTime = 5;
+  race.karts[3].cloakTime = 5;
+  // 3 號（中間）使用：前面有 4、5 號
+  const ev = give(race, 3, 'storm');
+  assert.deepEqual(race.karts.map((k) => k.stormTime > 0), [false, false, false, false, true]);
+  assert.ok(ev.some((e) => e.type === 'storm' && e.id === 5));
+  const wet = race.karts[4];
+  wet.speed = CONFIG.maxSpeed;
+  runSteps(race, 60);
+  assert.ok(wet.speed <= CONFIG.maxSpeed * CONFIG.stormSlow + 1);
+  const guard = lineUp(2);
+  guard.karts[1].shieldTime = 5;
+  assert.ok(give(guard, 1, 'storm').some((e) => e.type === 'block'));
+  assert.equal(guard.karts[1].stormTime, 0);
+});
+
+test('重的車推開輕的車', () => {
+  const race = lineUp(2);
+  const [a, b] = race.karts;
+  a.cfg = { ...a.cfg, mass: 1.4 };
+  b.cfg = { ...b.cfg, mass: 0.7 };
+  Object.assign(b, { x: a.x + 10, y: a.y });
+  const [ax, bx] = [a.x, b.x];
+  step(race);
+  assert.ok(Math.abs(b.x - bx) > Math.abs(a.x - ax) * 1.8);
+});
+
+test('滑翔：下墜時滑翔翼托住車子，滑翔值高的飛比較遠', () => {
+  const fly = (glideFall) => {
+    const race = lineUp(1);
+    const k = race.karts[0];
+    k.cfg = { ...k.cfg, glideFall };
+    give(race, 1, 'spring');
+    let n = 0;
+    while ((k.hop > 0 || k.vz > 0) && n < 600) {
+      step(race);
+      n++;
+    }
+    return n;
+  };
+  assert.ok(fly(0.3) > fly(0.45) * 1.08);
+  assert.ok(fly(0.45) > fly(1) * 1.15);
+});
+
+test('50cc、150cc、600cc：越快圈速越短，電腦都能跑完而且大多在路上', () => {
+  const lap = (cc, track) => {
+    const race = createRace({ track, players: P(4, true), laps: 1, cc, seed: 5 });
+    let off = 0;
+    let n = 0;
+    while (!race.ended && race.time < 200) {
+      step(race);
+      for (const k of race.karts) if (!k.finished) { n++; off += k.offroad; }
+    }
+    assert.ok(race.karts.every((k) => k.finished), `${cc} ${track.id} 沒跑完`);
+    assert.ok(off / n < 0.15, `${cc} ${track.id} 草地 ${off / n}`);
+    return Math.min(...race.karts.map((k) => k.finishTime));
+  };
+  for (const track of TRACKS) {
+    const [slow, base, fast] = [50, 150, 600].map((cc) => lap(cc, track));
+    assert.ok(slow > base * 1.2 && base > fast * 1.3, `${track.id} ${slow} ${base} ${fast}`);
+  }
+  assert.equal(createRace({ track: TRACKS[0], players: P(1) }).cfg.maxSpeed, CONFIG.maxSpeed, '150cc 就是原本的速度');
+});
+
+test('彗星不會打到發射的人：自己是第一名就變成小加速，途中變第一名就消失', () => {
+  const solo = lineUp(1);
+  give(solo, 1, 'comet');
+  assert.equal(solo.orbs.length, 0);
+  assert.ok(solo.karts[0].boostTime > 0);
+  assert.ok(!runSteps(solo, 60).some((e) => e.type === 'hit'));
+
+  const race = lineUp(2, 60);
+  give(race, 1, 'comet');
+  assert.equal(race.orbs.length, 1);
+  race.karts[0].progress += 200;
+  assert.ok(!runSteps(race, 30).some((e) => e.type === 'hit'));
+  assert.equal(race.orbs.length, 0);
+});
+
+test('影響全場的道具抽到當下就冷卻，不會好幾個人同時握著', () => {
+  const race = lineUp(8, 20);
+  race.rng = () => 0.9999999; // 一定抽到清單最後一個能抽的
+  for (const k of race.karts) k.rolling = 0.001;
+  step(race);
+  const held = race.karts.map((k) => k.item);
+  assert.equal(held.filter((i) => i === 'storm').length, 1);
+  assert.ok(race.cooldown.storm > race.time);
+});
+
+test('磁力繩拖不動無敵或自動領航中的車', () => {
+  for (const key of ['cloakTime', 'pilotTime']) {
+    const race = lineUp(2, 40);
+    const [, b] = race.karts;
+    b[key] = 5;
+    b.speed = CONFIG.maxSpeed * 1.1;
+    race.karts[0].pull = { id: 2, time: 1 };
+    setInput(race, 2, { gas: true });
+    runSteps(race, 5);
+    assert.ok(b.speed > CONFIG.maxSpeed, key);
+  }
+});
+
+test('被放回賽道時，多算的距離會扣掉', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  const { track } = race;
+  k.lastGood = { x: track.pts[190].x, y: track.pts[190].y, seg: 190 };
+  k.x += track.pts[200].nx * track.width * 1.5;
+  k.y += track.pts[200].ny * track.width * 1.5;
+  k.lostTime = CONFIG.lostRespawn;
+  assert.ok(runSteps(race, 1).some((e) => e.type === 'respawn'));
+  assert.equal(k.seg, 190);
+  assert.equal(k.progress, 190);
+});
+
+test('衝過終點就收掉加速、無敵和領航', () => {
+  const track = TRACKS[0];
+  const race = createRace({ track, players: P(2), laps: 1, seed: 1 });
+  race.phase = 'race';
+  const k = race.karts[0];
+  const p = track.pts[track.n - 1];
+  Object.assign(k, { x: p.x, y: p.y, z: p.z, seg: track.n - 1, angle: p.angle, moveAngle: p.angle, speed: 300, progress: track.n - 1, boostTime: 3, cloakTime: 3, pilotTime: 3 });
+  assert.ok(runSteps(race, 20).some((e) => e.type === 'finish' && e.id === 1));
+  assert.deepEqual([k.boostTime, k.cloakTime, k.pilotTime], [0, 0, 0]);
+});
+
+test('陷阱和飛行道具有數量上限；50cc 的最後倒數比較長', () => {
+  const race = lineUp(1);
+  for (let i = 0; i < 60; i++) {
+    give(race, 1, 'gum');
+    give(race, 1, 'marbles');
+  }
+  assert.equal(race.traps.length, CONFIG.maxTraps);
+  assert.equal(race.orbs.length, CONFIG.maxOrbs);
+  const grace = (cc) => createRace({ track: TRACKS[0], players: P(1), cc }).cfg.finishGrace;
+  assert.ok(grace(50) > 40);
+  assert.equal(grace(150), CONFIG.finishGrace);
+  assert.equal(grace(600), CONFIG.finishGrace);
 });

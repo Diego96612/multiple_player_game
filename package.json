@@ -13,8 +13,8 @@
     "test": "npm run test:unit && npm run test:functional && npm run test:e2e",
     "test:unit": "node --test \"tests/unit/*.test.js\"",
     "test:functional": "node --test \"tests/functional/*.test.js\"",
-    "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/*.test.js\"",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=server/** --test-coverage-include=public/games/** --test-coverage-exclude=public/games/kart/render.js --test-coverage-exclude=public/games/kart/phone-view.js \"tests/unit/*.test.js\" \"tests/functional/*.test.js\""
+    "test:e2e": "node --test --test-concurrency=3 \"tests/e2e/*.test.js\"",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=server/** --test-coverage-include=public/games/** --test-coverage-exclude=public/games/kart/render.js --test-coverage-exclude=public/games/kart/phone-view.js --test-coverage-exclude=public/games/kart/garage-view.js \"tests/unit/*.test.js\" \"tests/functional/*.test.js\""
   },
   "dependencies": {
     "qrcode": "^1.5.4",

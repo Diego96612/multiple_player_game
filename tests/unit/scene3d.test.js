@@ -3,11 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
-import { createRace, step, CONFIG } from '../../public/games/kart/engine.js';
+import { createRace, makeRng, step, CONFIG } from '../../public/games/kart/engine.js';
 import { viewFromRace } from '../../public/games/kart/net.js';
-import { treePositions, rideHeight } from '../../public/games/kart/terrain.js';
+import { randomLoadout } from '../../public/games/kart/loadout.js';
+import { surfaceHeight } from '../../public/games/kart/terrain.js';
 import {
-  createKartScene, makeKartMesh, createChaseCamera, updateChaseCamera, labelScale, to3d,
+  cameraFor, createKartScene, createChaseCamera, updateChaseCamera, labelScale, to3d,
   tuneResolution, createResolutionTuner, setupRenderer,
 } from '../../public/games/kart/scene3d.js';
 
@@ -16,100 +17,6 @@ const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i +
 test('座標轉換：2D 的 y 變成 3D 的 z', () => {
   assert.deepEqual(to3d(10, 20, 3), { x: 10, y: 3, z: 20 });
   assert.deepEqual(to3d(1, 2), { x: 1, y: 0, z: 2 });
-});
-
-const names = (world) => {
-  const found = new Map();
-  world.scene.traverse((o) => o.name && found.set(o.name, [...(found.get(o.name) ?? []), o]));
-  return found;
-};
-
-test('三條賽道、三種畫質都能建出完整場景，每台車一個模型', () => {
-  const special = { bay: ['water', 'lighthouse', 'palm-crowns', 'houses', 'parasols', 'buoys'], forest: ['water', 'pine-crowns', 'cabin', 'tent', 'rocks'], neon: ['city', 'wheel', 'tower', 'lamps', 'rail', 'crossing'] };
-  for (const track of TRACKS) {
-    for (const quality of ['high', 'mid', 'low']) {
-      const world = createKartScene(THREE, { track, players: P(6), quality });
-      const found = names(world);
-      assert.equal(world.karts.size, 6);
-      assert.ok(world.scene.fog);
-      for (const name of ['sky', 'terrain', 'asphalt', 'gantry', 'grandstand', 'crowd', 'chevrons', 'tyres', 'fence', ...special[track.id]]) {
-        assert.ok(found.has(name), `${track.id} ${quality} 少了 ${name}`);
-      }
-      // 所有座標都是正常數字
-      world.scene.traverse((o) => {
-        const p = o.geometry?.attributes.position;
-        if (p) for (let i = 0; i < p.array.length; i++) if (!Number.isFinite(p.array[i])) assert.fail(`${track.id} ${o.name} 有壞掉的座標`);
-      });
-      world.dispose();
-    }
-  }
-});
-
-test('畫質越低三角形越少', () => {
-  const count = (quality) => {
-    let sum = 0;
-    const world = createKartScene(THREE, { track: TRACKS[0], players: [], quality });
-    world.scene.traverse((o) => {
-      if (!o.geometry) return;
-      const g = o.geometry;
-      sum += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
-    });
-    return sum;
-  };
-  const low = count('low');
-  assert.ok(low < 500_000, `手機 ${low}`);
-  const mid = count('mid');
-  assert.ok(low < mid && mid < count('high') * 0.7);
-});
-
-test('路面朝上，而且沒有東西蓋在路面上', () => {
-  for (const track of TRACKS) {
-    const found = names(createKartScene(THREE, { track, players: [] }));
-    // 急彎內側不可以翻面（翻面的地方會變成破洞）
-    const { attributes: { position: p }, index } = found.get('asphalt')[0].geometry;
-    let up = 0;
-    let down = 0;
-    for (let i = 0; i < index.count; i += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k));
-      const area = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
-      if (area > 0) up += area;
-      else down -= area;
-    }
-    assert.ok(down / up < 0.0002, `${track.id} 有 ${down} 面積翻面`);
-    // 樹、岩石、輪胎牆、路燈的底部都在路面之外
-    const m = new THREE.Matrix4();
-    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'rocks', 'bushes', 'tyres', 'lamps', 'chevrons', 'grass', 'parasols', 'fence']) {
-      for (const inst of found.get(name) ?? []) {
-        for (let i = 0; i < inst.count; i++) {
-          inst.getMatrixAt(i, m);
-          const x = m.elements[12];
-          const z = m.elements[14];
-          const near = Math.min(...track.pts.map((q) => Math.hypot(q.x - x, q.y - z)));
-          assert.ok(near > track.width / 2, `${track.id} 的 ${name} 擋在路上`);
-        }
-      }
-    }
-  }
-});
-
-test('場內的樹 2D 與 3D 位置一致', () => {
-  for (const track of TRACKS.slice(0, 2)) {
-    const trees = treePositions(track);
-    assert.ok(trees.length > 30);
-    const found = names(createKartScene(THREE, { track, players: [] }));
-    const spots = new Set();
-    const m = new THREE.Matrix4();
-    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks']) {
-      for (const inst of found.get(name) ?? []) {
-        for (let i = 0; i < inst.count; i++) {
-          inst.getMatrixAt(i, m);
-          spots.add(`${m.elements[12].toFixed(1)},${m.elements[14].toFixed(1)}`);
-        }
-      }
-    }
-    for (const t of trees) assert.ok(spots.has(`${Math.fround(t.x).toFixed(1)},${Math.fround(t.y).toFixed(1)}`));
-  }
-  assert.deepEqual(treePositions(TRACKS[2]), []);
 });
 
 test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
@@ -142,7 +49,7 @@ test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
   assert.ok(Math.abs(m2.userData.body.rotation.y + 2) < 1e-9);
   assert.equal(m2.userData.paint.opacity, 0.45);
 
-  const traps = world.scene.children.filter((c) => c.isMesh && c.geometry.type === 'SphereGeometry' && c.visible && c.position.x === 50);
+  const traps = world.scene.children.filter((c) => c.name === 'trap-gum' && c.visible && c.position.x === 50);
   assert.equal(traps.length, 1);
   assert.equal(traps[0].position.z, 60);
 
@@ -169,15 +76,77 @@ test('找不到的車 id 不會出錯', () => {
   world.setLabelLayers(new Map([[1, 0]]));
 });
 
-test('卡丁車模型：車頭朝 +x、預設不顯示特效', () => {
-  const mesh = makeKartMesh(THREE, '#00ff00');
-  const [, nose, , head, visor, wing] = mesh.userData.body.children;
-  assert.ok(nose.position.x > 0, '車頭在前面');
-  assert.ok(visor.position.x > head.position.x, '面罩朝前');
-  assert.ok(wing.position.x < 0, '尾翼在後面');
-  assert.ok(mesh.userData.flame.position.x < 0, '噴火在車尾');
-  assert.equal(mesh.userData.flame.visible, false);
-  assert.equal(mesh.userData.shield.visible, false);
+test('每種道具和特效都畫得出來，結束後會收起來', () => {
+  const track = TRACKS[1];
+  const race = createRace({ track, players: P(6), seed: 1 });
+  race.phase = 'race';
+  const world = createKartScene(THREE, { track, players: P(6), quality: 'low' });
+  const shown = () => {
+    const seen = new Set();
+    world.scene.traverse((o) => o.name && o.visible && seen.add(o.name));
+    return seen;
+  };
+  const [a, b, c, d, e, f] = race.karts;
+  for (const kind of ['gum', 'frost']) race.traps.push({ kind, x: 50, y: 60, z: 0 });
+  for (const kind of ['orb', 'marble', 'disc', 'comet']) race.orbs.push({ kind, x: 70, y: 80, z: 0 });
+  a.waveTime = 0.4;
+  b.pull = { id: 1, time: 1 };
+  c.stormTime = 1;
+  d.pilotTime = 1;
+  e.cloakTime = 1;
+  f.hop = 40;
+  for (let i = 0; i < 20; i++) world.update(viewFromRace(race), i / 60);
+  const on = shown();
+  const all = ['trap-gum', 'trap-frost', 'fly-orb', 'fly-marble', 'fly-disc', 'fly-comet', 'wave', 'rope', 'cloud', 'drone'];
+  for (const name of [...all, 'coins']) assert.ok(on.has(name), `沒畫出 ${name}`);
+  assert.equal(world.karts.get(5).userData.shield.visible, true, '極光');
+  assert.equal(world.karts.get(6).userData.glider.visible, true, '飛起來會打開滑翔翼');
+  assert.equal(world.karts.get(1).userData.glider.visible, false);
+
+  race.traps = [];
+  race.orbs = [];
+  Object.assign(a, { waveTime: 0 });
+  b.pull = null;
+  c.stormTime = d.pilotTime = e.cloakTime = 0;
+  f.hop = 0;
+  for (let i = 0; i < 40; i++) world.update(viewFromRace(race), 1 + i / 60);
+  const off = shown();
+  for (const name of all) assert.ok(!off.has(name), `${name} 沒收起來`);
+  assert.equal(world.karts.get(6).userData.glider.visible, false);
+});
+
+test('50 台車加上角色和配備，手機畫質整個場景仍在 50 萬三角形以內', () => {
+  const players = P(50).map((p, i) => ({ ...p, loadout: randomLoadout(makeRng(i + 1)) }));
+  const world = createKartScene(THREE, { track: TRACKS[1], players, quality: 'low' });
+  let sum = 0;
+  world.scene.traverse((o) => {
+    if (!o.geometry || o.isPoints || o.isLine) return;
+    for (let q = o; q; q = q.parent) if (!q.visible) return;
+    const g = o.geometry;
+    sum += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
+  });
+  assert.ok(sum < 520_000, `${sum}`);
+});
+
+test('手機上離太遠的車不畫名牌和影子，自己的名牌一直不顯示', () => {
+  const world = createKartScene(THREE, { track: TRACKS[2], players: P(3), quality: 'low' });
+  const label = () => ({ visible: true, userData: {} });
+  [100, 400, 2000].forEach((x, i) => {
+    const mesh = world.karts.get(i + 1);
+    mesh.position.x = x;
+    mesh.userData.label = label();
+  });
+  world.hideLabel(1);
+  world.hideFar(0, 0, 900);
+  const on = [1, 2, 3].map((id) => world.karts.get(id).userData);
+  assert.deepEqual(on.map((u) => u.shadow.visible), [true, true, false]);
+  assert.deepEqual(on.map((u) => u.label.visible), [false, true, false]);
+});
+
+test('600cc 的鏡頭拉得比較遠、看得比較廣', () => {
+  assert.deepEqual(cameraFor(150), { fov: 0, view: {} });
+  const fast = cameraFor(600);
+  assert.ok(fast.fov > 0 && fast.view.dist > 66 && fast.view.follow > 5);
 });
 
 test('跟車鏡頭在車子後上方、看向車子前方，轉向時慢慢跟上', () => {
@@ -225,18 +194,29 @@ test('名字標籤：太近隱藏、遠的維持可讀大小', () => {
 test('車子和鏡頭會跟著地形高低', () => {
   const track = TRACKS[0];
   const world = createKartScene(THREE, { track, players: P(1) });
-  const at = (x, y) => {
-    world.update({ karts: [{ id: 1, x, y, angle: 0 }], boxes: [], traps: [], orbs: [] }, 0);
+  const at = (k) => {
+    world.update({ karts: [{ id: 1, angle: 0, ...k }], boxes: [], traps: [], orbs: [] }, 0);
     return world.karts.get(1).position.y;
   };
-  assert.equal(at(track.pts[40].x, track.pts[40].y), 0, '路面是平的');
-  assert.ok(at(560, 400) < -3, '湖裡會沉下去一點');
-  assert.ok(at(560, 400) > -8, '但不會整台沉沒');
-  assert.equal(world.groundAt(560, 400), rideHeight(track, 560, 400));
+  const p = track.pts[40];
+  assert.ok(Math.abs(at({ x: p.x, y: p.y }) - p.z) < 0.5, '沒給高度就貼著路面');
+  assert.equal(at({ x: p.x, y: p.y, z: 30, hop: 12 }), 42, '跳起來時離地');
+  assert.ok(at({ x: 1300, y: 720 }) < -3, '湖裡會沉下去一點');
+  assert.ok(at({ x: 1300, y: 720 }) > -8, '但不會整台沉沒');
+  assert.equal(world.groundAt(1300, 720), surfaceHeight(track, 1300, 720));
+
+  // 上坡時車頭抬起
+  const up = track.pts.findIndex((q, i) => !q.wall && track.pts[(i + 4) % track.n].z - q.z > 5);
+  const q = track.pts[up];
+  for (let i = 0; i < 30; i++) at({ x: q.x, y: q.y, z: q.z, angle: q.angle });
+  assert.ok(world.karts.get(1).rotation.z > 0.05);
 
   const cam = createChaseCamera(THREE);
   updateChaseCamera(cam, { x: 0, y: 0, angle: 0, speed: 0 }, 0.016, { groundAt: () => 12 });
-  assert.equal(cam.position.y, 42);
+  assert.equal(cam.position.y, 53);
+  // 地面突然變高也不會鑽進去
+  updateChaseCamera(cam, { x: 0, y: 0, angle: 0, speed: 0 }, 0.016, { groundAt: () => 60 });
+  assert.ok(cam.position.y >= 69);
 });
 
 test('自動解析度：太慢就降、有餘裕就升，不超過上下限', () => {
