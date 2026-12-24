@@ -1,7 +1,7 @@
 // 端對端測試：用真的瀏覽器開主畫面，再開好幾支「手機」掃 QR Code 進來比賽
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { devices, goTo, setupParty, startRace } from './helpers.js';
+import { devices, finishGear, goTo, setupParty, startRace } from './helpers.js';
 
 const party = setupParty();
 const { openScreen, openPhone, scanQr, errors } = party;
@@ -56,23 +56,26 @@ test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回�
   await goTo(a, screen, 'gear');
   assert.match(await screen.textContent('#raceSummary'), /300cc・霓虹高架・1 圈・電腦 1 台/);
 
-  // 第三步：每個人在自己手機挑，全部準備好才開賽
-  for (const p of [a, b, c]) await p.waitForSelector('#garageView:not([hidden])');
-  assert.equal(await b.isVisible('#garageBack'), false, '只有隊長能回上一步');
-  await b.click('.option[data-id="owl"]');
-  await b.click('#garageNext');
-  assert.match(await b.textContent('#garageTitle'), /車身/);
-  await b.click('#garageDone');
-  await screen.waitForFunction(() => document.querySelectorAll('#gearList li.ready').length === 1);
-  assert.match(await screen.textContent('#gearList li.ready'), /夜夜/);
+  // 第三步：角色和配備在電腦上選，每人一格；手機是遙控器
+  for (const p of [a, b, c]) await p.waitForSelector('#remoteView:not([hidden])');
+  await screen.waitForFunction(() => document.querySelectorAll('#gearList .gear-card').length === 3);
+  assert.equal(await b.isVisible('#pickTrack'), false, '只有隊長能回上一步');
+  await b.click('#pickPrev');
+  await screen.waitForFunction(() => document.querySelectorAll('.gear-card')[1].querySelector('.gear-choice').textContent === '阿焰');
+  await b.click('#pickOk');
+  await b.waitForFunction(() => /選車身 2\/5/.test(document.getElementById('pickTitle').textContent));
+  await screen.waitForFunction(() => /車身 2\/5/.test(document.querySelectorAll('.gear-page')[1].textContent));
+  await finishGear(b);
+  await screen.waitForFunction(() => document.querySelectorAll('.gear-card.ready').length === 1);
+  assert.match(await screen.textContent('.gear-card.ready'), /阿焰/);
   await b.click('#editGear'); // 反悔再改
-  await b.waitForSelector('#garageView:not([hidden])');
+  await b.waitForSelector('#remoteView:not([hidden])');
   await screen.waitForFunction(() => window.__party.ready.size === 0);
-  await b.click('#garageDone');
-  await a.click('#garageDone');
+  await finishGear(b);
+  await finishGear(a);
   await screen.waitForFunction(() => window.__party.ready.size === 2);
   assert.equal(await screen.evaluate(() => window.__party.phase), 'lobby', '還有人沒好，不可以開賽');
-  await c.click('#garageDone');
+  await finishGear(c);
   await screen.waitForFunction(() => window.__party.phase === 'race');
   await a.waitForSelector('#padView:not([hidden])');
   await b.waitForSelector('#padView:not([hidden])');
@@ -215,10 +218,10 @@ test('有人離開就不用等他；隊長可以不等直接開始', async () =>
   const c = await openPhone(url, '先走了');
   await screen.waitForFunction(() => window.__party.players.size === 3);
   await goTo(a, screen, 'gear');
-  await b.waitForSelector('#garageView:not([hidden])');
-  await a.click('#garageDone');
+  await b.waitForSelector('#remoteView:not([hidden])');
+  await finishGear(a);
   await c.context().close();
-  await screen.waitForFunction(() => document.querySelectorAll('#gearList li').length === 2);
+  await screen.waitForFunction(() => document.querySelectorAll('.gear-card').length === 2);
   assert.equal(await screen.evaluate(() => window.__party.phase), 'lobby');
   await a.click('#startBtn');
   await b.waitForSelector('#padView:not([hidden])');
@@ -227,7 +230,7 @@ test('有人離開就不用等他；隊長可以不等直接開始', async () =>
   await screen.keyboard.press('Escape');
   await screen.waitForFunction(() => window.__party.phase === 'lobby');
   await goTo(a, screen, 'gear');
-  await a.click('#garageDone');
+  await a.click('#pickReuse'); // 剛比過一場，可以直接沿用
   await screen.waitForFunction(() => window.__party.ready.size === 1);
   await b.context().close();
   await screen.waitForFunction(() => window.__party.phase === 'race', null, { timeout: 15000 });

@@ -3,7 +3,9 @@ import { TRACKS } from './games/kart/tracks.js';
 import { drawTrackLayer } from './games/kart/render.js';
 import { startKartRace } from './games/kart/screen-game.js';
 import { chooseViewMode } from './games/kart/net.js';
-import { CLASSES, DEFAULT_LOADOUT, SLOTS, cleanClass, cleanLoadout, optionsOf } from './games/kart/loadout.js';
+import { CLASSES, cleanClass, cleanLoadout } from './games/kart/loadout.js';
+import { applyGear } from './gear.js';
+import { createGearScreen } from './gear-screen.js';
 import { STEPS, STEP_NAMES, allReady, moveStep } from './flow.js';
 import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
@@ -22,12 +24,16 @@ const state = {
   joinBase: '',
   players: new Map(), // id -> {id,name,color,order,connected}
   settings: { trackId: TRACKS[0].id, laps: 3, bots: 0, view: 'auto', cc: 150 },
-  loadouts: new Map(), // 玩家 id -> 手機挑好的角色和配備
+  loadouts: new Map(), // 玩家 id -> 挑好的角色和配備
+  gearAt: new Map(), // 玩家 id -> 正在選第幾項，見 gear.js
+  reuse: new Set(), // 有上次搭配可以直接沿用的玩家 id
   game: null,
   results: null,
   racers: new Set(),
 };
 window.__party = state;
+
+const gearScreen = createGearScreen({ root: $('gearList'), THREE, onAct: gearAct });
 
 let ws = null;
 let retry = 0;
@@ -135,21 +141,40 @@ function drawThumbnails(index = 0) {
   }, 30);
 }
 
-const partName = (id, slot) => {
-  const loadout = state.loadouts.get(id) ?? DEFAULT_LOADOUT;
-  return optionsOf(slot).find((o) => o.id === loadout[slot])?.name ?? '';
-};
+function enterStep(step) {
+  state.step = step;
+  state.ready.clear();
+  state.gearAt.clear();
+}
 
 function goStep(step) {
   if (state.phase !== 'lobby' || step === state.step) return;
-  state.step = step;
-  state.ready.clear();
+  enterStep(step);
   renderLobby();
 }
 
-function setReady(id, on) {
-  if (state.phase !== 'lobby' || state.step !== 'gear') return;
-  if (on) state.ready.add(id);
+const gearOf = (id) => ({
+  at: state.gearAt.get(id) ?? 0,
+  loadout: cleanLoadout(state.loadouts.get(id)),
+  ready: state.ready.has(id),
+  reuse: state.reuse.has(id),
+});
+
+/** 有人按了選角色、選配備的按鈕（手機遙控或滑鼠點電腦） */
+function gearAct(id, input) {
+  if (state.phase !== 'lobby' || state.step !== 'gear' || !state.players.get(id)?.connected) return;
+  const now = gearOf(id);
+  const next = applyGear(now, input);
+  if (next === now) return;
+  state.loadouts.set(id, next.loadout);
+  state.gearAt.set(id, next.at);
+  if (!next.reuse) state.reuse.delete(id);
+  if (next.ready === now.ready) {
+    renderGear(connectedPlayers());
+    sendLobby(id);
+    return;
+  }
+  if (next.ready) state.ready.add(id);
   else state.ready.delete(id);
   renderLobby();
   startIfReady();
@@ -159,29 +184,17 @@ function startIfReady() {
   if (state.phase === 'lobby' && state.step === 'gear' && allReady(connectedPlayers(), state.ready)) startRace();
 }
 
-/** 挑角色配備的步驟：每人一張卡片，看得到誰還沒好 */
+/** 選角色與配備的步驟：每人一格，離開這一步就把 3D 放掉 */
 function renderGear(players) {
+  if (state.step !== 'gear') {
+    gearScreen.stop();
+    return;
+  }
   const { settings: s } = state;
   const track = TRACKS.find((t) => t.id === s.trackId);
   $('raceSummary').textContent = `${CLASSES[s.cc].name}・${track.name}・${s.laps} 圈${s.bots ? `・電腦 ${s.bots} 台` : ''}`;
-  $('gearList').replaceChildren(...players.map((p) => {
-    const li = document.createElement('li');
-    const ready = state.ready.has(p.id);
-    li.style.setProperty('--c', p.color);
-    li.classList.toggle('ready', ready);
-    for (const [tag, cls, text] of [
-      ['strong', '', p.name],
-      ['b', 'who', partName(p.id, 'char')],
-      ['small', '', SLOTS.filter((slot) => slot !== 'char').map((slot) => partName(p.id, slot)).join('・')],
-      ['span', 'badge', ready ? '✓ 準備好了' : '挑選中…'],
-    ]) {
-      const node = document.createElement(tag);
-      node.className = cls;
-      node.textContent = text;
-      li.append(node);
-    }
-    return li;
-  }));
+  gearScreen.sync(players.map((p) => ({ id: p.id, name: p.name, color: p.color, ...gearOf(p.id) })));
+  state.gear3d = gearScreen.stats;
 }
 
 function updateSettings(patch) {
@@ -227,7 +240,6 @@ function renderLobby() {
   $('viewHint').textContent =
     mode === 'split' ? `電視分割成 ${players.length} 格，每人看自己的第三人稱畫面` :
     mode === 'phone' ? '每支手機顯示自己的第三人稱畫面，電視顯示全場' : '目前沒有真人玩家，電視顯示全場';
-  renderGear(players);
   const at = STEPS.indexOf(state.step);
   for (const el of document.querySelectorAll('.lobby .step')) el.hidden = el.dataset.step !== state.step;
   [...$('stepBar').children].forEach((li, i) => {
@@ -241,27 +253,32 @@ function renderLobby() {
   $('nextBtn').hidden = last;
   $('startBtn').hidden = !last;
   $('startBtn').disabled = players.length + state.settings.bots === 0;
-  $('lateJoin').hidden = at === 0;
+  $('lateJoin').hidden = at === 0 || last;
   $('stepHint').textContent = last ? `${state.ready.size} / ${players.length} 人準備好了，全部好了就自動開賽` : captain ? `隊長 ${captain} 用手機選，也可以直接點這裡` : '';
+  renderGear(players);
   broadcastLobby();
+}
+
+const TRACK_INFO = TRACKS.map((t) => ({ id: t.id, name: t.name, desc: t.desc }));
+
+function sendLobby(id) {
+  send(id, {
+    kind: 'lobby',
+    leader: id === leaderId(),
+    step: state.step,
+    ready: state.ready.has(id),
+    readyCount: state.ready.size,
+    // 手機還沒把上次的搭配送來之前不要給，免得手機把預設值存起來
+    gear: state.step === 'gear' && state.loadouts.has(id) ? gearOf(id) : null,
+    settings: state.settings,
+    tracks: TRACK_INFO,
+    count: connectedPlayers().length,
+  });
 }
 
 function broadcastLobby() {
   if (state.phase !== 'lobby') return;
-  const lead = leaderId();
-  const tracks = TRACKS.map((t) => ({ id: t.id, name: t.name, desc: t.desc }));
-  for (const p of connectedPlayers()) {
-    send(p.id, {
-      kind: 'lobby',
-      leader: p.id === lead,
-      step: state.step,
-      ready: state.ready.has(p.id),
-      readyCount: state.ready.size,
-      settings: state.settings,
-      tracks,
-      count: connectedPlayers().length,
-    });
-  }
+  for (const p of connectedPlayers()) sendLobby(p.id);
 }
 
 function setPhase(phase) {
@@ -277,7 +294,10 @@ function startRace() {
   const racers = connectedPlayers();
   if (racers.length + state.settings.bots === 0) return;
   unlockAudio();
+  gearScreen.stop();
+  state.gear3d = null;
   state.racers = new Set(racers.map((p) => p.id));
+  for (const id of state.racers) state.reuse.add(id);
   setPhase('race');
   state.game = startKartRace({
     canvas: $('game'),
@@ -335,8 +355,7 @@ function backToLobby(step = 'join') {
   clearInterval(resultsTimer);
   if (state.game) state.game.stop();
   state.game = null;
-  state.step = step;
-  state.ready.clear();
+  enterStep(step);
   setPhase('lobby');
   renderLobby();
 }
@@ -349,6 +368,7 @@ function onMessage(msg) {
       state.token = msg.token;
       sessionStorage.setItem('party.room', JSON.stringify({ code: msg.code, token: msg.token }));
       state.players.clear();
+      state.reuse.clear();
       state.loadouts.clear(); // 手機收到「主畫面上線」會再送一次
       for (const p of msg.players) state.players.set(p.id, { ...p });
       state.joinBase = chooseBase();
@@ -395,17 +415,17 @@ function onMessage(msg) {
 function handleInput(id, data) {
   if (!data || typeof data !== 'object') return;
   const isLeader = id === leaderId();
-  // 任何人任何時候都可以換裝，下一場比賽生效
+  // 手機連上線時送來上次的搭配
   if (data.t === 'pick') {
-    pickLoadout(id, data.loadout);
+    pickLoadout(id, data);
     return;
   }
   if (state.phase === 'race') {
     state.game?.input(id, data);
     return;
   }
-  if (state.phase === 'lobby' && data.t === 'ready') {
-    setReady(id, data.on === true);
+  if (data.t === 'gear') {
+    gearAct(id, { act: data.act, at: data.at });
     return;
   }
   if (state.phase === 'lobby' && isLeader) {
@@ -417,10 +437,9 @@ function handleInput(id, data) {
   }
 }
 
-function pickLoadout(id, input) {
-  const loadout = cleanLoadout(input);
-  if (JSON.stringify(state.loadouts.get(id)) === JSON.stringify(loadout)) return;
-  state.loadouts.set(id, loadout);
+function pickLoadout(id, data) {
+  if (data.saved === true) state.reuse.add(id);
+  state.loadouts.set(id, cleanLoadout(data.loadout));
   if (state.phase === 'lobby') renderLobby();
 }
 

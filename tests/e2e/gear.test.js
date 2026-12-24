@@ -1,4 +1,4 @@
-// 端對端測試：手機車庫（3D 預覽、挑角色配備、記住選擇、小螢幕不破版）和速度等級
+// 端對端測試：在電腦上選角色和配備（3D 預覽、滑鼠與手機遙控、記住選擇、各種人數不破版）和速度等級
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -50,82 +50,101 @@ async function openScreen() {
 
 const pickOf = (screen, index = 0) => screen.evaluate((i) => [...window.__party.loadouts.values()][i], index);
 
-/** 按鈕都要在畫面裡、按得到，整頁不可以橫向捲動 */
-async function assertFits(phone, label) {
-  const report = await phone.evaluate(() => {
-    const out = [];
-    const { innerWidth: w, innerHeight: h } = window;
-    if (document.documentElement.scrollWidth > w + 1) out.push('橫向捲動');
-    for (const sel of ['#garageDone', '#garageNext', '#garageBack', '#garageRandom', '#garageTabs button', '#statBars .stat', '#garageStage']) {
-      for (const node of document.querySelectorAll(sel)) {
-        const r = node.getBoundingClientRect();
-        if (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1 || r.height < 8) out.push(`${sel} ${Math.round(r.top)}-${Math.round(r.bottom)}/${h}`);
-      }
-    }
-    for (const sel of ['#garageStage', '#optionList']) {
-      const r = document.querySelector(sel).getBoundingClientRect();
-      if (r.height < 100) out.push(`${sel} 太矮 ${Math.round(r.height)}`);
-    }
-    return out;
-  });
-  assert.deepEqual(report, [], label);
-}
+/** 看得到的按鈕和 3D 畫面都要在視窗裡 */
+const outside = (page, selector) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((n) => n.offsetParent).flatMap((n) => {
+  const r = n.getBoundingClientRect();
+  const ok = r.left >= -1 && r.top >= -1 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1 && r.height >= 20;
+  return ok ? [] : [`${n.id || n.className} ${Math.round(r.left)},${Math.round(r.top)}-${Math.round(r.right)},${Math.round(r.bottom)}`];
+}), selector);
 
-test('手機車庫：3D 預覽會轉也能拖、換裝立刻送到主畫面、重整後還記得', async () => {
+test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子跟著換、重整後還記得', async () => {
   const screen = await openScreen();
   const phone = await join(screen, '阿明');
   await screen.waitForFunction(() => window.__party.loadouts.size === 1);
   assert.equal((await pickOf(screen)).char, 'bear');
+  assert.equal(await screen.evaluate(() => window.__party.gear3d ?? null), null, '還沒到這一步不用開 3D');
 
   await goTo(phone, screen, 'gear');
-  await phone.waitForFunction(() => window.__pad.garage3d?.frames > 5);
-  assert.equal(await phone.isVisible('#garageNo3d'), false);
-  assert.ok((await phone.evaluate(() => window.__pad.garage3d.triangles)) > 1000);
-  assert.equal(await phone.locator('#garageStage canvas').count(), 1);
-  assert.equal(await phone.locator('#statBars .stat').count(), 7);
-  assert.equal(await phone.locator('#optionList .option').count(), 10);
-  assert.deepEqual(await phone.$$eval('#statBars b', (els) => els.map((e) => e.textContent)), Array(7).fill('6'));
+  await screen.waitForFunction(() => window.__party.gear3d?.frames > 5);
+  assert.ok((await screen.evaluate(() => window.__party.gear3d.triangles)) > 1000);
+  assert.equal(await phone.locator('#remoteView canvas').count(), 0, '手機只是遙控器');
+  assert.equal(await phone.isVisible('#pickReuse'), false, '第一次玩沒有上次的搭配');
+  assert.equal(await screen.locator('.gear-options .option').count(), 10);
+  assert.deepEqual(await screen.$$eval('.gear-stats b', (els) => els.map((e) => e.textContent)), Array(7).fill('6'));
 
-  await phone.click('.option[data-id="robot"]');
-  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].char === 'robot');
-  assert.equal(await phone.locator('#statBars .stat[data-stat="speed"] b').textContent(), '8');
-  await screen.waitForFunction(() => document.querySelector('#gearList .who').textContent === '鐵罐');
+  // 3D 車子真的畫在那一格裡
+  const lit = await screen.evaluate(() => {
+    const cv = document.querySelector('.gear-stage canvas');
+    const d = cv.getContext('2d').getImageData(cv.width / 2, cv.height / 2, 1, 1).data;
+    return d[3];
+  });
+  assert.ok(lit > 200, '看不到車子');
 
-  for (const [slot, id] of [['body', 'ox'], ['engine', 'volt'], ['tyre', 'mud'], ['glider', 'sail']]) {
-    await phone.click(`#garageTabs [data-slot="${slot}"]`);
-    assert.equal(await phone.locator('#optionList .option').count(), 6);
-    await phone.click(`.option[data-id="${id}"]`);
-  }
-  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].glider === 'sail');
+  // 用滑鼠點電腦
+  await screen.click('.option[data-id="robot"]');
+  await phone.waitForFunction(() => document.getElementById('pickName').textContent === '鐵罐');
+  assert.equal(await screen.locator('.gear-stats .stat[data-stat="speed"] b').textContent(), '8');
+  await screen.click('.gear-foot .ok');
+  await screen.click('.option[data-id="ox"]');
+  // 換手機遙控
+  await phone.waitForFunction(() => window.__pad.lobby.gear.at === 1);
+  await phone.click('#pickOk');
+  await phone.waitForFunction(() => window.__pad.lobby.gear.at === 2);
+  await phone.click('#pickNext');
+  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].engine === 'buzz');
+  assert.equal(await screen.locator('.gear-options .option').count(), 6);
+  await phone.click('#pickBack');
+  await phone.waitForFunction(() => window.__pad.lobby.gear.at === 1);
+  assert.equal((await pickOf(screen)).body, 'ox');
 
-  // 拖曳可以轉車子
-  const box = await phone.locator('#garageStage canvas').boundingBox();
-  await phone.mouse.move(box.x + 40, box.y + box.height / 2);
-  await phone.mouse.down();
-  await phone.mouse.move(box.x + 240, box.y + box.height / 2, { steps: 5 });
-  await phone.mouse.up();
+  // 拖曳可以轉車子；一直換裝，顯示卡上的幾何數量不會跟著增加
+  const box = await screen.locator('.gear-stage canvas').boundingBox();
+  await screen.mouse.move(box.x + 40, box.y + box.height / 2);
+  await screen.mouse.down();
+  await screen.mouse.move(box.x + 240, box.y + box.height / 2, { steps: 5 });
+  await screen.mouse.up();
+  for (let i = 0; i < 12; i++) await screen.click('.gear-foot [aria-label="隨機搭配"]');
+  await screen.waitForTimeout(300);
+  assert.ok((await screen.evaluate(() => window.__party.gear3d.geometries)) <= 8);
 
-  // 一直換裝，顯示卡上的幾何數量不會跟著增加
-  for (let i = 0; i < 12; i++) await phone.click('#garageRandom');
-  await phone.waitForTimeout(300);
-  assert.ok((await phone.evaluate(() => window.__pad.garage3d.geometries)) <= 8);
-  await phone.click('#garageTabs [data-slot="char"]');
-  await phone.click('.option[data-id="owl"]');
-  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].char === 'owl');
-  await phone.click('#garageBack');
-  await phone.waitForSelector('#lobbyView:not([hidden])');
-  assert.equal(await phone.locator('#garageStage canvas').count(), 0, '離開車庫要放掉 3D');
-
+  // 手機記得選好的搭配：手機重整、主畫面重整都不會不見，下次可以直接沿用
+  const chosen = await pickOf(screen);
+  await phone.waitForFunction((c) => localStorage.getItem('party.loadout') === JSON.stringify(c), chosen);
   await phone.reload();
-  await phone.waitForSelector('#lobbyView:not([hidden])');
-  await goTo(phone, screen, 'gear');
-  await phone.waitForSelector('.option[data-id="owl"][aria-pressed="true"]');
-
-  // 主畫面重整後，手機會把配備再送一次
   await screen.reload();
-  await screen.waitForFunction(() => [...(window.__party?.loadouts?.values() ?? [])][0]?.char === 'owl');
+  await screen.waitForFunction(() => window.__party?.loadouts?.size === 1);
+  assert.deepEqual(await pickOf(screen), chosen);
+  assert.equal(await screen.locator('.gear-card').count(), 0);
+  await goTo(phone, screen, 'gear');
+  await phone.click('#pickReuse');
+  await screen.waitForFunction(() => window.__party.phase === 'race');
+  assert.deepEqual(await screen.evaluate(() => window.__party.game.race.karts[0].loadout), chosen);
+  assert.equal(await screen.locator('.gear-card').count(), 0, '開賽前要放掉選車的 3D');
   await phone.context().close();
   await screen.context().close();
+});
+
+test('人多人少，電腦上每一格的按鈕都放得下', async () => {
+  const screen = await openScreen();
+  await screen.setViewportSize({ width: 1366, height: 768 });
+  const phone = await join(screen, '隊長');
+  await goTo(phone, screen, 'gear');
+  const code = await screen.evaluate(() => window.__party.code);
+  const helper = await openPage({}, `${base}/icon.svg`);
+  let count = 1;
+  for (const [total, size] of [[1, 'big'], [2, 'big'], [4, 'mid'], [10, 'small'], [20, 'tiny']]) {
+    for (; count < total; count++) {
+      await helper.evaluate(([room, n]) => new Promise((resolve) => {
+        const ws = new WebSocket(`ws://${location.host}/ws?role=controller&room=${room}&cid=friend-number-${n}&name=${encodeURIComponent('名字很長的朋友' + n)}`);
+        (window.all ??= []).push(ws);
+        ws.onopen = resolve;
+      }), [code, count]);
+    }
+    await screen.waitForFunction((n) => document.querySelectorAll('.gear-card').length === n, total);
+    assert.equal(await screen.getAttribute('#gearList', 'data-size'), size);
+    assert.deepEqual(await outside(screen, '#gearList button, .gear-stage, .step-nav button'), [], `${total} 人`);
+  }
+  for (const p of [phone, helper, screen]) await p.context().close();
 });
 
 test('亂傳的配備和速度等級不會弄壞主畫面', async () => {
@@ -149,7 +168,7 @@ test('亂傳的配備和速度等級不會弄壞主畫面', async () => {
   await screen.context().close();
 });
 
-test('小手機直向和橫向都放得下車庫；隊長改速度、帶著配備開賽', async () => {
+test('小手機直向和橫向都放得下遙控器；隊長改速度、帶著配備開賽', async () => {
   const screen = await openScreen();
   const small = { ...devices['iPhone SE'], viewport: { width: 375, height: 667 } };
   delete small.defaultBrowserType;
@@ -168,27 +187,25 @@ test('小手機直向和橫向都放得下車庫；隊長改速度、帶著配�
     assert.ok(next.y >= 0 && next.y + next.height <= 667, `${step} 的下一步在畫面外：${next.y}`);
   }
   await goTo(phone, screen, 'gear');
-  await phone.waitForFunction(() => window.__pad.garage3d?.frames > 5);
-  await assertFits(phone, '直向');
-  await phone.click('.option[data-id="cat"]');
+  await phone.waitForSelector('#remoteView:not([hidden])');
+  assert.deepEqual(await outside(phone, '#remoteView button, .remote-now'), [], '直向');
+  await phone.click('#pickNext');
   // 加入時手機會要求全螢幕，全螢幕下不能改視窗大小
   await phone.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : null));
   await phone.setViewportSize({ width: 667, height: 375 });
-  await assertFits(phone, '橫向');
-  await phone.click('#garageTabs [data-slot="glider"]');
-  await phone.click('.option[data-id="delta"]');
-  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].glider === 'delta');
+  assert.deepEqual(await outside(phone, '#remoteView button, .remote-now'), [], '橫向');
+  await phone.click('#pickOk');
+  await phone.waitForFunction(() => window.__pad.lobby.gear.at === 1);
+  assert.deepEqual(await outside(phone, '#remoteView button, .remote-now'), [], '橫向第二項');
 
-  // 人還在車庫時隊長開賽（用另一支分頁的主畫面按鈕），車庫要自動收掉
+  // 還沒選完就用電腦上的按鈕直接開賽，已經選的要帶進去
   await screen.click('#startBtn');
   await phone.waitForSelector('#padView:not([hidden])');
-  assert.equal(await phone.locator('#garageStage canvas').count(), 0);
   const kart = await screen.evaluate(() => {
     const k = window.__party.game.race.karts[0];
     return { loadout: k.loadout, cc: window.__party.game.race.cc };
   });
   assert.equal(kart.loadout.char, 'cat');
-  assert.equal(kart.loadout.glider, 'delta');
   assert.equal(kart.cc, 50);
   await phone.context().close();
   await screen.context().close();

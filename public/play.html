@@ -34,7 +34,7 @@
     <h1 id="stepTitle" class="step-title"></h1>
     <p id="lobbyText" class="lobby-text">等待隊長開始…</p>
     <p id="choiceText" class="tip"></p>
-    <p id="garageSummary" class="tip" hidden></p>
+    <p id="gearSummary" class="tip" hidden></p>
     <button id="editGear" class="ghost" type="button" hidden>🔧 再改一下</button>
     <div id="leaderPanel" class="leader-panel" hidden>
       <div data-panel="speed" class="panel">
@@ -62,20 +62,25 @@
     <p id="padTip" class="tip">比賽時手機橫拿比較好按</p>
   </section>
 
-  <section id="garageView" class="garage" hidden>
-    <header class="garage-head">
-      <button id="garageBack" type="button" aria-label="回到選地圖" hidden>◀</button>
-      <h2 id="garageTitle"></h2>
-      <button id="garageRandom" type="button" aria-label="隨機搭配">🎲</button>
-      <button id="garageNext" type="button">下一項</button>
-      <button id="garageDone" class="done" type="button">準備好</button>
+  <section id="remoteView" class="remote" hidden>
+    <header class="remote-head">
+      <button id="pickTrack" class="ghost" type="button" hidden>◀ 選地圖</button>
+      <h1 id="pickTitle"></h1>
+      <p class="tip">🖥️ 看電腦畫面上你的那一格</p>
     </header>
-    <div id="garageStage" class="garage-stage">
-      <p id="garageNo3d" class="tip" hidden>這支手機無法顯示 3D，請看下面的說明和數值</p>
+    <div class="remote-now">
+      <strong id="pickName"></strong>
+      <span id="pickDesc"></span>
+      <em id="pickEffect"></em>
     </div>
-    <div id="statBars" class="stat-bars" aria-label="數值"></div>
-    <div id="garageTabs" class="garage-tabs" role="tablist"></div>
-    <div id="optionList" class="option-list"></div>
+    <button id="pickPrev" class="remote-arrow" type="button" data-act="prev" aria-label="上一個">◀</button>
+    <button id="pickNext" class="remote-arrow" type="button" data-act="next" aria-label="下一個">▶</button>
+    <div class="remote-extra">
+      <button id="pickBack" class="ghost" type="button" data-act="back">上一項</button>
+      <button id="pickReuse" class="ghost" type="button" data-act="reuse">沿用上次的搭配</button>
+      <button id="pickRandom" class="ghost" type="button" data-act="random">🎲 隨機</button>
+    </div>
+    <button id="pickOk" class="primary" type="button" data-act="ok"></button>
   </section>
 
   <section id="padView" class="pad" hidden>

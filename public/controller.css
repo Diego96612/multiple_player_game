@@ -122,47 +122,41 @@ input {
 .nav-row { display: flex; gap: 10px; align-items: stretch; }
 .nav-row .primary { flex: 1; margin-top: 0; }
 
-/* ---------- 車庫 ---------- */
-.garage {
+/* ---------- 選角色與配備的遙控器 ---------- */
+.remote {
   position: fixed;
   inset: 0;
   display: grid;
-  gap: 6px;
-  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(120px, 28%) auto auto minmax(0, 1fr);
-  grid-template-areas: "head" "stage" "stats" "tabs" "list";
+  gap: 10px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "head head" "now now" "prev next" "extra extra" "ok ok";
+  touch-action: manipulation;
 }
-.garage-head { grid-area: head; display: flex; align-items: center; gap: 8px; }
-.garage-head h2 { margin: 0 auto 0 0; font-size: 19px; white-space: nowrap; }
-.garage-head button { white-space: nowrap; padding: 8px 12px; border-radius: 10px; border: 0; background: var(--line); color: var(--text); font-weight: 700; }
-.garage-head .done { background: #2f9bff; }
-.garage-stage { grid-area: stage; position: relative; min-height: 0; border-radius: 14px; background: radial-gradient(circle at 50% 30%, #2b3160, var(--card)); overflow: hidden; }
-.garage-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
-.garage-stage p { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; }
-.stat-bars { grid-area: stats; display: flex; flex-direction: column; gap: 2px; }
-.stat { display: grid; grid-template-columns: 3em 1fr 2em; align-items: center; gap: 8px; font-size: 13px; line-height: 15px; }
-.stat b { text-align: right; }
-.stat .bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-.stat .bar i { display: block; height: 100%; background: var(--me); transition: width 0.15s; }
-.stat .bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: #fff; opacity: 0.7; }
-.garage-tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-.garage-tabs button { padding: 9px 0; border-radius: 10px; border: 2px solid var(--line); background: var(--card); color: var(--muted); font-size: 14px; font-weight: 700; white-space: nowrap; }
-.garage-tabs button[aria-selected="true"] { border-color: var(--me); color: var(--text); }
-.option-list { grid-area: list; overflow-y: auto; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-content: start; overscroll-behavior: contain; }
-.option { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 8px 10px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); color: var(--text); }
-.option small { color: var(--muted); font-size: 12px; }
-.option em { font-style: normal; font-size: 12px; color: var(--me); }
-.option[aria-pressed="true"] { border-color: var(--me); background: #2a2740; }
+.remote-head { grid-area: head; text-align: center; position: relative; }
+.remote-head h1 { margin: 0; font-size: 26px; }
+.remote-head p { margin: 4px 0 0; }
+.remote-head .ghost { position: absolute; left: 0; top: 0; padding: 7px 10px; font-size: 13px; }
+.remote-now { grid-area: now; display: flex; flex-direction: column; gap: 2px; align-items: center; justify-content: center; text-align: center; min-height: 118px; padding: 10px; border-radius: 18px; background: var(--card); border: 2px solid var(--me); }
+.remote-now strong { font-size: 28px; }
+.remote-now span { color: var(--muted); font-size: 15px; }
+.remote-now em { font-style: normal; color: var(--me); font-size: 15px; }
+.remote-arrow { border-radius: 22px; border: 2px solid var(--line); background: var(--card); color: var(--text); font-size: 58px; }
+.remote-arrow:active { background: #2a3160; border-color: var(--me); }
+#pickPrev { grid-area: prev; }
+#pickNext { grid-area: next; }
+.remote-extra { grid-area: extra; display: flex; gap: 8px; }
+.remote-extra .ghost { flex: 1; padding: 12px 6px; }
+#pickOk { grid-area: ok; margin: 0; }
 
 @media (orientation: landscape) {
-  .garage {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-    grid-template-rows: auto minmax(0, 1fr) 118px;
-    grid-template-areas: "head head" "stage tabs" "stats list";
+  .remote {
+    grid-template-columns: 1fr 1.7fr 1fr;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "head head head" "prev now next" "prev extra next" "prev ok next";
   }
-  .garage-tabs { grid-area: 2 / 2 / 3 / 3; align-self: start; }
-  .option-list { grid-area: 2 / 2 / 4 / 3; margin-top: 46px; }
+  .remote-now { min-height: 0; }
 }
 
 /* ---------- 手把 ---------- */

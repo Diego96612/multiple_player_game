@@ -1,11 +1,9 @@
 // 手機手把：掃 QR Code 進來，按鈕狀態即時送到主畫面
 import { ITEMS } from './games/kart/items.js';
 import { createPhoneView } from './games/kart/phone-view.js';
-import { createGarageView } from './games/kart/garage-view.js';
 import { STEP_NAMES } from './flow.js';
-import {
-  CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, STATS, STAT_BASE, STAT_MAX, cleanClass, cleanLoadout, optionsOf, randomLoadout, statsOf,
-} from './games/kart/loadout.js';
+import { CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, cleanClass, cleanLoadout, effectText, optionsOf } from './games/kart/loadout.js';
+import { LAST_PAGE } from './gear.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -47,7 +45,7 @@ function loadSavedLoadout() {
 
 const state = {
   loadout: loadSavedLoadout(),
-  tab: 'char',
+  saved: store.get('party.loadout') !== '', // 有沒有上次的搭配可以沿用
   code: (params.get('room') || store.get('party.room')).toUpperCase().replace(/[^A-Z]/g, ''),
   name: store.get('party.name'),
   me: null,
@@ -99,8 +97,7 @@ async function startPhoneView(d) {
 function show(view) {
   state.view = view;
   if (view !== 'pad') stopPhoneView();
-  if (view !== 'garage') stopGarageView(); // 比賽的 3D 開始前，車庫的一定要先放掉
-  for (const v of ['join', 'lobby', 'garage', 'pad', 'msg']) $(`${v}View`).hidden = v !== view;
+  for (const v of ['join', 'lobby', 'remote', 'pad', 'msg']) $(`${v}View`).hidden = v !== view;
 }
 
 function overlay(text) {
@@ -204,45 +201,8 @@ async function guessRoom() {
   }
 }
 
-// ---------- 車庫 ----------
-let garage = null;
-let garageToken = 0;
-
-const myColor = () => state.me?.color || '#ffd23f';
-
-function stopGarageView() {
-  garageToken++;
-  garage?.dispose();
-  garage = null;
-  state.garage3d = null;
-}
-
-async function startGarageView() {
-  stopGarageView();
-  const token = garageToken;
-  $('garageNo3d').hidden = true;
-  try {
-    const v = await createGarageView({ container: $('garageStage'), color: myColor(), loadout: state.loadout });
-    if (token !== garageToken) {
-      v.dispose();
-      return;
-    }
-    garage = v;
-    state.garage3d = v.stats;
-    v.update(state.loadout); // 載入期間可能又換過
-    v.setGliding(state.tab === 'glider');
-  } catch (err) {
-    // 沒有 WebGL 就只看文字和數值條
-    console.warn('3D 預覽無法啟動', err);
-    if (token === garageToken) $('garageNo3d').hidden = false;
-  }
-}
-
-const nameOf = (slot) => optionsOf(slot).find((o) => o.id === state.loadout[slot]).name;
-
-const deltaText = (stats) => STATS.filter((s) => stats[s.key])
-  .map((s) => `${s.name}${stats[s.key] > 0 ? '+' : ''}${stats[s.key]}`)
-  .join(' ') || '各項持平';
+// ---------- 選角色與配備：畫面在電腦上，手機只是遙控器 ----------
+const optionOf = (slot) => optionsOf(slot).find((o) => o.id === state.loadout[slot]);
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -251,86 +211,39 @@ function el(tag, className, text) {
   return node;
 }
 
-function renderGarageHead() {
-  $('garageBack').hidden = !state.lobby?.leader;
-}
-
-function renderGarage() {
-  $('garageSummary').textContent = SLOTS.map(nameOf).join('・');
-  const total = statsOf(state.loadout);
-  for (const row of $('statBars').children) {
-    const value = Math.max(0, Math.min(STAT_MAX, total[row.dataset.stat] + STAT_BASE));
-    row.querySelector('i').style.width = `${(value / STAT_MAX) * 100}%`;
-    row.querySelector('b').textContent = String(value);
-  }
-  for (const b of $('garageTabs').children) b.setAttribute('aria-selected', String(b.dataset.slot === state.tab));
-  const at = SLOTS.indexOf(state.tab);
-  $('garageTitle').textContent = `${SLOT_NAMES[state.tab]} ${at + 1}/${SLOTS.length}`;
-  $('garageNext').hidden = at === SLOTS.length - 1;
-  renderGarageHead();
-  const list = $('optionList');
-  list.innerHTML = '';
-  for (const o of optionsOf(state.tab)) {
-    const b = el('button', 'option');
-    b.type = 'button';
-    b.dataset.id = o.id;
-    b.setAttribute('aria-pressed', String(state.loadout[state.tab] === o.id));
-    b.append(el('strong', '', o.name), el('small', '', o.desc), el('em', '', deltaText(o.stats)));
-    b.addEventListener('click', () => setLoadout({ ...state.loadout, [state.tab]: o.id }));
-    list.append(b);
-  }
-}
-
 function sendLoadout() {
-  sendRaw({ t: 'pick', loadout: state.loadout });
+  sendRaw({ t: 'pick', loadout: state.loadout, saved: state.saved });
 }
 
-function setLoadout(next) {
-  state.loadout = cleanLoadout(next);
+/** 電腦上選好的搭配存在手機裡，下次加入時直接帶進去 */
+function keepLoadout(loadout) {
+  state.loadout = cleanLoadout(loadout);
   store.set('party.loadout', JSON.stringify(state.loadout));
-  const scroll = $('optionList').scrollTop;
-  renderGarage();
-  $('optionList').scrollTop = scroll;
-  garage?.update(state.loadout);
-  sendLoadout();
+  state.saved = true;
 }
 
-function openTab(slot) {
-  state.tab = slot;
-  renderGarage();
-  $('optionList').scrollTop = 0;
-  garage?.setGliding(slot === 'glider');
+function renderRemote({ gear, leader }) {
+  const slot = SLOTS[gear.at];
+  const now = optionOf(slot);
+  $('pickTitle').textContent = `選${SLOT_NAMES[slot]} ${gear.at + 1}/${SLOTS.length}`;
+  $('pickName').textContent = now.name;
+  $('pickDesc').textContent = now.desc;
+  $('pickEffect').textContent = effectText(now.stats);
+  $('pickTrack').hidden = !leader;
+  $('pickBack').hidden = gear.at === 0;
+  $('pickReuse').hidden = gear.at !== 0 || !gear.reuse;
+  $('pickOk').textContent = gear.at === LAST_PAGE ? '✓ 準備好' : '確定，下一項 ▶';
 }
 
-function openGarage() {
-  show('garage');
-  renderGarage();
-  startGarageView();
-}
-
-function setupGarage() {
-  for (const s of STATS) {
-    const row = el('div', 'stat');
-    row.dataset.stat = s.key;
-    const bar = el('div', 'bar');
-    bar.append(el('i'));
-    row.append(el('span', '', s.name), bar, el('b'));
-    $('statBars').append(row);
+function setupRemote() {
+  for (const b of document.querySelectorAll('[data-act]')) {
+    b.addEventListener('click', () => {
+      sendRaw({ t: 'gear', act: b.dataset.act, at: state.lobby?.gear?.at });
+      buzz(15);
+    });
   }
-  for (const slot of SLOTS) {
-    const b = el('button', '', SLOT_NAMES[slot]);
-    b.type = 'button';
-    b.dataset.slot = slot;
-    b.setAttribute('role', 'tab');
-    b.addEventListener('click', () => openTab(slot));
-    $('garageTabs').append(b);
-  }
-  $('garageNext').addEventListener('click', () => openTab(SLOTS[SLOTS.indexOf(state.tab) + 1]));
-  $('garageDone').addEventListener('click', () => sendRaw({ t: 'ready', on: true }));
-  $('garageBack').addEventListener('click', () => sendStep(-1));
-  $('editGear').addEventListener('click', () => sendRaw({ t: 'ready', on: false }));
-  $('garageRandom').addEventListener('click', () => setLoadout(randomLoadout()));
-  renderGarage();
+  $('pickTrack').addEventListener('click', () => sendStep(-1));
+  $('editGear').addEventListener('click', () => sendRaw({ t: 'gear', act: 'edit' }));
 }
 
 // ---------- 大廳 ----------
@@ -340,14 +253,12 @@ const LEADER_TITLES = { join: '人都到齊了嗎？', speed: '選速度', track
 
 function renderLobby(data) {
   const { step, leader, ready, settings } = data;
-  const fresh = state.lobby?.step !== step || state.view !== 'garage';
   state.lobby = data;
-  // 選配備的步驟：還沒按「準備好」的人都在車庫裡；已經在裡面的不要重開
+  if (data.gear) keepLoadout(data.gear.loadout);
   if (step === 'gear' && !ready) {
-    if (fresh) {
-      state.tab = SLOTS[0];
-      openGarage();
-    } else renderGarageHead();
+    if (!data.gear) return; // 電腦還沒收到上次的搭配，馬上會再送一次
+    show('remote');
+    renderRemote(data);
     return;
   }
   show('lobby');
@@ -358,7 +269,8 @@ function renderLobby(data) {
     ? `${data.readyCount} / ${data.count} 人準備好了`
     : `目前 ${data.count} 位玩家${!leader && step === 'join' ? '，等待隊長開始…' : ''}`;
   $('choiceText').textContent = step === 'join' ? '' : `${CLASSES[cc].name}・${track?.name ?? ''}・${settings.laps} 圈`;
-  $('garageSummary').hidden = $('editGear').hidden = step !== 'gear';
+  $('gearSummary').textContent = SLOTS.map((slot) => optionOf(slot).name).join('・');
+  $('gearSummary').hidden = $('editGear').hidden = step !== 'gear';
   $('leaderPanel').hidden = !leader;
   // 隊長選東西時把其他文字收起來，小手機不用捲動就按得到「下一步」
   const choosing = leader && (step === 'speed' || step === 'track');
@@ -661,7 +573,7 @@ document.addEventListener('visibilitychange', () => {
 
 setupJoin();
 setupLobby();
-setupGarage();
+setupRemote();
 setupPad();
 show('join');
 await guessRoom();

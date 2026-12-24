@@ -19,10 +19,19 @@ export async function goTo(leader, screen, step) {
   await leader.waitForFunction((s) => window.__pad.lobby?.step === s, step);
 }
 
+/** 用手機把角色、車身、引擎、輪胎、滑翔翼一項一項按過去，最後按「準備好」 */
+export async function finishGear(phone) {
+  await phone.waitForFunction(() => window.__pad.lobby?.gear);
+  for (let at = await phone.evaluate(() => window.__pad.lobby.gear.at); at < 5; at++) {
+    await phone.waitForFunction((n) => window.__pad.lobby?.gear?.at === n, at);
+    await phone.click('#pickOk');
+  }
+}
+
 /** 走到選配備，所有人按「準備好」就開賽 */
 export async function startRace(screen, phones) {
   await goTo(phones[0], screen, 'gear');
-  for (const p of phones) await p.click('#garageDone');
+  for (const p of phones) await finishGear(p);
   await screen.waitForFunction(() => window.__party.phase === 'race');
 }
 

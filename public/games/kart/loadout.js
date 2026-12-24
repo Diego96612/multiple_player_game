@@ -75,6 +75,11 @@ export const SLOTS = Object.freeze(['char', 'body', 'engine', 'tyre', 'glider'])
 export const SLOT_NAMES = Object.freeze({ char: '角色', body: '車身', engine: '引擎', tyre: '輪胎', glider: '滑翔翼' });
 export const optionsOf = (slot) => (slot === 'char' ? CHARACTERS : PARTS[slot]);
 
+/** 把加減寫成一行字，例如「加速+1 重量-1」 */
+export const effectText = (stats) => STATS.filter((s) => stats[s.key])
+  .map((s) => `${s.name}${stats[s.key] > 0 ? '+' : ''}${stats[s.key]}`)
+  .join(' ') || '各項持平';
+
 /** 加總全部是 0：手感和沒有配備時完全一樣 */
 export const DEFAULT_LOADOUT = Object.freeze({ char: 'bear', body: 'top', engine: 'stock', tyre: 'balloon', glider: 'kite' });
 

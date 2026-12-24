@@ -3,7 +3,7 @@
 import { cleanLoadout } from './loadout.js';
 
 // 同一組配備和畫質共用幾何；dispose 只會釋放顯示卡上的副本，下次畫會自動重傳
-// 快取有上限（最久沒用的先丟），在車庫怎麼逛記憶體都不會一直長
+// 快取有上限（最久沒用的先丟），選車時怎麼換記憶體都不會一直長
 /** low 要放得下 50 台車的比賽；精細版一組約 0.6 MB，只留常用的 */
 export const CACHE_LIMIT = Object.freeze({ low: 64, high: 24 });
 const cache = { low: new Map(), high: new Map() };
