@@ -154,6 +154,59 @@ test('比賽中加入的人先觀戰；斷線重連拿回同一台車；主畫�
   for (const p of [screen, a, late]) await p.context().close();
 });
 
+test('每次掃碼進派對都先問名字，大廳裡也能改名字', async () => {
+  const screen = await openScreen();
+  const url = await scanQr(screen);
+  const phone = await openPhone(url, '阿明');
+  await phone.waitForSelector('#lobbyView:not([hidden])');
+  const names = () => screen.evaluate(() => [...document.querySelectorAll('#playerList li')].map((li) => li.textContent));
+  const shows = (name) => screen.waitForFunction((n) => [...document.querySelectorAll('#playerList li')].some((li) => li.textContent.includes(n)), name);
+  await shows('阿明');
+
+  // 同一支手機重新掃碼（新分頁）：先停在名字欄位，帶著上次的名字，可以改
+  const again = await phone.context().newPage();
+  await again.goto(url);
+  await again.waitForSelector('#joinView:not([hidden])');
+  await again.waitForTimeout(400);
+  assert.equal(await again.isVisible('#joinView'), true, '不可以自動跳過');
+  assert.equal(await again.inputValue('#nameInput'), '阿明');
+  await phone.close();
+  await again.fill('#nameInput', '閃電明');
+  await again.click('#joinBtn');
+  await shows('閃電明');
+
+  // 大廳改名字：打字時不會被大廳更新切走，也可以取消
+  await again.click('#renameBtn');
+  await again.fill('#nameInput', '打到一半');
+  await screen.evaluate(() => window.__party.syncLobby?.());
+  const friend = await openPhone(url, '朋友'); // 有人加入，大廳會更新
+  await again.waitForFunction(() => window.__pad.lobby.count === 2);
+  assert.equal(await again.isVisible('#joinView'), true);
+  assert.equal(await again.inputValue('#nameInput'), '打到一半');
+  await again.click('#renameCancel');
+  assert.equal(await again.textContent('#meName'), '閃電明');
+  await again.click('#renameBtn');
+  await again.fill('#nameInput', '甩尾王');
+  await again.click('#joinBtn');
+  await again.waitForSelector('#lobbyView:not([hidden])');
+  await shows('甩尾王');
+  assert.equal((await names()).length, 2, '改名字不會多出一個人');
+
+  // 名字空白不能加入；重新整理會自動回到房間
+  await again.click('#renameBtn');
+  await again.fill('#nameInput', '  ');
+  await again.click('#joinBtn');
+  assert.match(await again.textContent('#joinError'), /名字/);
+  await again.reload();
+  await again.waitForSelector('#lobbyView:not([hidden])');
+  assert.equal(await again.textContent('#meName'), '甩尾王');
+
+  assert.deepEqual(errors, []);
+  await friend.context().close();
+  await again.context().close();
+  await screen.context().close();
+});
+
 test('沒帶房間代碼的網址也能加入；錯誤代碼會顯示提示', async () => {
   const screen = await openScreen();
   const code = await screen.evaluate(() => window.__party.code);

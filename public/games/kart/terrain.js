@@ -381,6 +381,20 @@ export function naturalHeight(track, x, y) {
   return h;
 }
 
+/** 這個位置落在哪些路面上，回傳最低的那一段有多高；髮夾彎內側會同時很靠近高低不同的兩段路 */
+function lowestRoad(track, x, y, index) {
+  const { pts, n } = track;
+  let low = Infinity;
+  for (let k = -36; k <= 36; k++) {
+    const p = pts[(index + k + n) % n];
+    if (p.bridge || p.tunnel) continue;
+    const dx = x - p.x;
+    const dy = y - p.y;
+    if (Math.abs(dy * p.nx - dx * p.ny) < 7 && Math.abs(dx * p.nx + dy * p.ny) < track.width / 2 + 2) low = Math.min(low, p.z);
+  }
+  return low;
+}
+
 function terrainAt(track, x, y, landmarks, known) {
   const half = track.width / 2;
   const { d, index, z } = known ?? groundDistance(track, x, y);
@@ -395,6 +409,7 @@ function terrainAt(track, x, y, landmarks, known) {
   // 橋頭的山坡削到橋面以下
   const over = trackDistance(track, x, y);
   if (track.pts[over.index].bridge && over.d < half + 60) h = Math.min(h, lerp(over.z - 6, Math.max(h, over.z), smooth(half + 14, half + 60, over.d)));
+  if (d < half + 2) h = Math.min(h, lowestRoad(track, x, y, index));
   // 路面正下方的土往下壓，才不會從柏油裡冒出來
   return h - 3.5 * smooth(half + 3, half - 14, d) - 0.25 * smooth(half + 60, half + 20, d);
 }

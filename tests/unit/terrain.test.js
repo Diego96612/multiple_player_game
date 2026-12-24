@@ -39,7 +39,10 @@ test('土不會從路面冒出來，路肩緊貼著路', () => {
         const h = groundHeight(track, p.x + p.nx * k * half, p.y + p.ny * k * half);
         assert.ok(h <= p.z + 0.01, `${track.id} 第 ${i} 點冒出 ${h - p.z}`);
         if (Math.abs(k) === 1 && !p.wall && !track.pts[(i + 8) % track.n].wall && !track.pts[(i - 8 + track.n) % track.n].wall) {
-          assert.ok(h > p.z - 6, `${track.id} 第 ${i} 點的路肩懸空 ${p.z - h}`);
+          // 急彎最內側，路邊會疊在下面那段路上，看到的是路面，不算懸空
+          const [x, y] = [p.x + p.nx * k * half, p.y + p.ny * k * half];
+          const onRoad = track.pts.some((q) => q.z < p.z && q.z > h - 1 && Math.abs((x - q.x) * q.nx + (y - q.y) * q.ny) < half + 2 && Math.abs((x - q.x) * q.ny - (y - q.y) * q.nx) < 7);
+          assert.ok(onRoad || h > p.z - 6, `${track.id} 第 ${i} 點的路肩懸空 ${p.z - h}`);
         }
       }
     });

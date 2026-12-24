@@ -26,11 +26,10 @@ function heaviest(quality) {
 test('userData 和原本的車一樣，另外有滑翔翼、輪子、名牌高度', () => {
   const root = kart();
   const u = root.userData;
-  for (const key of ['shadow', 'body', 'flame', 'sparks', 'sparkMat', 'shield', 'paint', 'glider']) assert.ok(u[key], key);
-  assert.equal(u.sparks.length, 2);
+  for (const key of ['shadow', 'body', 'flame', 'shield', 'paint', 'glider']) assert.ok(u[key], key);
   assert.deepEqual(u.wheels, []);
   assert.ok(u.height > 30);
-  for (const o of [u.flame, u.shield, u.glider, ...u.sparks]) assert.equal(o.visible, false);
+  for (const o of [u.flame, u.shield, u.glider]) assert.equal(o.visible, false);
   assert.equal(u.paint.color.getHexString(), 'ff0000');
   assert.ok(buildKart(THREE).userData.body, '沒給參數也能建');
 });

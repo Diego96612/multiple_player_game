@@ -5,6 +5,7 @@ import { buildScenery, MOOD } from './scenery.js';
 import { softSpot } from './textures.js';
 import { fadeNear } from './parts.js';
 import { buildKart } from './kart-models.js';
+import { createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
 import { effectModels, flyingModels, trapModels } from './item-models.js';
 
@@ -192,9 +193,14 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
     karts.set(p.id, mesh);
   }
 
+  const kartFx = createKartFx(THREE, { quality, deco: track.theme.deco, players });
+  scene.add(kartFx.group);
+  const placeOf = (id) => karts.get(id)?.position;
+
   return {
     scene,
     karts,
+    fx: kartFx,
     groundAt,
     /** 標籤顯示在哪些 layer：分割畫面時，自己畫面裡不顯示自己的名字 */
     setLabelLayers(slotOf) {
@@ -310,13 +316,15 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         u.body.rotation.y = -(k.spinAngle || 0);
         u.body.position.y = k.spinAngle ? Math.abs(Math.sin(k.spinAngle * 0.5)) * 6 : 0;
         u.flame.visible = !!k.boost;
-        if (k.boost) u.flame.scale.set(1, 0.8 + Math.sin(time * 50) * 0.25, 1);
-        const sparkOn = k.drift >= 0;
-        for (const s of u.sparks) {
-          s.visible = sparkOn;
-          if (sparkOn) s.scale.setScalar(0.7 + Math.random() * 0.8);
-        }
-        if (sparkOn) u.sparkMat.color.set(k.drift === 2 ? 0xff8a1a : k.drift === 1 ? 0x3dc8ff : 0xffffff);
+        if (k.boost) u.flame.scale.set(0.95 + Math.sin(time * 61) * 0.22 + Math.sin(time * 37) * 0.12, 1, 1);
+        // 轉彎時車身往外傾，甩尾更明顯
+        let swing = k.angle - (u.angle ?? k.angle);
+        swing = Math.atan2(Math.sin(swing), Math.cos(swing)) / Math.max(1 / 240, time - (u.time ?? time - 1 / 60));
+        u.angle = k.angle;
+        u.time = time;
+        const tilt = Math.max(-0.2, Math.min(0.2, swing * (k.drift >= 0 ? 0.075 : 0.05)));
+        u.tilt = (u.tilt ?? 0) + (tilt - (u.tilt ?? 0)) * 0.15;
+        u.body.rotation.x = k.spinAngle ? 0 : u.tilt;
         u.shield.visible = !!(k.shield || k.cloak);
         if (k.cloak) u.shield.material.color.setHSL(0.56 + Math.sin(time * 2.4) * 0.17, 0.9, 0.62); // 極光：綠、藍、紫之間慢慢變
         else if (u.wasCloak) u.shield.material.color.set(0x78dcff);
@@ -334,6 +342,8 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         u.paint.transparent = !k.connected;
         u.paint.opacity = k.connected ? 1 : 0.45;
       }
+
+      kartFx.update(view.karts, placeOf, time);
 
       // 震波：從車子往外擴散的光圈
       const seen = new Set(waves.map(([, id]) => id));
@@ -386,13 +396,14 @@ const lerpTo = (a, b, t) => a + (b - a) * t;
 
 /** 速度越快，鏡頭拉越遠、看越廣，才來得及反應 */
 export function cameraFor(cc) {
-  return cc === 300 ? { fov: 3, view: { dist: 71, look: 56, follow: 6 } } : { fov: 0, view: {} };
+  return cc === 300 ? { fov: 3, view: { dist: 71, look: 56, follow: 4.8 } } : { fov: 0, view: {} };
 }
 
 /** 跟在車子後面的鏡頭 */
 export function createChaseCamera(THREE, fov = 70) {
   const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 3, 7000);
   cam.userData.yaw = null;
+  cam.userData.fov = fov;
   return cam;
 }
 
@@ -402,13 +413,20 @@ export function createChaseCamera(THREE, fov = 70) {
  * @param {{x:number,y:number,angle:number,speed:number}} kart
  * @param {number} dt
  */
-export function updateChaseCamera(cam, kart, dt, { dist = 66, height = 41, look = 45, follow = 5, groundAt = null } = {}) {
+export function updateChaseCamera(cam, kart, dt, { dist = 66, height = 41, look = 45, follow = 4, groundAt = null } = {}) {
   const ud = cam.userData;
   if (ud.yaw == null) ud.yaw = kart.angle;
   let d = kart.angle - ud.yaw;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   ud.yaw += d * Math.min(1, dt * follow);
+  // 加速時視野瞬間拉寬，衝刺感更強
+  const rush = kart.boost || kart.boostTime > 0 ? 1 : 0;
+  ud.rush = (ud.rush ?? 0) + (rush - (ud.rush ?? 0)) * Math.min(1, dt * (rush ? 9 : 3.5));
+  if (ud.fov) {
+    cam.fov = ud.fov + ud.rush * 9;
+    cam.updateProjectionMatrix();
+  }
   const back = dist + Math.min(25, Math.max(0, kart.speed) * 0.05);
   const cx = Math.cos(ud.yaw);
   const cz = Math.sin(ud.yaw);

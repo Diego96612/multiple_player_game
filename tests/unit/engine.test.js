@@ -231,11 +231,15 @@ test('整圈都有護欄：從任何地方往外衝，加速或飛起來都越�
           const wall = walls[lateral < 0 ? 0 : 1];
           assert.ok(near.dist < Math.max(wall[near.seg], wall[(near.seg + 1) % track.n]), `${track.id} 第 ${seg} 點衝出護欄 ${near.dist}`);
         }
-        assert.ok(Math.abs(k.progress - seg) < 60, '沒有跳到別段路');
+        assert.ok(Math.abs(k.progress - seg) < 75, '沒有跳到別段路'); // 髮夾彎內側繞得快，會多跑幾格
         assert.ok(at === (side < 0 ? 0 : 1));
       }
     }
   }
+});
+
+test('賽道夠寬：每條至少有車身的 6 倍寬', () => {
+  for (const track of TRACKS) assert.ok(track.width >= 170 && track.width >= CONFIG.kartRadius * 2 * 6, `${track.id} ${track.width}`);
 });
 
 test('護欄不會擋到別段路，也不會突然凸出來', () => {
@@ -534,10 +538,10 @@ test('轉向：輕點只微調，按住漸漸轉過去，放開很快回正，�
     return { deg: (k.angle * 180) / Math.PI, wheel: k.wheel };
   };
   const tap = turn(CONFIG.maxSpeed, 6);
-  assert.ok(tap.deg > 3 && tap.deg < 10, `輕點 0.1 秒轉了 ${tap.deg} 度`);
+  assert.ok(tap.deg > 1 && tap.deg < 5, `輕點 0.1 秒轉了 ${tap.deg} 度`);
   assert.equal(tap.wheel, 0);
   const hold = turn(CONFIG.maxSpeed, 30);
-  assert.ok(hold.deg > 45 && hold.deg < 65, `按住 0.5 秒轉了 ${hold.deg} 度`);
+  assert.ok(hold.deg > 25 && hold.deg < 42, `按住 0.5 秒轉了 ${hold.deg} 度`);
   assert.ok(CONFIG.turnRateFast < CONFIG.turnRate);
 });
 

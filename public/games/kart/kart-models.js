@@ -440,6 +440,47 @@ function geometriesFor(THREE, loadout, low) {
   return found;
 }
 
+/** 兩支排氣管的火焰：外層橘紅、內層亮白，尖端朝後（-x） */
+function flameGeometry(THREE, sides) {
+  const pos = [];
+  const col = [];
+  for (const z of [-5, 5]) {
+    for (const [radius, length, rim, tip] of [[4.6, 26, [1, 0.42, 0.08], [1, 0.08, 0.05]], [2.6, 15, [1, 0.96, 0.8], [1, 0.72, 0.2]]]) {
+      for (let i = 0; i < sides; i++) {
+        const [a, b] = [(i / sides) * Math.PI * 2, ((i + 1) / sides) * Math.PI * 2];
+        pos.push(0, Math.cos(a) * radius, z + Math.sin(a) * radius, -length, 0, z, 0, Math.cos(b) * radius, z + Math.sin(b) * radius);
+        col.push(...rim, 0.95, ...tip, 0, ...rim, 0.95);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  return geo;
+}
+
+let skyMap = null;
+/** 烤漆反射用的假天空：上亮下暗，中間有兩條燈管一樣的亮帶 */
+function reflection(THREE) {
+  if (skyMap) return skyMap;
+  const [w, h] = [64, 32];
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const up = y / (h - 1); // 0 在下面
+    for (let x = 0; x < w; x++) {
+      const lamp = (up > 0.66 && up < 0.74) || (up > 0.84 && up < 0.89) ? 120 : 0;
+      const v = Math.min(255, (up < 0.5 ? 26 + up * 60 : 96 + up * 90) + lamp);
+      data.set([v * 0.94, v * 0.97, v, 255], (y * w + x) * 4);
+    }
+  }
+  skyMap = new THREE.DataTexture(data, w, h);
+  skyMap.mapping = THREE.EquirectangularReflectionMapping;
+  skyMap.magFilter = skyMap.minFilter = THREE.LinearFilter;
+  skyMap.colorSpace = THREE.SRGBColorSpace;
+  skyMap.needsUpdate = true;
+  return skyMap;
+}
+
 /** 特效用的幾何（所有車共用） */
 function effectsFor(THREE, low) {
   const key = `fx|${low}`;
@@ -447,8 +488,7 @@ function effectsFor(THREE, low) {
   if (found) return found;
   found = {
     shadow: new THREE.PlaneGeometry(52, 38),
-    flame: new THREE.ConeGeometry(4.5, 18, low ? 5 : 10),
-    spark: low ? new THREE.OctahedronGeometry(2.8) : new THREE.SphereGeometry(2.6, 8, 6),
+    flame: flameGeometry(THREE, low ? 5 : 12),
     shield: low ? new THREE.IcosahedronGeometry(27, 1) : new THREE.SphereGeometry(27, 18, 14),
   };
   effects.set(key, found);
@@ -469,8 +509,12 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   root.add(body);
 
   // 只有車身色的材質每台獨立（斷線時要變半透明）
-  const paint = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
-  const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // 精細版的車是亮面烤漆，會反射天空；手機用簡單的材質
+  const shiny = (strength, more) => (low
+    ? new THREE.MeshLambertMaterial(more)
+    : new THREE.MeshPhongMaterial({ ...more, specular: 0x9a9a9a, shininess: 70, envMap: reflection(THREE), combine: THREE.MixOperation, reflectivity: strength }));
+  const paint = shiny(0.3, { color, side: THREE.DoubleSide });
+  const solid = shiny(0.07, { vertexColors: true });
   const paintMesh = new THREE.Mesh(geo.paint, paint);
   paintMesh.name = 'kart-paint';
   const detailMesh = new THREE.Mesh(geo.detail, solid);
@@ -486,26 +530,16 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   shadow.renderOrder = 3;
   root.add(shadow);
 
-  const flame = new THREE.Mesh(fx.flame, new THREE.MeshBasicMaterial({ color: 0xffa31a, transparent: true, opacity: 0.9 }));
-  flame.rotation.z = Math.PI / 2; // 尖端朝後（-x）
-  flame.position.set(-27, 9, 0);
+  const flame = new THREE.Mesh(fx.flame, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+  flame.position.set(-24, 9, 0);
   flame.visible = false;
   body.add(flame);
-
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const sparks = [-13, 13].map((z) => {
-    const s = new THREE.Mesh(fx.spark, sparkMat);
-    s.position.set(-14, 2.5, z);
-    s.visible = false;
-    body.add(s);
-    return s;
-  });
 
   const shield = new THREE.Mesh(fx.shield, new THREE.MeshBasicMaterial({ color: 0x78dcff, transparent: true, opacity: 0.22, depthWrite: false }));
   shield.position.y = 14;
   shield.visible = false;
   root.add(shield);
 
-  root.userData = { shadow, body, flame, sparks, sparkMat, shield, paint, glider, wheels: [], height: 41 };
+  root.userData = { shadow, body, flame, shield, paint, glider, wheels: [], height: 41 };
   return root;
 }

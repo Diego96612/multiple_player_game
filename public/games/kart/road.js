@@ -73,7 +73,7 @@ function buildPads({ THREE, track, clock, group, neon }) {
     const p = track.pts[seg];
     return { x: p.x + p.nx * lane, y: p.y + p.ny * lane, h: p.z + 0.9, rot: -p.angle, tilt: slopeAt(track, seg) };
   });
-  const geo = new THREE.PlaneGeometry(54, 50).rotateX(-Math.PI / 2);
+  const geo = new THREE.PlaneGeometry(68, 64).rotateX(-Math.PI / 2);
   // 貼圖的箭頭尖端朝 -u，轉成朝車子前進的 +x
   geo.attributes.uv.array.forEach((v, k, a) => { if (k % 2 === 0) a[k] = 1 - v; });
   group.add(instances(THREE, geo, mat, list, { shadow: false, name: 'pads' }));

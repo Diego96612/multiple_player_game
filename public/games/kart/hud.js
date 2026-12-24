@@ -60,6 +60,31 @@ function drawSpare(ctx, race, layer, rect, humans) {
   });
 }
 
+/** 加速時畫面四周的速度線；中間留空，不擋視線 */
+function speedLines(ctx, cell, time) {
+  const cx = cell.x + cell.w / 2;
+  const cy = cell.y + cell.h * 0.46;
+  const beat = Math.floor(time * 24);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cell.x, cell.y, cell.w, cell.h);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
+  for (let i = 0; i < 34; i++) {
+    const seed = Math.abs(Math.sin((i + 1) * 127.1 + beat * 311.7) * 43758.5453) % 1;
+    const a = ((i + seed) / 34) * Math.PI * 2;
+    const near = 0.56 + seed * 0.24; // 從多靠近中心的地方開始
+    const w = 0.01 + seed * 0.016;
+    const at = (r, t) => [cx + Math.cos(t) * r * cell.w * 0.62, cy + Math.sin(t) * r * cell.h * 0.72];
+    ctx.beginPath();
+    ctx.moveTo(...at(near, a));
+    ctx.lineTo(...at(1.5, a - w));
+    ctx.lineTo(...at(1.5, a + w));
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {any} race
@@ -83,6 +108,8 @@ export function drawSplitHud(ctx, race, layout, humanIds, view, time, toasts, la
     ctx.strokeStyle = k.color;
     ctx.lineWidth = 4;
     ctx.strokeRect(cell.x + 2, cell.y + 2, cell.w - 4, cell.h - 4);
+
+    if (k.boostTime > 0) speedLines(ctx, cell, time);
 
     // 左上：名字
     ctx.font = `900 ${Math.round(26 * s + 6)}px ${FONT}`;

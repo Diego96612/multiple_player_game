@@ -82,7 +82,8 @@ input {
   padding: 14px 22px;
 }
 .me-dot { width: 30px; height: 30px; border-radius: 50%; background: var(--me); }
-.me-name { font-size: 28px; font-weight: 900; }
+.me-name { font-size: 28px; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
+.me-card .ghost { padding: 8px 12px; font-size: 15px; white-space: nowrap; }
 .lobby-text { font-size: 20px; color: var(--muted); }
 .tip { color: var(--muted); font-size: 14px; }
 
@@ -111,6 +112,7 @@ input {
 #lobbyView.choosing .me-dot { width: 18px; height: 18px; }
 #lobbyView.choosing .cc-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #lobbyView.choosing .cc-btns button { padding: 10px; }
+#lobbyView.choosing .cc-btns strong { font-size: 20px; }
 .ghost { padding: 14px 18px; border-radius: 14px; border: 2px solid var(--line); background: transparent; color: var(--text); font-weight: 700; }
 .panel { display: flex; flex-direction: column; gap: 10px; }
 .cc-btns { display: flex; flex-direction: column; gap: 8px; }

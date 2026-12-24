@@ -118,7 +118,7 @@ export function createGearView(THREE) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     const list = [...cars.values()];
-    for (const car of list) if (!car.held) car.angle += dt * 0.7;
+    for (const car of list) if (!car.held) car.angle += dt * 0.4;
     for (let i = 0; i < Math.min(PER_FRAME, list.length); i++) draw(list[turn++ % list.length]);
     stats.frames++;
     stats.triangles = renderer.info.render.triangles;

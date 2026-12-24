@@ -15,11 +15,11 @@ export const CONFIG = {
   reverseMax: 90,
   coastDecel: 170,
   offroadFactor: 0.45,
-  turnRate: 2.6, // 低速時每秒最多轉幾弧度
-  turnRateFast: 2.15, // 全速時更穩，不會一按就轉太多
-  steerIn: 7, // 方向盤打到底約 0.14 秒，輕點一下只會微調
-  steerOut: 12, // 放開按鈕回正比較快
-  driftTurnRate: 3.3,
+  turnRate: 1.95, // 低速時每秒最多轉幾弧度
+  turnRateFast: 1.45, // 全速時更穩，不會一按就轉太多
+  steerIn: 4, // 方向盤打到底約 0.25 秒，輕點一下只會微調
+  steerOut: 10, // 放開按鈕回正比較快
+  driftTurnRate: 2.45,
   gripNormal: 14,
   gripDrift: 3.2,
   kartRadius: 13,
@@ -44,7 +44,7 @@ export const CONFIG = {
   maxRaceTime: 600,
   trackWindow: 12,
   layerGap: 32, // 高度差超過這個值就算在不同層，碰不到彼此
-  padSize: 27, // 加速帶的半徑
+  padSize: 34, // 加速帶的半徑
   padBoost: 0.75,
   jumpSpeed: 170, // 低於這個速度衝上跳台飛不起來
   jumpLift: 175,
@@ -188,7 +188,7 @@ export function makeBoxes(track) {
   for (const f of track.boxes) {
     const i = Math.floor(f * track.n) % track.n;
     const p = track.pts[i];
-    const count = 4;
+    const count = 5;
     // 最靠邊的那一格是連在一起的雙道具箱，左右輪流
     const twin = track.boxes.indexOf(f) % 2 ? 0 : count - 1;
     for (let c = 0; c < count; c++) {

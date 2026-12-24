@@ -29,6 +29,24 @@ const store = {
   },
 };
 
+// 這個分頁正在哪個房間裡：重新整理會自動回去，重新掃 QR Code（新分頁）則會再問一次名字
+const tab = {
+  get room() {
+    try {
+      return sessionStorage.getItem('party.in') || '';
+    } catch {
+      return '';
+    }
+  },
+  set room(code) {
+    try {
+      sessionStorage.setItem('party.in', code);
+    } catch {
+      // 無痕模式可能不能存，頂多重整後要再按一次加入
+    }
+  },
+};
+
 let cid = store.get('party.cid');
 if (!cid) {
   cid = makeId();
@@ -49,6 +67,7 @@ const state = {
   code: (params.get('room') || store.get('party.room')).toUpperCase().replace(/[^A-Z]/g, ''),
   name: store.get('party.name'),
   me: null,
+  renaming: false,
   view: 'join',
   lobby: null,
   autoGas: store.get('party.autoGas', '1') === '1',
@@ -96,6 +115,7 @@ async function startPhoneView(d) {
 
 function show(view) {
   state.view = view;
+  if (view !== 'join') state.renaming = false;
   if (view !== 'pad') stopPhoneView();
   for (const v of ['join', 'lobby', 'remote', 'pad', 'msg']) $(`${v}View`).hidden = v !== view;
 }
@@ -154,6 +174,16 @@ async function keepAwake() {
 }
 
 // ---------- 加入 ----------
+function showJoin(renaming = false) {
+  $('joinTitle').textContent = renaming ? '改名字' : '加入派對';
+  $('joinBtn').textContent = renaming ? '改好了' : '加入';
+  $('renameCancel').hidden = !renaming;
+  $('joinError').textContent = '';
+  $('nameInput').value = state.name;
+  show('join');
+  state.renaming = renaming;
+}
+
 function setupJoin() {
   $('nameInput').value = state.name;
   $('codeInput').value = state.code;
@@ -186,6 +216,16 @@ function setupJoin() {
   $('joinBtn').addEventListener('click', go);
   $('nameInput').addEventListener('keydown', (e) => e.key === 'Enter' && go());
   $('codeInput').addEventListener('keydown', (e) => e.key === 'Enter' && go());
+  // 點一下就全選，直接打新名字會蓋掉上次的
+  $('nameInput').addEventListener('focus', () => $('nameInput').select());
+  $('renameBtn').addEventListener('click', () => {
+    showJoin(true);
+    $('nameInput').focus();
+  });
+  $('renameCancel').addEventListener('click', () => {
+    show('lobby');
+    if (state.lobby) renderLobby(state.lobby);
+  });
 }
 
 async function guessRoom() {
@@ -255,6 +295,7 @@ function renderLobby(data) {
   const { step, leader, ready, settings } = data;
   state.lobby = data;
   if (data.gear) keepLoadout(data.gear.loadout);
+  if (state.renaming) return; // 正在打名字，不要把畫面切走
   if (step === 'gear' && !ready) {
     if (!data.gear) return; // 電腦還沒收到上次的搭配，馬上會再送一次
     show('remote');
@@ -519,6 +560,7 @@ function connect() {
       case 'joined':
         retry = 0;
         state.me = msg.player;
+        tab.room = state.code;
         document.documentElement.style.setProperty('--me', msg.player.color);
         $('meName').textContent = msg.player.name;
         overlay(msg.screenOnline ? '' : '主畫面離線中，等它回來…');
@@ -535,12 +577,14 @@ function connect() {
       case 'error':
         state.stopped = true;
         overlay('');
-        show('join');
+        tab.room = '';
+        showJoin();
         $('codeRow').hidden = false;
         $('joinError').textContent = msg.code === 'NO_ROOM' ? '找不到這個房間，請重新掃描主畫面的 QR Code' : msg.code === 'ROOM_FULL' ? '房間已滿' : '無法加入';
         break;
       case 'room-closed':
         state.stopped = true;
+        tab.room = '';
         overlay('');
         message('👋', '房間已關閉', '主畫面已經離開，重新掃描新的 QR Code 就能再加入');
         break;
@@ -577,5 +621,5 @@ setupRemote();
 setupPad();
 show('join');
 await guessRoom();
-// 掃 QR Code 進來而且之前輸入過名字，就直接加入
-if (state.code && state.name && params.get('room')) $('joinBtn').click();
+// 同一個分頁重新整理：直接回到剛才的房間；重新掃 QR Code 進來則先確認這次的名字
+if (state.code && state.name && tab.room === state.code) $('joinBtn').click();

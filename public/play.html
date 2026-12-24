@@ -14,14 +14,15 @@
   <section id="joinView" class="view center" hidden>
     <div class="join-box">
       <div class="big-logo">🎮</div>
-      <h1>加入派對</h1>
-      <label class="lbl" for="nameInput">你的名字</label>
+      <h1 id="joinTitle">加入派對</h1>
+      <label class="lbl" for="nameInput">你這次要叫什麼名字？</label>
       <input id="nameInput" maxlength="12" autocomplete="nickname" placeholder="例如：阿明" enterkeyhint="go">
       <div id="codeRow">
         <label class="lbl" for="codeInput">房間代碼</label>
         <input id="codeInput" maxlength="6" autocapitalize="characters" placeholder="ABCD" class="code-input">
       </div>
       <button id="joinBtn" class="primary" type="button">加入</button>
+      <button id="renameCancel" class="ghost" type="button" hidden>不改了</button>
       <p id="joinError" class="error" role="alert"></p>
     </div>
   </section>
@@ -30,6 +31,7 @@
     <div class="me-card" id="meCard">
       <div class="me-dot"></div>
       <div class="me-name" id="meName"></div>
+      <button id="renameBtn" class="ghost" type="button">✏️ 改名字</button>
     </div>
     <h1 id="stepTitle" class="step-title"></h1>
     <p id="lobbyText" class="lobby-text">等待隊長開始…</p>

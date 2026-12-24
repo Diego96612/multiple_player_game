@@ -164,6 +164,7 @@ function drawStructures(ctx, track) {
     ctx.translate(p.x + p.nx * lane, p.y + p.ny * lane);
     ctx.rotate(p.angle);
     ctx.fillStyle = '#ff8a1f';
+    ctx.scale(1.26, 1.28);
     ctx.fillRect(-27, -25, 54, 50);
     ctx.fillStyle = '#ffec6e';
     for (const x of [-18, 2]) {

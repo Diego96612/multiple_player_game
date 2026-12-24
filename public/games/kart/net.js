@@ -38,6 +38,7 @@ export function viewFromRace(race) {
       connected: k.connected || k.bot,
       slip: k.slipTime > 0,
       wave: k.waveTime > 0,
+      offroad: k.offroad,
       cloak: k.cloakTime > 0,
       pilot: k.pilotTime > 0,
       storm: k.stormTime > 0,
@@ -69,7 +70,8 @@ export function encodeSnapshot(race) {
         (k.waveTime > 0 ? 128 : 0) |
         (k.cloakTime > 0 ? 256 : 0) |
         (k.pilotTime > 0 ? 512 : 0) |
-        (k.stormTime > 0 ? 1024 : 0);
+        (k.stormTime > 0 ? 1024 : 0) |
+        (k.offroad ? 2048 : 0);
       return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), ...(k.pull ? [k.pull.id] : [])];
     }),
     b: bitsOf(race.boxes),
@@ -97,6 +99,7 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     cloak: !!(a[6] & 256),
     pilot: !!(a[6] & 512),
     storm: !!(a[6] & 1024),
+    offroad: !!(a[6] & 2048),
     pull: a[10] ?? null,
     drift: ((a[6] >> 4) & 3) - 1,
     spinAngle: a[7] || 0,

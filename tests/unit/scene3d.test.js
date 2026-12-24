@@ -43,8 +43,6 @@ test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
   assert.ok(Math.abs(mesh.rotation.y + k.angle) < 1e-9);
   assert.equal(mesh.userData.flame.visible, true);
   assert.equal(mesh.userData.shield.visible, true);
-  assert.ok(mesh.userData.sparks.every((s) => s.visible));
-  assert.equal(mesh.userData.sparkMat.color.getHex(), 0xff8a1a);
   const m2 = world.karts.get(2);
   assert.ok(Math.abs(m2.userData.body.rotation.y + 2) < 1e-9);
   assert.equal(m2.userData.paint.opacity, 0.45);
@@ -64,7 +62,6 @@ test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
   race.orbs.length = 0;
   k.drifting = 0;
   world.update(viewFromRace(race), 2);
-  assert.ok(mesh.userData.sparks.every((s) => !s.visible));
   const visibleTraps = world.scene.children.filter((c) => c.isMesh && c.visible && c.position.x === 50 && c.position.z === 60);
   assert.equal(visibleTraps.length, 0);
 });
@@ -146,7 +143,7 @@ test('手機上離太遠的車不畫名牌和影子，自己的名牌一直不�
 test('300cc 的鏡頭拉得比較遠、看得比較廣', () => {
   assert.deepEqual(cameraFor(150), { fov: 0, view: {} });
   const fast = cameraFor(300);
-  assert.ok(fast.fov > 0 && fast.view.dist > 66 && fast.view.follow > 5);
+  assert.ok(fast.fov > 0 && fast.view.dist > 66 && fast.view.follow > 4);
 });
 
 test('跟車鏡頭在車子後上方、看向車子前方，轉向時慢慢跟上', () => {
