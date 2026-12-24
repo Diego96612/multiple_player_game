@@ -2,7 +2,7 @@
 import { WORLD } from './tracks.js';
 import { ITEMS, standings } from './engine.js';
 import {
-  groundColor, groundDistance, groundHeight, lerp, safeOffset, smooth, trackInfo, treePositions, waterDepth,
+  groundColor, groundDistance, groundHeight, lerp, safeOffset, smooth, trackInfo, treePositions, waterDepth, barriers,
 } from './terrain.js';
 
 
@@ -84,6 +84,22 @@ function drawKerbs(ctx, track) {
       ctx.stroke();
     }
   }
+}
+
+/** 兩側護欄 */
+function drawBarriers(ctx, track) {
+  ctx.lineJoin = 'round';
+  barriers(track).forEach((wall, at) => {
+    const side = at ? 1 : -1;
+    for (const [w, color] of [[7, 'rgba(0,0,0,0.45)'], [4, track.theme.deco === 'neon' ? (at ? '#ff3df5' : '#30f2ff') : DECKS[track.theme.deco]]]) {
+      ctx.lineWidth = w;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      track.pts.forEach((p, i) => ctx.lineTo(p.x + p.nx * side * wall[i], p.y + p.ny * side * wall[i]));
+      ctx.closePath();
+      ctx.stroke();
+    }
+  });
 }
 
 function drawTreeTop(ctx, t) {
@@ -249,6 +265,7 @@ export function drawTrackLayer(track, scale = 1) {
   strokePath(ctx, pts);
   ctx.setLineDash([]);
   drawKerbs(ctx, track);
+  drawBarriers(ctx, track);
   drawStructures(ctx, track);
 
   for (const m of trackInfo(track).landmarks) drawLandmark(ctx, m, neon);

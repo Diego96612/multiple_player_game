@@ -3,6 +3,7 @@
 import { rampLift, surfaceHeight } from './terrain.js';
 import { buildScenery, MOOD } from './scenery.js';
 import { softSpot } from './textures.js';
+import { fadeNear } from './parts.js';
 import { buildKart } from './kart-models.js';
 import { cleanLoadout } from './loadout.js';
 import { effectModels, flyingModels, trapModels } from './item-models.js';
@@ -142,7 +143,8 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   // 道具箱
   const boxGeo = new THREE.BoxGeometry(14, 14, 14);
   const boxMeshes = [];
-  const boxMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, map: itemBoxTexture(THREE), emissive: 0x8844ff, transparent: true, opacity: 0.88 });
+  const boxMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, map: itemBoxTexture(THREE), emissive: 0x8844ff, transparent: true, opacity: 0.8 });
+  fadeNear(boxMat);
   const boxGroup = new THREE.Group();
   scene.add(boxGroup);
 
@@ -150,6 +152,7 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   const trapKinds = trapModels(THREE);
   const flyKinds = flyingModels(THREE);
   const fx = effectModels(THREE);
+  fadeNear(fx.coin.mat);
   const traps = { gum: [], frost: [] };
   const orbs = Object.fromEntries(Object.keys(flyKinds).map((kind) => [kind, []]));
   const drones = [];
@@ -383,7 +386,7 @@ const lerpTo = (a, b, t) => a + (b - a) * t;
 
 /** 速度越快，鏡頭拉越遠、看越廣，才來得及反應 */
 export function cameraFor(cc) {
-  return cc === 600 ? { fov: 5, view: { dist: 76, look: 60, follow: 6.5 } } : { fov: 0, view: {} };
+  return cc === 300 ? { fov: 3, view: { dist: 71, look: 56, follow: 6 } } : { fov: 0, view: {} };
 }
 
 /** 跟在車子後面的鏡頭 */

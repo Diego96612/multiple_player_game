@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { barriers } from '../../public/games/kart/terrain.js';
 import { TRACKS, getTrack, nearestOnTrack, buildTrack, SAMPLE_SPACING, WORLD } from '../../public/games/kart/tracks.js';
 import {
   CONFIG, ITEMS, makeRng, angleDiff, pickItem, gridSlot, createRace, step, setInput, useItem,
@@ -186,11 +187,12 @@ test('跑出賽道會變慢', () => {
   const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
   skipCountdown(race);
   const k = race.karts[0];
-  // 路環中間的大片草地，往前 240 單位都碰不到路
-  const near = nearestOnTrack(race.track, 300, 850);
-  Object.assign(k, { x: 300, y: 850, z: race.track.pts[near.seg].z, seg: near.seg });
-  k.angle = 0;
-  k.moveAngle = 0;
+  // 起跑直線旁邊、護欄裡面的草地
+  const p = race.track.pts[60];
+  const off = race.track.width / 2 + 8;
+  Object.assign(k, { x: p.x + p.nx * off, y: p.y + p.ny * off, z: p.z, seg: 60 });
+  k.angle = p.angle;
+  k.moveAngle = p.angle;
   setInput(race, 1, { gas: true });
   runSteps(race, 10);
   assert.ok(k.offroad);
@@ -198,16 +200,61 @@ test('跑出賽道會變慢', () => {
   assert.ok(k.speed <= CONFIG.maxSpeed * CONFIG.offroadFactor + 1);
 });
 
-test('離賽道太遠會被放回賽道', () => {
+test('整台在護欄外面會被放回賽道', () => {
   const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
   skipCountdown(race);
   const k = race.karts[0];
   k.x = 1100;
   k.y = 560;
-  const ev = runSteps(race, Math.ceil(CONFIG.lostRespawn * 60) + 5);
+  const ev = runSteps(race, 1);
   assert.ok(ev.some((e) => e.type === 'respawn'));
   const near = nearestOnTrack(race.track, k.x, k.y);
   assert.ok(near.dist < race.track.width / 2);
+});
+
+test('整圈都有護欄：從任何地方往外衝，加速或飛起來都越不過去', () => {
+  for (const track of TRACKS) {
+    const walls = barriers(track);
+    for (let seg = 5; seg < track.n; seg += 23) {
+      for (const [at, side] of [[0, -1], [1, 1]]) {
+        const race = createRace({ track, players: P(1), cc: 300, seed: 1 });
+        race.phase = 'race';
+        const k = race.karts[0];
+        const p = track.pts[seg];
+        const angle = p.angle + side * 1.2;
+        Object.assign(k, { x: p.x, y: p.y, z: p.z, seg, angle, moveAngle: angle, speed: 400, progress: seg, boostTime: 2, ...(seg % 2 ? { hop: 20, vz: 200 } : {}) });
+        setInput(race, 1, { gas: true });
+        for (let i = 0; i < 50; i++) {
+          assert.ok(!step(race).some((e) => e.type === 'respawn'), `${track.id} ${seg} 被重置`);
+          const near = nearestOnTrack(track, k.x, k.y, k.seg, 12);
+          const lateral = (k.x - near.x) * track.pts[near.seg].nx + (k.y - near.y) * track.pts[near.seg].ny;
+          const wall = walls[lateral < 0 ? 0 : 1];
+          assert.ok(near.dist < Math.max(wall[near.seg], wall[(near.seg + 1) % track.n]), `${track.id} 第 ${seg} 點衝出護欄 ${near.dist}`);
+        }
+        assert.ok(Math.abs(k.progress - seg) < 60, '沒有跳到別段路');
+        assert.ok(at === (side < 0 ? 0 : 1));
+      }
+    }
+  }
+});
+
+test('護欄不會擋到別段路，也不會突然凸出來', () => {
+  for (const track of TRACKS) {
+    const half = track.width / 2;
+    barriers(track).forEach((wall, at) => {
+      wall.forEach((w, i) => {
+        const p = track.pts[i];
+        assert.ok(w > half - 6 && w <= half + 26, `${track.id} ${i} ${w}`);
+        assert.ok(Math.abs(w - wall[(i + 1) % track.n]) <= 3.01);
+        const x = p.x + p.nx * w * (at ? 1 : -1);
+        const y = p.y + p.ny * w * (at ? 1 : -1);
+        track.pts.forEach((q, j) => {
+          const apart = Math.min(Math.abs(i - j), track.n - Math.abs(i - j));
+          if (apart > 14 && Math.abs(q.z - p.z) < 45) assert.ok(Math.hypot(q.x - x, q.y - y) > half - 6, `${track.id} ${i} 的護欄擋在 ${j} 的路上`);
+        });
+      });
+    });
+  }
 });
 
 test('撞到畫面邊界會被擋住', () => {
@@ -241,6 +288,7 @@ test('吃到道具箱會抽道具，抽完才拿得到，而且箱子會重生',
   const box = race.boxes[0];
   k.x = box.x;
   k.y = box.y;
+  k.seg = Math.floor(race.track.boxes[0] * race.track.n);
   const ev = runSteps(race, 1);
   assert.ok(ev.some((e) => e.type === 'roll'));
   assert.equal(box.active, false);
@@ -248,8 +296,7 @@ test('吃到道具箱會抽道具，抽完才拿得到，而且箱子會重生',
   const ev2 = runSteps(race, Math.ceil(CONFIG.itemRollTime * 60) + 1);
   assert.ok(ev2.some((e) => e.type === 'item'));
   assert.ok(Object.keys(ITEMS).includes(k.item));
-  k.x = 20;
-  k.y = 20;
+  Object.assign(k, { x: race.track.pts[110].x, y: race.track.pts[110].y, seg: 110, speed: 0 }); // 開走，不要又吃到
   runSteps(race, Math.ceil(CONFIG.boxRespawn * 60));
   assert.equal(box.active, true);
 });
@@ -481,6 +528,7 @@ test('轉向：輕點只微調，按住漸漸轉過去，放開很快回正，�
     Object.assign(k, { x: race.track.pts[60].x, y: race.track.pts[60].y, seg: 60, angle: 0, moveAngle: 0, speed });
     for (let i = 0; i < frames; i++) {
       setInput(race, 1, { gas: speed === CONFIG.maxSpeed, steer: i < hold ? 1 : 0 });
+      Object.assign(k, { x: race.track.pts[60].x, y: race.track.pts[60].y, seg: 60 }); // 只量轉向，不要撞到護欄
       step(race);
     }
     return { deg: (k.angle * 180) / Math.PI, wheel: k.wheel };
@@ -873,7 +921,7 @@ test('滑翔：下墜時滑翔翼托住車子，滑翔值高的飛比較遠', ()
   assert.ok(fly(0.45) > fly(1) * 1.15);
 });
 
-test('50cc、150cc、600cc：越快圈速越短，電腦都能跑完而且大多在路上', () => {
+test('50cc、150cc、300cc：越快圈速越短，電腦都能跑完而且大多在路上', () => {
   const lap = (cc, track) => {
     const race = createRace({ track, players: P(4, true), laps: 1, cc, seed: 5 });
     let off = 0;
@@ -887,8 +935,8 @@ test('50cc、150cc、600cc：越快圈速越短，電腦都能跑完而且大多
     return Math.min(...race.karts.map((k) => k.finishTime));
   };
   for (const track of TRACKS) {
-    const [slow, base, fast] = [50, 150, 600].map((cc) => lap(cc, track));
-    assert.ok(slow > base * 1.2 && base > fast * 1.3, `${track.id} ${slow} ${base} ${fast}`);
+    const [slow, base, fast] = [50, 150, 300].map((cc) => lap(cc, track));
+    assert.ok(slow > base * 1.2 && base > fast * 1.12, `${track.id} ${slow} ${base} ${fast}`);
   }
   assert.equal(createRace({ track: TRACKS[0], players: P(1) }).cfg.maxSpeed, CONFIG.maxSpeed, '150cc 就是原本的速度');
 });
@@ -938,7 +986,6 @@ test('被放回賽道時，多算的距離會扣掉', () => {
   k.lastGood = { x: track.pts[190].x, y: track.pts[190].y, seg: 190 };
   k.x += track.pts[200].nx * track.width * 1.5;
   k.y += track.pts[200].ny * track.width * 1.5;
-  k.lostTime = CONFIG.lostRespawn;
   assert.ok(runSteps(race, 1).some((e) => e.type === 'respawn'));
   assert.equal(k.seg, 190);
   assert.equal(k.progress, 190);
@@ -966,5 +1013,5 @@ test('陷阱和飛行道具有數量上限；50cc 的最後倒數比較長', () 
   const grace = (cc) => createRace({ track: TRACKS[0], players: P(1), cc }).cfg.finishGrace;
   assert.ok(grace(50) > 40);
   assert.equal(grace(150), CONFIG.finishGrace);
-  assert.equal(grace(600), CONFIG.finishGrace);
+  assert.equal(grace(300), CONFIG.finishGrace);
 });

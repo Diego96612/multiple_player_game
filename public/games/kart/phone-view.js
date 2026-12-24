@@ -37,7 +37,7 @@ export function smoothKarts(snapKarts, shown, ahead, blend) {
  * @param {string} o.trackId
  * @param {Array<{id:number,name:string,color:string}>} o.players
  * @param {number} o.myId
- * @param {50|150|600} [o.cc]
+ * @param {50|150|300} [o.cc]
  */
 export async function createPhoneView({ canvas, trackId, players, myId, cc = 150 }) {
   const THREE = await import('/vendor/three/three.module.js');

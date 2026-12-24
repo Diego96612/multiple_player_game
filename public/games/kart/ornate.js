@@ -651,7 +651,7 @@ export function festoon(THREE, deco, w, fine = true) {
       light.push({ geo: lathe(THREE, [[1, 0], [4.6, 4], [3.4, 9], [0, 13]], 7), at: [0, 80, s * w], color: 0xfff0b8 });
     }
     // 兩道垂墜的三角旗
-    for (const [dx, dip] of [[-2, 16], [2, 25]]) {
+    for (const [dx, dip] of [[-2, 7], [2, 13]]) {
       for (let i = 0; i < 16; i++) {
         const f = ((i + 0.5) / 16) * 2 - 1;
         solid.push(...bothSides({ geo: petal(THREE, w * 0.1, 13, 0, [2, 3]), at: [dx, 77 - dip * (1 - f * f), f * w], rot: [Math.PI, Math.PI / 2, 0], color: [0xe8503a, 0xffd166, 0x2d8fc4, 0xffffff][i % 4] }));

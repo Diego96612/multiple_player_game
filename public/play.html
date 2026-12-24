@@ -31,41 +31,44 @@
       <div class="me-dot"></div>
       <div class="me-name" id="meName"></div>
     </div>
-    <button id="garageBtn" class="garage-btn" type="button">
-      <strong>🔧 車庫：挑角色和配備</strong>
-      <small id="garageSummary"></small>
-    </button>
+    <h1 id="stepTitle" class="step-title"></h1>
     <p id="lobbyText" class="lobby-text">等待隊長開始…</p>
-    <p id="ccText" class="tip"></p>
+    <p id="choiceText" class="tip"></p>
+    <p id="garageSummary" class="tip" hidden></p>
+    <button id="editGear" class="ghost" type="button" hidden>🔧 再改一下</button>
     <div id="leaderPanel" class="leader-panel" hidden>
-      <p class="lbl">你是隊長，選好就可以開始</p>
-      <div id="trackBtns" class="track-btns"></div>
-      <div class="steppers">
-        <div class="stepper"><span>圈數</span><button data-step="laps" data-d="-1" type="button">－</button><b id="lapsVal">3</b><button data-step="laps" data-d="1" type="button">＋</button></div>
-        <div class="stepper"><span>電腦</span><button data-step="bots" data-d="-1" type="button">－</button><b id="botsVal">0</b><button data-step="bots" data-d="1" type="button">＋</button></div>
+      <div data-panel="speed" class="panel">
+        <div id="ccBtns" class="cc-btns"></div>
+        <div class="steppers">
+          <div class="stepper"><span>圈數</span><button data-step="laps" data-d="-1" type="button">－</button><b id="lapsVal">3</b><button data-step="laps" data-d="1" type="button">＋</button></div>
+          <div class="stepper"><span>電腦</span><button data-step="bots" data-d="-1" type="button">－</button><b id="botsVal">0</b><button data-step="bots" data-d="1" type="button">＋</button></div>
+        </div>
+        <p class="lbl">畫面</p>
+        <div id="viewBtns" class="track-btns">
+          <button type="button" data-view="auto">自動</button>
+          <button type="button" data-view="split">電視分割</button>
+          <button type="button" data-view="phone">手機畫面</button>
+        </div>
       </div>
-      <p class="lbl">速度</p>
-      <div id="ccBtns" class="track-btns">
-        <button type="button" data-cc="50">50cc</button>
-        <button type="button" data-cc="150">150cc</button>
-        <button type="button" data-cc="600">600cc</button>
+      <div data-panel="track" class="panel">
+        <div id="trackBtns" class="track-btns"></div>
       </div>
-      <p class="lbl">畫面</p>
-      <div id="viewBtns" class="track-btns">
-        <button type="button" data-view="auto">自動</button>
-        <button type="button" data-view="split">電視分割</button>
-        <button type="button" data-view="phone">手機畫面</button>
+      <div class="nav-row">
+        <button id="backBtn" class="ghost" type="button">◀ 上一步</button>
+        <button id="nextBtn" class="primary" type="button">下一步 ▶</button>
+        <button id="startBtn" class="primary" type="button">🏁 直接開始</button>
       </div>
-      <button id="startBtn" class="primary" type="button">🏁 開始比賽</button>
     </div>
-    <p class="tip">比賽時手機橫拿比較好按</p>
+    <p id="padTip" class="tip">比賽時手機橫拿比較好按</p>
   </section>
 
   <section id="garageView" class="garage" hidden>
     <header class="garage-head">
-      <h2>我的車庫</h2>
-      <button id="garageRandom" type="button">🎲 隨機</button>
-      <button id="garageDone" class="done" type="button">完成</button>
+      <button id="garageBack" type="button" aria-label="回到選地圖" hidden>◀</button>
+      <h2 id="garageTitle"></h2>
+      <button id="garageRandom" type="button" aria-label="隨機搭配">🎲</button>
+      <button id="garageNext" type="button">下一項</button>
+      <button id="garageDone" class="done" type="button">準備好</button>
     </header>
     <div id="garageStage" class="garage-stage">
       <p id="garageNo3d" class="tip" hidden>這支手機無法顯示 3D，請看下面的說明和數值</p>

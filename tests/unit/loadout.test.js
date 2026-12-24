@@ -97,11 +97,11 @@ test('randomLoadout 一定合法，邊界亂數也不會出界', () => {
   assert.deepEqual(cleanLoadout(plain), plain);
 });
 
-test('速度等級：50、150、600', () => {
-  assert.deepEqual(Object.keys(CLASSES), ['50', '150', '600']);
+test('速度等級：50、150、300', () => {
+  assert.deepEqual(Object.keys(CLASSES), ['50', '150', '300']);
   assert.equal(cleanClass(50), 50);
-  assert.equal(cleanClass('600'), 600);
-  for (const bad of [undefined, null, 'abc', 200, {}, [50], true, 'constructor']) assert.equal(cleanClass(bad), 150);
+  assert.equal(cleanClass('300'), 300);
+  for (const bad of [undefined, null, 'abc', 200, 600, {}, [50], true, 'constructor']) assert.equal(cleanClass(bad), 150);
   assert.deepEqual(classConfig(150, CONFIG), {});
   assert.deepEqual(classConfig('whatever', CONFIG), {});
 
@@ -112,16 +112,16 @@ test('速度等級：50、150、600', () => {
   assert.equal(slow.gravity, CONFIG.gravity * 0.72 * 0.72);
   assert.equal(slow.overDecel, CONFIG.overDecel * 0.72);
 
-  const fast = classConfig(600, CONFIG);
-  assert.equal(fast.maxSpeed, CONFIG.maxSpeed * 1.65);
-  assert.equal(fast.accel, CONFIG.accel * 1.9);
-  assert.equal(fast.brakeDecel, CONFIG.brakeDecel * 1.9);
-  assert.equal(fast.overDecel, CONFIG.overDecel * 1.9);
-  assert.equal(fast.turnRateFast, CONFIG.turnRateFast * 1.3);
-  assert.equal(fast.gripDrift, CONFIG.gripDrift * 1.6);
-  assert.equal(fast.boostFactor, 1.25);
-  assert.equal(fast.orbTurn, CONFIG.orbTurn * 1.65);
+  const fast = classConfig(300, CONFIG);
+  assert.equal(fast.maxSpeed, CONFIG.maxSpeed * 1.3);
+  assert.equal(fast.accel, CONFIG.accel * 1.45);
+  assert.equal(fast.brakeDecel, CONFIG.brakeDecel * 1.45);
+  assert.equal(fast.overDecel, CONFIG.overDecel * 1.45);
+  assert.equal(fast.turnRateFast, CONFIG.turnRateFast * 1.15);
+  assert.equal(fast.gripDrift, CONFIG.gripDrift * 1.3);
+  assert.equal(fast.boostFactor, 1.3);
+  assert.equal(fast.orbTurn, CONFIG.orbTurn * 1.3);
   assert.ok(!('steerIn' in fast) && !('steerOut' in fast));
   for (const v of Object.values(fast)) assert.ok(Number.isFinite(v));
-  assert.ok(!('overDecel' in classConfig(600, { ...CONFIG, overDecel: undefined })));
+  assert.ok(!('overDecel' in classConfig(300, { ...CONFIG, overDecel: undefined })));
 });

@@ -11,12 +11,14 @@
   <main id="lobby" class="lobby" hidden>
     <header class="topbar">
       <div class="brand"><span class="logo">🎮</span> 派對主機</div>
+      <ol id="stepBar" class="step-bar" aria-label="步驟"></ol>
       <div class="top-actions">
         <button id="soundBtn" class="ghost" type="button">🔊 音效開</button>
         <button id="fullBtn" class="ghost" type="button">⛶ 全螢幕</button>
       </div>
     </header>
 
+    <div class="step step-join" data-step="join">
     <section class="join-card" aria-label="掃描加入">
       <h1>拿出手機掃描加入</h1>
       <div class="qr-wrap">
@@ -35,29 +37,19 @@
       </details>
     </section>
 
-    <section class="players-card" aria-label="玩家">
+      <section class="players-card" aria-label="玩家">
       <h2>玩家 <span id="playerCount" class="pill">0</span></h2>
       <ul id="playerList" class="player-list"></ul>
       <p id="emptyHint" class="hint">還沒有人加入，掃左邊的 QR Code 吧！人數沒有上限</p>
+      <p class="hint">第一位加入的是「隊長」，人到齊後由隊長按下一步</p>
     </section>
 
-    <section class="game-card" aria-label="遊戲設定">
-      <h2>🏎️ 旋風卡丁</h2>
-      <p class="hint">每支手機控制一台卡丁車，搶道具、甩尾加速，先跑完的贏</p>
-      <div class="field">
-        <span class="label">賽道</span>
-        <div id="trackList" class="track-list"></div>
-      </div>
-      <div class="field">
-        <label><span class="label">速度等級</span>
-          <select id="ccSelect">
-            <option value="50">50cc：慢慢開，適合新手</option>
-            <option value="150" selected>150cc：標準速度</option>
-            <option value="600">600cc：極速狂飆，高手限定</option>
-          </select>
-        </label>
-      </div>
-      <div class="field row">
+    </div>
+
+    <section class="step" data-step="speed" aria-label="選速度">
+      <h1>這場要跑多快？</h1>
+      <div id="ccList" class="cc-list"></div>
+      <div class="options">
         <label><span class="label">圈數</span>
           <select id="lapsSelect">
             <option value="1">1 圈</option>
@@ -69,20 +61,35 @@
         <label><span class="label">電腦玩家</span>
           <select id="botsSelect"></select>
         </label>
-      </div>
-      <div class="field">
-        <label><span class="label">畫面（第三人稱）</span>
+        <label><span class="label">畫面</span>
           <select id="viewSelect">
             <option value="auto" selected>自動：4 人以內電視分割，超過改手機畫面</option>
             <option value="split">一律電視分割</option>
             <option value="phone">一律手機畫面</option>
           </select>
         </label>
-        <p id="viewHint" class="hint"></p>
       </div>
-      <button id="startBtn" class="start" type="button" disabled>開始比賽</button>
-      <p class="hint">第一位加入的玩家是「隊長」，也能直接用手機開始</p>
+      <p id="viewHint" class="hint"></p>
     </section>
+
+    <section class="step" data-step="track" aria-label="選地圖">
+      <h1>去哪裡比賽？</h1>
+      <div id="trackList" class="track-list"></div>
+    </section>
+
+    <section class="step" data-step="gear" aria-label="選角色與配備">
+      <h1>用手機挑角色和配備</h1>
+      <p id="raceSummary" class="race-summary"></p>
+      <ul id="gearList" class="gear-list"></ul>
+    </section>
+
+    <footer class="step-nav">
+      <button id="backBtn" class="ghost" type="button">◀ 上一步</button>
+      <p id="stepHint" class="hint"></p>
+      <button id="nextBtn" class="start" type="button">下一步 ▶</button>
+      <button id="startBtn" class="start" type="button" hidden>🏁 直接開始</button>
+    </footer>
+    <aside id="lateJoin" class="late-join" hidden><img id="qrMini" alt="加入用 QR Code" width="120" height="120"><span>還想加入？<br>掃這裡</span></aside>
   </main>
 
   <section id="raceView" class="race-view" hidden>
@@ -94,7 +101,7 @@
     <h1>🏁 比賽結果</h1>
     <ol id="resultList" class="result-list"></ol>
     <p id="resultsHint" class="hint"></p>
-    <button id="againBtn" class="start" type="button">回到大廳</button>
+    <button id="againBtn" class="start" type="button">再來一場</button>
   </section>
 
   <div id="status" class="status" hidden></div>

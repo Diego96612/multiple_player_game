@@ -1,5 +1,5 @@
 // 道路本體與跨在路上的構造物：路面、路緣、橋、隧道、加速帶、跳台
-import { groundDistance, groundHeight, lerp, fbm, naturalHeight, rand, smooth, trackDistance, trackInfo } from './terrain.js';
+import { barriers, groundDistance, groundHeight, lerp, fbm, naturalHeight, rand, smooth, trackDistance, trackInfo } from './terrain.js';
 import { RAMP } from './tracks.js';
 import * as tex from './textures.js';
 import { mergeParts, sweptRoof } from './models.js';
@@ -102,6 +102,85 @@ function buildJumps({ THREE, track, group, neon }) {
   }
 }
 
+// 護欄的樣子：bands 是一條條橫向的板子 [下緣, 上緣, 兩種交錯的顏色]，wave 是上緣波浪的高度
+const BARRIERS = {
+  water: { bands: [[-8, 8, [0xfaf6ec, 0xe2604a]], [8, 9.8, [0x2f9d98, 0x2f9d98]]], wave: 2.4, post: 0xfdfaf2, top: 0xf0c765 },
+  trees: { bands: [[1.5, 4.6, [0x8a5f38, 0x7a5230]], [7, 10, [0x9c6d42, 0x8a5f38]]], wave: 1.2, post: 0x6a4527, top: 0xc98f4e },
+  neon: { bands: [[-4, 8, [0x33365a, 0x272a4c]]], wave: 0, post: 0x4a4e80, top: 0x8d6bff },
+  lantern: { bands: [[-6, 4, [0x7c2a22, 0x8c3127]], [7, 9.6, [0xd23c2c, 0xd23c2c]], [9.6, 11, [0xf0c765, 0xf0c765]]], wave: 1.6, post: 0xc8372a, top: 0xf0c765 },
+};
+
+/** 整圈兩側的護欄（橋和隧道有自己的欄杆），位置和引擎的碰撞共用 barriers() */
+function buildBarriers({ THREE, track, q, group }) {
+  const { pts, n } = track;
+  const deco = track.theme.deco;
+  const look = BARRIERS[deco];
+  const fine = q.crowd === 1;
+  const step = fine ? 1 : 2;
+  const posts = [];
+  const solidPos = [];
+  const solidCol = [];
+  const glowPos = [];
+  const glowCol = [];
+  const c = new THREE.Color();
+  const quad = (a, b, y0, y1, pos, col, color) => {
+    const [p, q2, r, s] = [[a.x, a.h + y0(a), a.y], [b.x, b.h + y0(b), b.y], [b.x, b.h + y1(b), b.y], [a.x, a.h + y1(a), a.y]];
+    pos.push(...p, ...q2, ...r, ...p, ...r, ...s);
+    c.set(color);
+    for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+  };
+  barriers(track).forEach((wall, at) => {
+    const side = at ? 1 : -1;
+    const spot = (i, out) => {
+      const p = pts[i % n];
+      const off = side * (wall[i % n] + out);
+      const x = p.x + p.nx * off;
+      const y = p.y + p.ny * off;
+      return { x, y, i, h: Math.max(p.z, Math.min(p.z + 6, groundHeight(track, x, y))) };
+    };
+    const inner = [];
+    const outer = [];
+    for (let i = 0; i <= n; i += step) {
+      inner[i] = spot(i, 0);
+      outer[i] = spot(i, 2.4);
+    }
+    for (let i = 0; i + step <= n; i += step) {
+      const [a, b] = [pts[i], pts[(i + step) % n]];
+      if (a.wall && b.wall) continue;
+      const j = i + step;
+      look.bands.forEach(([low, high, colors], k) => {
+        // 上緣做成一波一波的弧形；疊在上面的板子整條跟著起伏
+        const bump = (s) => look.wave * Math.abs(Math.sin((s.i * Math.PI) / 8));
+        const y0 = (s) => low + (k > 0 ? bump(s) : 0);
+        const y1 = (s) => high + bump(s);
+        const color = colors[Math.floor(i / 4) % 2];
+        quad(inner[i], inner[j], y0, y1, solidPos, solidCol, color);
+        if (fine) quad(outer[j], outer[i], y0, y1, solidPos, solidCol, color);
+      });
+      if (deco === 'neon') quad(inner[i], inner[j], () => 8, () => 10.5, glowPos, glowCol, at ? 0xff3df5 : 0x30f2ff);
+      if (i % 8 === 0) posts.push({ ...spot(i, 1.2), rot: -a.angle });
+    }
+  });
+  const mesh = (pos, col, mat, name) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name;
+    m.castShadow = name === 'barrier';
+    group.add(m);
+  };
+  mesh(solidPos, solidCol, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'barrier');
+  if (glowPos.length) mesh(glowPos, glowCol, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }), 'barrier-glow');
+  const seg = fine ? 8 : 4;
+  const post = mergeParts(THREE, [
+    { geo: lathe(THREE, fine ? [[2.6, -10], [2.6, 2], [1.7, 4], [1.7, 9], [2.8, 11]] : [[2.4, -8], [2.2, 11]], seg), color: look.post },
+    { geo: lathe(THREE, fine ? [[2.8, 11], [1.4, 12], [2.5, 14], [1.6, 16], [0, 19]] : [[2.4, 11], [2.2, 14], [0, 18]], seg), color: look.top },
+  ]);
+  group.add(instances(THREE, post, new THREE.MeshLambertMaterial({ vertexColors: true }), posts, { name: 'barrier-posts' }));
+}
+
 const BRIDGES = {
   water: { deck: 0xe9e4d8, rail: 0xffffff, cap: 0xd84a35, pier: 0xd6d0c2, every: 16 },
   trees: { deck: 0x7a5030, rail: 0x8d6238, cap: 0xc49a5e, pier: 0x6a4a30, every: 0 },
@@ -146,7 +225,7 @@ function buildBridges({ THREE, track, group, solid }) {
         const base = groundHeight(track, x, y) - 6;
         const tall = p.z - 14 - base;
         // 橋墩不能落在底下的路上
-        if (tall < 14 || groundDistance(track, x, y).d < half + 16) continue;
+        if (tall < 14 || groundDistance(track, x, y).d < half + 38) continue;
         piers.push({ geo: new THREE.CylinderGeometry(deco === 'neon' ? 11 : 6, deco === 'neon' ? 13 : 8, tall, 10), at: [x, base + tall / 2, y], color: look.pier });
         if (deco === 'neon') piers.push({ geo: new THREE.BoxGeometry(26, 9, half * 1.7), at: [x, p.z - 21, y], rot: [0, -p.angle, 0], color: look.pier });
       }
@@ -433,6 +512,7 @@ export function buildRoad(ctx) {
   buildPads(own);
   buildJumps(own);
   buildBridges(own);
+  buildBarriers(own);
   buildTunnels(own);
   ctx.group.add(group);
 }

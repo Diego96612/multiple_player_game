@@ -143,9 +143,9 @@ test('手機上離太遠的車不畫名牌和影子，自己的名牌一直不�
   assert.deepEqual(on.map((u) => u.label.visible), [false, true, false]);
 });
 
-test('600cc 的鏡頭拉得比較遠、看得比較廣', () => {
+test('300cc 的鏡頭拉得比較遠、看得比較廣', () => {
   assert.deepEqual(cameraFor(150), { fov: 0, view: {} });
-  const fast = cameraFor(600);
+  const fast = cameraFor(300);
   assert.ok(fast.fov > 0 && fast.view.dist > 66 && fast.view.follow > 5);
 });
 

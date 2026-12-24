@@ -1,7 +1,7 @@
 // 端對端測試：電視分割與手機 3D 兩種第三人稱畫面
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setupParty } from './helpers.js';
+import { goTo, setupParty, startRace } from './helpers.js';
 
 const party = setupParty();
 const { openScreen, openPhone, scanQr, errors } = party;
@@ -11,9 +11,8 @@ test('第三人稱：2 人時電視上下分割成兩個 3D 畫面', async () =>
   const url = await scanQr(screen);
   const a = await openPhone(url, '左邊');
   const b = await openPhone(url, '右邊');
-  await a.waitForSelector('#leaderPanel:not([hidden])');
   await screen.waitForFunction(() => /分割成 2 格/.test(document.getElementById('viewHint').textContent));
-  await a.click('#startBtn');
+  await startRace(screen, [a, b]);
   await screen.waitForFunction(() => window.__party.game?.mode === 'split');
   await screen.waitForSelector('#game3d:not([hidden])');
   // 手機是一般手把，不跑 3D
@@ -51,11 +50,11 @@ test('第三人稱：隊長選「手機畫面」，每支手機畫自己的 3D �
   const url = await scanQr(screen);
   const a = await openPhone(url, '手機甲', 'Pixel 7 landscape');
   const b = await openPhone(url, '手機乙', 'iPhone 13 landscape');
-  await a.waitForSelector('#leaderPanel:not([hidden])');
+  await goTo(a, screen, 'speed');
   await a.click('#viewBtns button[data-view="phone"]');
   await screen.waitForFunction(() => window.__party.settings.view === 'phone');
   await a.waitForFunction(() => document.querySelector('#viewBtns button[data-view="phone"]').getAttribute('aria-pressed') === 'true');
-  await a.click('#startBtn');
+  await startRace(screen, [a, b]);
   await screen.waitForFunction(() => window.__party.game?.mode === 'phone');
   for (const p of [a, b]) {
     await p.waitForFunction(() => document.getElementById('padView').classList.contains('view3d'));

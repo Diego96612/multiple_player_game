@@ -3,7 +3,8 @@ import { TRACKS } from './games/kart/tracks.js';
 import { drawTrackLayer } from './games/kart/render.js';
 import { startKartRace } from './games/kart/screen-game.js';
 import { chooseViewMode } from './games/kart/net.js';
-import { CHARACTERS, CLASSES, DEFAULT_LOADOUT, cleanClass, cleanLoadout } from './games/kart/loadout.js';
+import { CLASSES, DEFAULT_LOADOUT, SLOTS, cleanClass, cleanLoadout, optionsOf } from './games/kart/loadout.js';
+import { STEPS, STEP_NAMES, allReady, moveStep } from './flow.js';
 import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
 
@@ -14,6 +15,8 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
 
 const state = {
   phase: 'connecting', // lobby | race | results
+  step: 'join', // 大廳裡的步驟，見 flow.js
+  ready: new Set(), // 挑好角色和配備的玩家 id
   code: '',
   token: '',
   joinBase: '',
@@ -60,7 +63,7 @@ function chooseBase() {
 
 function renderJoin() {
   const url = `${state.joinBase}/play?room=${state.code}`;
-  $('qr').src = `/api/qr?text=${encodeURIComponent(url)}`;
+  $('qr').src = $('qrMini').src = `/api/qr?text=${encodeURIComponent(url)}`;
   $('joinUrl').textContent = url;
   $('roomCode').textContent = state.code;
   $('baseInput').value = state.joinBase;
@@ -83,8 +86,8 @@ function buildTrackButtons() {
     btn.className = 'track-btn';
     btn.dataset.track = t.id;
     const cv = document.createElement('canvas');
-    cv.width = 320;
-    cv.height = 180;
+    cv.width = 640;
+    cv.height = 360;
     const name = document.createElement('strong');
     name.textContent = t.name;
     const desc = document.createElement('small');
@@ -92,6 +95,25 @@ function buildTrackButtons() {
     btn.append(cv, name, desc);
     btn.addEventListener('click', () => updateSettings({ trackId: t.id }));
     list.append(btn);
+  }
+  for (const [cc, { name, desc }] of Object.entries(CLASSES)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cc-card';
+    btn.dataset.cc = cc;
+    const title = document.createElement('strong');
+    title.textContent = name;
+    const text = document.createElement('span');
+    text.textContent = desc;
+    btn.append(title, text);
+    btn.addEventListener('click', () => updateSettings({ cc }));
+    $('ccList').append(btn);
+  }
+  for (const step of STEPS) {
+    const li = document.createElement('li');
+    li.dataset.step = step;
+    li.textContent = STEP_NAMES[step];
+    $('stepBar').append(li);
   }
   const bots = $('botsSelect');
   for (let i = 0; i <= 8; i++) {
@@ -113,9 +135,53 @@ function drawThumbnails(index = 0) {
   }, 30);
 }
 
-function characterName(id) {
+const partName = (id, slot) => {
   const loadout = state.loadouts.get(id) ?? DEFAULT_LOADOUT;
-  return CHARACTERS.find((c) => c.id === loadout.char)?.name ?? '';
+  return optionsOf(slot).find((o) => o.id === loadout[slot])?.name ?? '';
+};
+
+function goStep(step) {
+  if (state.phase !== 'lobby' || step === state.step) return;
+  state.step = step;
+  state.ready.clear();
+  renderLobby();
+}
+
+function setReady(id, on) {
+  if (state.phase !== 'lobby' || state.step !== 'gear') return;
+  if (on) state.ready.add(id);
+  else state.ready.delete(id);
+  renderLobby();
+  startIfReady();
+}
+
+function startIfReady() {
+  if (state.phase === 'lobby' && state.step === 'gear' && allReady(connectedPlayers(), state.ready)) startRace();
+}
+
+/** 挑角色配備的步驟：每人一張卡片，看得到誰還沒好 */
+function renderGear(players) {
+  const { settings: s } = state;
+  const track = TRACKS.find((t) => t.id === s.trackId);
+  $('raceSummary').textContent = `${CLASSES[s.cc].name}・${track.name}・${s.laps} 圈${s.bots ? `・電腦 ${s.bots} 台` : ''}`;
+  $('gearList').replaceChildren(...players.map((p) => {
+    const li = document.createElement('li');
+    const ready = state.ready.has(p.id);
+    li.style.setProperty('--c', p.color);
+    li.classList.toggle('ready', ready);
+    for (const [tag, cls, text] of [
+      ['strong', '', p.name],
+      ['b', 'who', partName(p.id, 'char')],
+      ['small', '', SLOTS.filter((slot) => slot !== 'char').map((slot) => partName(p.id, slot)).join('・')],
+      ['span', 'badge', ready ? '✓ 準備好了' : '挑選中…'],
+    ]) {
+      const node = document.createElement(tag);
+      node.className = cls;
+      node.textContent = text;
+      li.append(node);
+    }
+    return li;
+  }));
 }
 
 function updateSettings(patch) {
@@ -139,26 +205,13 @@ function renderLobby() {
     li.dataset.id = String(p.id);
     const name = document.createElement('span');
     name.textContent = p.name;
-    const who = document.createElement('small');
-    who.className = 'who';
-    who.textContent = characterName(p.id);
-    const label = document.createElement('div');
-    label.className = 'label-col';
-    label.append(name, who);
-    li.append(label);
+    li.append(name);
     if (p.id === lead) {
       const tag = document.createElement('span');
       tag.className = 'tag';
       tag.textContent = '隊長';
       li.append(tag);
     }
-    list.append(li);
-  }
-  for (let i = 0; i < state.settings.bots; i++) {
-    const li = document.createElement('li');
-    li.className = 'bot';
-    li.style.setProperty('--c', '#666');
-    li.textContent = `🤖 電腦玩家 ${i + 1}`;
     list.append(li);
   }
   $('playerCount').textContent = String(players.length);
@@ -169,12 +222,27 @@ function renderLobby() {
   $('lapsSelect').value = String(state.settings.laps);
   $('botsSelect').value = String(state.settings.bots);
   $('viewSelect').value = state.settings.view;
-  $('ccSelect').value = String(state.settings.cc);
+  for (const b of document.querySelectorAll('.cc-card')) b.setAttribute('aria-pressed', String(Number(b.dataset.cc) === state.settings.cc));
   const mode = chooseViewMode(players.length, state.settings.view);
   $('viewHint').textContent =
     mode === 'split' ? `電視分割成 ${players.length} 格，每人看自己的第三人稱畫面` :
     mode === 'phone' ? '每支手機顯示自己的第三人稱畫面，電視顯示全場' : '目前沒有真人玩家，電視顯示全場';
+  renderGear(players);
+  const at = STEPS.indexOf(state.step);
+  for (const el of document.querySelectorAll('.lobby .step')) el.hidden = el.dataset.step !== state.step;
+  [...$('stepBar').children].forEach((li, i) => {
+    li.classList.toggle('done', i < at);
+    if (i === at) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  });
+  const captain = players.find((p) => p.id === lead)?.name;
+  const last = state.step === 'gear';
+  $('backBtn').hidden = at === 0;
+  $('nextBtn').hidden = last;
+  $('startBtn').hidden = !last;
   $('startBtn').disabled = players.length + state.settings.bots === 0;
+  $('lateJoin').hidden = at === 0;
+  $('stepHint').textContent = last ? `${state.ready.size} / ${players.length} 人準備好了，全部好了就自動開賽` : captain ? `隊長 ${captain} 用手機選，也可以直接點這裡` : '';
   broadcastLobby();
 }
 
@@ -186,6 +254,9 @@ function broadcastLobby() {
     send(p.id, {
       kind: 'lobby',
       leader: p.id === lead,
+      step: state.step,
+      ready: state.ready.has(p.id),
+      readyCount: state.ready.size,
       settings: state.settings,
       tracks,
       count: connectedPlayers().length,
@@ -202,7 +273,7 @@ function setPhase(phase) {
 
 // ---------- 比賽 ----------
 function startRace() {
-  if (state.phase !== 'lobby') return;
+  if (state.phase !== 'lobby' || state.step !== 'gear') return;
   const racers = connectedPlayers();
   if (racers.length + state.settings.bots === 0) return;
   unlockAudio();
@@ -246,19 +317,26 @@ function showResults(res) {
   const lead = leaderId();
   if (lead != null) send(lead, { kind: 'results-leader' });
   let left = 20;
-  $('resultsHint').textContent = `${left} 秒後自動回到大廳`;
+  $('resultsHint').textContent = `${left} 秒後重新選速度和地圖`;
   clearInterval(resultsTimer);
   resultsTimer = setInterval(() => {
     left--;
-    $('resultsHint').textContent = `${left} 秒後自動回到大廳`;
-    if (left <= 0) backToLobby();
+    $('resultsHint').textContent = `${left} 秒後重新選速度和地圖`;
+    if (left <= 0) playAgain();
   }, 1000);
 }
 
-function backToLobby() {
+/** 再來一場：人都在，直接從選速度開始 */
+function playAgain() {
+  backToLobby('speed');
+}
+
+function backToLobby(step = 'join') {
   clearInterval(resultsTimer);
   if (state.game) state.game.stop();
   state.game = null;
+  state.step = step;
+  state.ready.clear();
   setPhase('lobby');
   renderLobby();
 }
@@ -296,7 +374,11 @@ function onMessage(msg) {
       const p = state.players.get(msg.id);
       if (p) p.connected = false;
       state.game?.playerLeft(msg.id);
-      if (state.phase === 'lobby') renderLobby();
+      state.ready.delete(msg.id);
+      if (state.phase === 'lobby') {
+        renderLobby();
+        setTimeout(startIfReady, 5000); // 走掉的是最後一個還沒好的人：等 5 秒讓他重連，沒回來就開賽
+      }
       break;
     }
     case 'input':
@@ -322,11 +404,16 @@ function handleInput(id, data) {
     state.game?.input(id, data);
     return;
   }
+  if (state.phase === 'lobby' && data.t === 'ready') {
+    setReady(id, data.on === true);
+    return;
+  }
   if (state.phase === 'lobby' && isLeader) {
     if (data.t === 'start') startRace();
+    else if (data.t === 'step') goStep(moveStep(state.step, data.dir, data.from));
     else if (data.t === 'set') updateSettings(data);
   } else if (state.phase === 'results' && isLeader && data.t === 'next') {
-    backToLobby();
+    playAgain();
   }
 }
 
@@ -370,9 +457,10 @@ async function init() {
   $('lapsSelect').addEventListener('change', (e) => updateSettings({ laps: e.target.value }));
   $('botsSelect').addEventListener('change', (e) => updateSettings({ bots: e.target.value }));
   $('viewSelect').addEventListener('change', (e) => updateSettings({ view: e.target.value }));
-  $('ccSelect').addEventListener('change', (e) => updateSettings({ cc: e.target.value }));
   $('startBtn').addEventListener('click', startRace);
-  $('againBtn').addEventListener('click', backToLobby);
+  $('nextBtn').addEventListener('click', () => goStep(moveStep(state.step, 1)));
+  $('backBtn').addEventListener('click', () => goStep(moveStep(state.step, -1)));
+  $('againBtn').addEventListener('click', playAgain);
   $('soundBtn').addEventListener('click', () => {
     unlockAudio();
     setSoundEnabled(!isSoundEnabled());

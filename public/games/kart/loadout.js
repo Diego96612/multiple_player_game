@@ -146,17 +146,17 @@ export function tuneOf(loadout, cfg, per = PER_POINT) {
 export const CLASSES = Object.freeze({
   50: Object.freeze({ name: '50cc', desc: '慢慢開，適合新手' }),
   150: Object.freeze({ name: '150cc', desc: '標準速度' }),
-  600: Object.freeze({ name: '600cc', desc: '極速狂飆，高手限定' }),
+  300: Object.freeze({ name: '300cc', desc: '速度更快，考驗煞車和甩尾' }),
 });
 
 export function cleanClass(value) {
   const n = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
-  return n === 50 || n === 600 ? n : 150;
+  return n === 50 || n === 300 ? n : 150;
 }
 
 const CLASS_RATES = {
   50: { speed: 0.72, power: 0.72, turn: 1, grip: 1 },
-  600: { speed: 1.65, power: 1.9, turn: 1.3, grip: 1.6, boostFactor: 1.25 },
+  300: { speed: 1.3, power: 1.45, turn: 1.15, grip: 1.3, boostFactor: 1.3 },
 };
 
 /** 速度等級要覆寫的欄位；base 是引擎的 CONFIG */

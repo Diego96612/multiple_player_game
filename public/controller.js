@@ -2,6 +2,7 @@
 import { ITEMS } from './games/kart/items.js';
 import { createPhoneView } from './games/kart/phone-view.js';
 import { createGarageView } from './games/kart/garage-view.js';
+import { STEP_NAMES } from './flow.js';
 import {
   CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, STATS, STAT_BASE, STAT_MAX, cleanClass, cleanLoadout, optionsOf, randomLoadout, statsOf,
 } from './games/kart/loadout.js';
@@ -250,6 +251,10 @@ function el(tag, className, text) {
   return node;
 }
 
+function renderGarageHead() {
+  $('garageBack').hidden = !state.lobby?.leader;
+}
+
 function renderGarage() {
   $('garageSummary').textContent = SLOTS.map(nameOf).join('・');
   const total = statsOf(state.loadout);
@@ -259,6 +264,10 @@ function renderGarage() {
     row.querySelector('b').textContent = String(value);
   }
   for (const b of $('garageTabs').children) b.setAttribute('aria-selected', String(b.dataset.slot === state.tab));
+  const at = SLOTS.indexOf(state.tab);
+  $('garageTitle').textContent = `${SLOT_NAMES[state.tab]} ${at + 1}/${SLOTS.length}`;
+  $('garageNext').hidden = at === SLOTS.length - 1;
+  renderGarageHead();
   const list = $('optionList');
   list.innerHTML = '';
   for (const o of optionsOf(state.tab)) {
@@ -286,6 +295,19 @@ function setLoadout(next) {
   sendLoadout();
 }
 
+function openTab(slot) {
+  state.tab = slot;
+  renderGarage();
+  $('optionList').scrollTop = 0;
+  garage?.setGliding(slot === 'glider');
+}
+
+function openGarage() {
+  show('garage');
+  renderGarage();
+  startGarageView();
+}
+
 function setupGarage() {
   for (const s of STATS) {
     const row = el('div', 'stat');
@@ -300,36 +322,65 @@ function setupGarage() {
     b.type = 'button';
     b.dataset.slot = slot;
     b.setAttribute('role', 'tab');
-    b.addEventListener('click', () => {
-      state.tab = slot;
-      renderGarage();
-      $('optionList').scrollTop = 0;
-      garage?.setGliding(slot === 'glider');
-    });
+    b.addEventListener('click', () => openTab(slot));
     $('garageTabs').append(b);
   }
-  $('garageBtn').addEventListener('click', () => {
-    show('garage');
-    renderGarage();
-    startGarageView();
-  });
-  $('garageDone').addEventListener('click', () => show('lobby'));
+  $('garageNext').addEventListener('click', () => openTab(SLOTS[SLOTS.indexOf(state.tab) + 1]));
+  $('garageDone').addEventListener('click', () => sendRaw({ t: 'ready', on: true }));
+  $('garageBack').addEventListener('click', () => sendStep(-1));
+  $('editGear').addEventListener('click', () => sendRaw({ t: 'ready', on: false }));
   $('garageRandom').addEventListener('click', () => setLoadout(randomLoadout()));
   renderGarage();
 }
 
 // ---------- 大廳 ----------
+const sendStep = (dir) => sendRaw({ t: 'step', dir, from: state.lobby?.step });
+
+const LEADER_TITLES = { join: '人都到齊了嗎？', speed: '選速度', track: '選地圖' };
+
 function renderLobby(data) {
+  const { step, leader, ready, settings } = data;
+  const fresh = state.lobby?.step !== step || state.view !== 'garage';
   state.lobby = data;
-  // 正在車庫裡挑東西時，大廳的更新不要把人拉走
-  if (state.view !== 'garage') show('lobby');
-  const cc = cleanClass(data.settings.cc);
-  $('ccText').textContent = `速度等級 ${CLASSES[cc].name}`;
-  for (const b of document.querySelectorAll('#ccBtns button')) b.setAttribute('aria-pressed', String(Number(b.dataset.cc) === cc));
-  $('leaderPanel').hidden = !data.leader;
-  $('lobbyText').textContent = data.leader
-    ? `目前 ${data.count} 位玩家`
-    : `目前 ${data.count} 位玩家，等待隊長開始…`;
+  // 選配備的步驟：還沒按「準備好」的人都在車庫裡；已經在裡面的不要重開
+  if (step === 'gear' && !ready) {
+    if (fresh) {
+      state.tab = SLOTS[0];
+      openGarage();
+    } else renderGarageHead();
+    return;
+  }
+  show('lobby');
+  const cc = cleanClass(settings.cc);
+  const track = data.tracks.find((t) => t.id === settings.trackId);
+  $('stepTitle').textContent = step === 'gear' ? '✓ 準備好了' : leader ? LEADER_TITLES[step] : step === 'join' ? '已加入！' : `隊長正在選${STEP_NAMES[step]}…`;
+  $('lobbyText').textContent = step === 'gear'
+    ? `${data.readyCount} / ${data.count} 人準備好了`
+    : `目前 ${data.count} 位玩家${!leader && step === 'join' ? '，等待隊長開始…' : ''}`;
+  $('choiceText').textContent = step === 'join' ? '' : `${CLASSES[cc].name}・${track?.name ?? ''}・${settings.laps} 圈`;
+  $('garageSummary').hidden = $('editGear').hidden = step !== 'gear';
+  $('leaderPanel').hidden = !leader;
+  // 隊長選東西時把其他文字收起來，小手機不用捲動就按得到「下一步」
+  const choosing = leader && (step === 'speed' || step === 'track');
+  $('lobbyView').classList.toggle('choosing', choosing);
+  $('lobbyText').hidden = $('choiceText').hidden = $('padTip').hidden = choosing;
+  for (const el of document.querySelectorAll('[data-panel]')) el.hidden = el.dataset.panel !== step;
+  $('backBtn').hidden = step === 'join';
+  $('nextBtn').hidden = step === 'gear';
+  $('nextBtn').textContent = step === 'join' ? '到齊了，開始選 ▶' : '下一步 ▶';
+  $('startBtn').hidden = step !== 'gear';
+  const ccBox = $('ccBtns');
+  if (!ccBox.childElementCount) {
+    for (const [id, { name, desc }] of Object.entries(CLASSES)) {
+      const b = el('button');
+      b.type = 'button';
+      b.dataset.cc = id;
+      b.append(el('strong', '', name), el('small', '', desc));
+      b.addEventListener('click', () => sendRaw({ t: 'set', cc: Number(id) }));
+      ccBox.append(b);
+    }
+  }
+  for (const b of ccBox.children) b.setAttribute('aria-pressed', String(Number(b.dataset.cc) === cc));
   const box = $('trackBtns');
   if (box.childElementCount !== data.tracks.length) {
     box.innerHTML = '';
@@ -337,7 +388,7 @@ function renderLobby(data) {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.track = t.id;
-      b.textContent = t.name;
+      b.append(el('strong', '', t.name), el('small', '', t.desc));
       b.addEventListener('click', () => sendRaw({ t: 'set', trackId: t.id }));
       box.append(b);
     }
@@ -360,9 +411,8 @@ function setupLobby() {
     });
   }
   $('startBtn').addEventListener('click', () => sendRaw({ t: 'start' }));
-  for (const b of document.querySelectorAll('#ccBtns button')) {
-    b.addEventListener('click', () => sendRaw({ t: 'set', cc: Number(b.dataset.cc) }));
-  }
+  $('nextBtn').addEventListener('click', () => sendStep(1));
+  $('backBtn').addEventListener('click', () => sendStep(-1));
   for (const b of document.querySelectorAll('#viewBtns button')) {
     b.addEventListener('click', () => sendRaw({ t: 'set', view: b.dataset.view }));
   }
@@ -529,7 +579,7 @@ function onGameMessage(d) {
     }
     case 'results-leader':
       $('msgBtn').hidden = false;
-      $('msgBtn').textContent = '回到大廳';
+      $('msgBtn').textContent = '再來一場';
       $('msgBtn').onclick = () => sendRaw({ t: 'next' });
       break;
     default:

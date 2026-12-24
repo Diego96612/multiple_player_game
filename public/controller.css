@@ -104,20 +104,25 @@ input {
 
 #trackBtns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-/* ---------- 車庫 ---------- */
-.garage-btn {
-  width: min(460px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  border-radius: 14px;
-  border: 2px solid var(--me);
-  background: var(--card);
-  color: var(--text);
-}
-.garage-btn small { color: var(--muted); }
+.step-title { margin: 6px 0 0; font-size: 28px; }
+#lobbyView p { margin: 4px 0; }
+#lobbyView.choosing .me-card { padding: 6px 16px; border-width: 2px; }
+#lobbyView.choosing .me-name { font-size: 18px; }
+#lobbyView.choosing .me-dot { width: 18px; height: 18px; }
+#lobbyView.choosing .cc-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#lobbyView.choosing .cc-btns button { padding: 10px; }
+.ghost { padding: 14px 18px; border-radius: 14px; border: 2px solid var(--line); background: transparent; color: var(--text); font-weight: 700; }
+.panel { display: flex; flex-direction: column; gap: 10px; }
+.cc-btns { display: flex; flex-direction: column; gap: 8px; }
+.cc-btns button, #trackBtns button { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); color: var(--text); text-align: left; }
+.cc-btns strong { font-size: 24px; }
+#trackBtns strong { font-size: 18px; }
+.cc-btns small, #trackBtns small { color: var(--muted); font-size: 13px; font-weight: 500; }
+.cc-btns button[aria-pressed="true"], #trackBtns button[aria-pressed="true"] { border-color: var(--me); background: #2a2740; }
+.nav-row { display: flex; gap: 10px; align-items: stretch; }
+.nav-row .primary { flex: 1; margin-top: 0; }
 
+/* ---------- 車庫 ---------- */
 .garage {
   position: fixed;
   inset: 0;
@@ -129,8 +134,8 @@ input {
   grid-template-areas: "head" "stage" "stats" "tabs" "list";
 }
 .garage-head { grid-area: head; display: flex; align-items: center; gap: 8px; }
-.garage-head h2 { margin: 0 auto 0 0; font-size: 20px; }
-.garage-head button { padding: 8px 14px; border-radius: 10px; border: 0; background: var(--line); color: var(--text); font-weight: 700; }
+.garage-head h2 { margin: 0 auto 0 0; font-size: 19px; white-space: nowrap; }
+.garage-head button { white-space: nowrap; padding: 8px 12px; border-radius: 10px; border: 0; background: var(--line); color: var(--text); font-weight: 700; }
 .garage-head .done { background: #2f9bff; }
 .garage-stage { grid-area: stage; position: relative; min-height: 0; border-radius: 14px; background: radial-gradient(circle at 50% 30%, #2b3160, var(--card)); overflow: hidden; }
 .garage-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }

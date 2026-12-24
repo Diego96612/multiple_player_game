@@ -359,7 +359,7 @@ function buildUndergrowth(ctx) {
 
   // 灌木與石頭
   const forest = track.theme.deco === 'trees';
-  const spots = scatter(track, { seed: 520, count: (forest ? 900 : 620) * q.crowd, clear: 24, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
+  const spots = scatter(track, { seed: 520, count: (forest ? 900 : 620) * q.crowd, clear: 40, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.5, rot: p.k * 6.28 }));
   const bushes = spots.filter((_, i) => i % 3 !== 0).map((p) => ({ ...p, size: 11 + p.k * 13 }));
   const rocks = spots.filter((_, i) => i % 3 === 0).map((p) => ({ ...p, size: 3 + p.k ** 3 * 17, h: p.h - 1 }));
@@ -399,7 +399,7 @@ function buildTrackside(ctx) {
 
   // 起終點拱門
   const s = pts[0];
-  const span = track.width + 44;
+  const span = track.width + 74;
   const arch = new THREE.Group();
   arch.name = 'gantry';
   const frame = new THREE.Mesh(model.gantry(THREE, span, neon, ornate.gantryCrown(THREE, span, neon)), solid);
@@ -528,7 +528,7 @@ function buildTrackside(ctx) {
   const buoys = [];
   const edge = (x, y, rot) => {
     const h = groundHeight(track, x, y);
-    if (trackDistance(track, x, y).d < half + 6) return;
+    if (trackDistance(track, x, y).d < half + 32) return;
     if (landmarks.some((m) => m.type === 'stand' && Math.hypot(m.x - x, m.y - y) < m.r - 8)) return;
     if (h < WATER_LEVEL + 1) buoys.push({ x, y, h: WATER_LEVEL, rot, size: 5 });
     else posts.push({ x, y, h, rot });

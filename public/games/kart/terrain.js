@@ -174,6 +174,44 @@ export function safeOffset(track, i, off) {
   return o;
 }
 
+export const SHOULDER = 26; // 一般路段的護欄離路緣多遠
+const WALL_GAP = 4; // 橋和隧道的護欄緊貼路緣
+const barrierCache = new WeakMap();
+
+/**
+ * 護欄的位置：每個取樣點左右兩側（位移為負、為正）離中心線多遠。整圈都有，沒有缺口。
+ * 橋和隧道緊貼路緣；兩段路靠得太近時擋在正中間；寬窄之間慢慢變化，不會突然凸出一塊
+ */
+export function barriers(track) {
+  let list = barrierCache.get(track);
+  if (list) return list;
+  const { pts, n } = track;
+  const half = track.width / 2;
+  list = [-1, 1].map((side) => {
+    const want = pts.map((p, i) => {
+      if (p.wall) return half + WALL_GAP;
+      let room = p.z < -1.5 ? half + 6 : half + SHOULDER; // 海底隧道的引道有自己的擋水牆
+      for (let j = 0; j < n; j++) {
+        const apart = Math.min(Math.abs(i - j), n - Math.abs(i - j));
+        const q = pts[j];
+        if (apart < 30 || Math.abs(q.z - p.z) > 45) continue;
+        const dx = q.x - p.x;
+        const dy = q.y - p.y;
+        const d = Math.hypot(dx, dy);
+        if (d < room * 2 + 2 && (dx * p.nx + dy * p.ny) * side > d * 0.5) room = d / 2 - 1;
+      }
+      return Math.max(half + WALL_GAP, Math.abs(safeOffset(track, i, side * room)));
+    });
+    return want.map((_, i) => {
+      let w = Infinity;
+      for (let k = -8; k <= 8; k++) w = Math.min(w, want[(i + k + n) % n] + Math.abs(k) * 3);
+      return w;
+    });
+  });
+  barrierCache.set(track, list);
+  return list;
+}
+
 /** 看台放在起跑直線旁邊，離中心比較遠、而且不在水裡的那一側 */
 function standSpot(track) {
   const { pts, width } = track;
@@ -470,7 +508,7 @@ const TREES = { water: 640, trees: 1500, lantern: 760 };
 export function treePositions(track) {
   const deco = track.theme.deco;
   if (!TREES[deco]) return [];
-  return scatter(track, { seed: 300, count: TREES[deco], clear: 38 }).map((p, i) => {
+  return scatter(track, { seed: 300, count: TREES[deco], clear: 42 }).map((p, i) => {
     const k = rand(i, 303);
     const kind = deco === 'trees' ? (k > 0.28 ? 'pine' : 'leaf')
       : deco === 'lantern' ? (k > 0.42 ? 'cherry' : 'pine')

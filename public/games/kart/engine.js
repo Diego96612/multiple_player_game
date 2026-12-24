@@ -1,6 +1,6 @@
 // 《旋風卡丁》遊戲邏輯：純函式風格，瀏覽器跟 Node 測試共用
 import { RAMP, WORLD, nearestOnTrack } from './tracks.js';
-import { rideHeight, roadHeight } from './terrain.js';
+import { barriers, rideHeight, roadHeight } from './terrain.js';
 import { ITEMS, pickItem } from './items.js';
 import { classConfig, tuneOf } from './loadout.js';
 
@@ -42,7 +42,6 @@ export const CONFIG = {
   trapLife: 30,
   finishGrace: 30,
   maxRaceTime: 600,
-  lostRespawn: 2.5,
   trackWindow: 12,
   layerGap: 32, // 高度差超過這個值就算在不同層，碰不到彼此
   padSize: 27, // 加速帶的半徑
@@ -174,7 +173,6 @@ function makeKart(p, slot, cfg) {
     t: 0,
     progress: slot.progress,
     offroad: false,
-    lostTime: 0,
     lastGood: { x: slot.x, y: slot.y, seg: slot.seg },
     finished: false,
     finishTime: 0,
@@ -221,7 +219,7 @@ export function makeCoins(track) {
 
 /**
  * 建立一場比賽
- * @param {{track:any, players:Array<{id:number,name:string,color:string,bot?:boolean,loadout?:object}>, laps?:number, cc?:50|150|600, seed?:number, config?:object}} opts
+ * @param {{track:any, players:Array<{id:number,name:string,color:string,bot?:boolean,loadout?:object}>, laps?:number, cc?:50|150|300, seed?:number, config?:object}} opts
  */
 export function createRace({ track, players, laps, cc = 150, seed = Date.now() & 0xffff, config = {} }) {
   const cfg = { ...CONFIG, ...classConfig(cc, CONFIG), ...config };
@@ -430,6 +428,8 @@ export function useItem(race, id, events = []) {
   return events;
 }
 
+const WALL_THICK = 12; // 車子中心最多靠近護欄到這個距離
+
 /** 把車放回最後一次在賽道上的位置 */
 function respawn(race, k, events) {
   const p = race.track.pts[k.lastGood.seg];
@@ -439,24 +439,26 @@ function respawn(race, k, events) {
   if (back > n / 2) back -= n;
   if (back < -n / 2) back += n;
   k.progress += back;
-  Object.assign(k, { x: p.x, y: p.y, z: p.z, angle: p.angle, moveAngle: p.angle, speed: 0, hop: 0, vz: 0, seg: k.lastGood.seg, lostTime: 0, pull: null });
+  Object.assign(k, { x: p.x, y: p.y, z: p.z, angle: p.angle, moveAngle: p.angle, speed: 0, hop: 0, vz: 0, seg: k.lastGood.seg, pull: null });
   events.push({ type: 'respawn', id: k.id });
 }
 
-/** 橋和隧道兩側的擋牆：貼著牆滑過去，稍微減速 */
+/** 整圈兩側的護欄：貼著牆滑過去，稍微減速。飛在空中也越不過去，所以不能抄近路 */
 function hitWall(race, k, near, events) {
   const { track } = race;
-  const half = track.width / 2;
-  if (near.dist > half + 40) {
-    // 從外面闖到橋下或山裡：直接放回賽道
+  const p = track.pts[near.seg];
+  const side = (k.x - near.x) * p.nx + (k.y - near.y) * p.ny < 0 ? -1 : 1;
+  const wall = barriers(track)[side < 0 ? 0 : 1];
+  const edge = wall[near.seg] + (wall[(near.seg + 1) % track.n] - wall[near.seg]) * near.t - WALL_THICK;
+  if (near.dist <= edge) return;
+  if (near.dist > edge + 48) {
+    // 已經整台在牆外：直接放回賽道
     respawn(race, k, events);
     return;
   }
-  const p = track.pts[near.seg];
-  const side = Math.sign((k.x - near.x) * p.nx + (k.y - near.y) * p.ny) || 1;
-  k.x = near.x + p.nx * side * (half - 8);
-  k.y = near.y + p.ny * side * (half - 8);
-  k.offroad = false;
+  k.x = near.x + p.nx * side * edge;
+  k.y = near.y + p.ny * side * edge;
+  k.offroad = edge > track.width / 2;
   const along = Math.abs(angleDiff(k.moveAngle, p.angle)) < Math.PI / 2 ? p.angle : p.angle + Math.PI;
   const outward = Math.sin(angleDiff(p.angle, k.moveAngle)) * side * Math.sign(k.speed || 1);
   if (outward > 0) {
@@ -505,16 +507,10 @@ function updateProgress(race, k, events) {
   k.progress += delta;
   k.offroad = near.dist > track.width / 2;
   k.z = near.dist < track.width / 2 + 12 ? roadHeight(track, near.seg, near.t) : rideHeight(track, k.x, k.y);
-  if (track.pts[near.seg].wall && near.dist > track.width / 2 - 8) hitWall(race, k, near, events);
+  hitWall(race, k, near, events);
   if (!k.finished) roadFeatures(race, k, near, delta, events);
 
-  if (near.dist < track.width / 2 - 4) {
-    k.lostTime = 0;
-    k.lastGood = { x: near.x, y: near.y, seg: near.seg };
-  } else if (near.dist > track.width * 1.1) {
-    k.lostTime += 1 / 60;
-    if (k.lostTime > cfg.lostRespawn) respawn(race, k, events);
-  }
+  if (near.dist < track.width / 2 - 4) k.lastGood = { x: near.x, y: near.y, seg: near.seg };
 
   const lap = Math.floor(Math.max(0, k.progress) / track.n) + 1;
   if (lap > k.lap && !k.finished) {

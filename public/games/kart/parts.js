@@ -100,6 +100,16 @@ export function paint(THREE, w, h, at) {
 }
 
 /** 會發光的東西：不受光線影響 */
+/** 離鏡頭太近的東西變透明，才不會擋住前面的路（每個分割畫面各自計算） */
+export function fadeNear(material) {
+  material.transparent = true;
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a *= mix( 0.12, 1.0, smoothstep( 70.0, 130.0, 1.0 / gl_FragCoord.w ) );');
+  };
+  material.customProgramCacheKey = () => 'fade-near';
+  return material;
+}
+
 export const glowing = (THREE, o = {}) => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, ...o });
 
 /** 依照清單大量複製同一個模型 */

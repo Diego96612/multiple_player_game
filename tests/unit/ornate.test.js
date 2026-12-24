@@ -110,8 +110,8 @@ test('彩飾和龍燈不會擋到路：柱子在路外，龍飛在車子上方',
     for (let i = 0; i < lights.count; i++) {
       lights.getMatrixAt(i, m);
       for (const side of [-1, 1]) {
-        const at = new THREE.Vector3(0, 0, side * (half + 22)).applyMatrix4(m);
-        assert.ok(trackDistance(track, at.x, at.z).d > half, `${track.id} 第 ${i} 道彩飾的柱子在路上`);
+        const at = new THREE.Vector3(0, 0, side * (half + 35)).applyMatrix4(m);
+        assert.ok(trackDistance(track, at.x, at.z).d > half + 26, `${track.id} 第 ${i} 道彩飾的柱子在路上`);
       }
     }
   }

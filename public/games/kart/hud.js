@@ -97,44 +97,41 @@ export function drawSplitHud(ctx, race, layout, humanIds, view, time, toasts, la
 
     // 右上：圈數
     text(ctx, `圈 ${k.lap}/${race.cfg.laps}`, cell.x + cell.w - pad, cell.y + pad + 22 * s + 6, 30 * s + 8, '#fff', 'right');
-    text(ctx, `${race.cc}cc`, cell.x + cell.w - pad, cell.y + pad + 60 * s + 12, 18 * s + 6, race.cc === 600 ? '#ff9f6b' : '#c8cde6', 'right', 700);
+    text(ctx, `${race.cc}cc`, cell.x + cell.w - pad, cell.y + pad + 60 * s + 12, 18 * s + 6, race.cc === 300 ? '#ff9f6b' : '#c8cde6', 'right', 700);
 
-    // 上方中間：道具框
-    const box = 70 * s + 24;
-    const bx = cell.x + cell.w / 2 - box / 2;
+    // 名字右邊：道具框。放在角落，正前方的路才不會被擋住
+    const box = 54 * s + 20;
+    const bx = cell.x + pad + nameW + 12;
     const by = cell.y + pad;
-    ctx.fillStyle = 'rgba(20,16,40,0.7)';
-    ctx.strokeStyle = k.item ? '#d9b3ff' : 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, box, box, 12);
-    ctx.fill();
-    ctx.stroke();
-    const icon = k.item ? ITEMS[k.item].icon : k.rolling ? ITEMS[ITEM_IDS[Math.floor(time * 12) % ITEM_IDS.length]].icon : '';
-    if (icon) {
-      ctx.font = `${Math.round(box * 0.6)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(icon, bx + box / 2, by + box / 2 + 2);
-    }
-
-    if (k.item && k.count > 1) text(ctx, `×${k.count}`, bx + box - 4, by + box - 10 * s - 4, 20 * s + 8, '#ffd23f', 'right');
-    // 備用道具放在主道具旁邊的小框
-    const small = box * 0.58;
-    ctx.fillStyle = 'rgba(20,16,40,0.6)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(bx - small - 8, by, small, small, 8);
-    ctx.fill();
-    ctx.stroke();
-    const next = k.spare ? ITEMS[k.spare].icon : k.item && k.rolling ? '🎲' : '';
-    if (next) {
-      ctx.font = `${Math.round(small * 0.58)}px sans-serif`;
+    const frame = (x, size, stroke) => {
+      ctx.fillStyle = 'rgba(20,16,40,0.5)';
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(x, by, size, size, 10);
+      ctx.fill();
+      ctx.stroke();
+    };
+    const glyph = (icon, x, size) => {
+      ctx.font = `${Math.round(size * 0.6)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fff';
-      ctx.fillText(next, bx - small / 2 - 8, by + small / 2 + 2);
+      ctx.fillText(icon, x + size / 2, by + size / 2 + 2);
+    };
+    // 手上沒有道具時不畫空框
+    const icon = k.item ? ITEMS[k.item].icon : k.rolling ? ITEMS[ITEM_IDS[Math.floor(time * 12) % ITEM_IDS.length]].icon : '';
+    if (icon) {
+      frame(bx, box, k.item ? '#d9b3ff' : 'rgba(255,255,255,0.5)');
+      glyph(icon, bx, box);
+    }
+    if (k.item && k.count > 1) text(ctx, `×${k.count}`, bx + box - 4, by + box - 10 * s - 4, 20 * s + 8, '#ffd23f', 'right');
+    // 備用道具放在右邊的小框
+    const small = box * 0.62;
+    const next = k.spare ? ITEMS[k.spare].icon : k.item && k.rolling ? '🎲' : '';
+    if (next) {
+      frame(bx + box + 8, small, 'rgba(255,255,255,0.35)');
+      glyph(next, bx + box + 8, small);
     }
     // 名字下方：能量晶片
     text(ctx, `🔋 ${k.coins}`, cell.x + pad + 2, cell.y + pad + 66 * s + 22, 20 * s + 7, k.coins >= race.cfg.coinMax ? '#ffd23f' : '#fff', 'left', 700);

@@ -1,10 +1,10 @@
 // 四種主題各自的地標與會動的東西
 import { WORLD } from './tracks.js';
-import { WATER_LEVEL, groundHeight, lerp, outside, rand, scatter, smooth, trackDistance, trackInfo, waterLine } from './terrain.js';
+import { WATER_LEVEL, barriers, groundHeight, lerp, outside, rand, scatter, smooth, trackDistance, trackInfo, waterLine } from './terrain.js';
 import * as tex from './textures.js';
 import * as model from './models.js';
 import * as ornate from './ornate.js';
-import { SWAY, animate, glowing, instances, paint, pick, ribbon, wordTexture } from './parts.js';
+import { SWAY, animate, fadeNear, glowing, instances, paint, pick, ribbon, wordTexture } from './parts.js';
 
 const TRAM = { z: 760, h: 196 };
 const SIGNS = [['旋風', '#12041f', '#ff4df0'], ['夜市', '#1d0808', '#ffb13d'], ['TURBO', '#04141f', '#3df2ff'], ['拉麵', '#1f0909', '#ff5a4d'], ['電波', '#0b0626', '#a58bff']];
@@ -14,7 +14,7 @@ export function buildGates(ctx) {
   const { THREE, track, group, solid, tick } = ctx;
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
-  const foot = half + 20;
+  const foot = half + 36;
   track.gates.forEach((seg, at) => {
     const p = track.pts[seg];
     const gate = new THREE.Group();
@@ -159,7 +159,7 @@ export function buildBay(ctx) {
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   // 沙灘傘
-  const beach = scatter(track, { seed: 600, count: 5000, clear: 30, test: (p) => p.s > -92 && p.s < -16 }).slice(0, 70)
+  const beach = scatter(track, { seed: 600, count: 5000, clear: 46, test: (p) => p.s > -92 && p.s < -16 }).slice(0, 70)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6 }));
   const kinds = [[0xe8503a, 0xfdf6e8], [0x2d8fc4, 0xfdf6e8], [0xf2b632, 0xfdf6e8]];
   kinds.forEach(([a, b], i) => {
@@ -168,7 +168,7 @@ export function buildBay(ctx) {
   });
 
   // 海灘商店街
-  const shops = plots(track, { seed: 630, count: 1500, clear: 34, gap: 62, max: ctx.q.crowd < 1 ? 13 : 26, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
+  const shops = plots(track, { seed: 630, count: 1500, clear: 58, gap: 62, max: ctx.q.crowd < 1 ? 13 : 26, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.15 }));
   group.add(instances(THREE, ornate.shellShop(THREE), ctx.solid, shops, { color: (p) => pick([0xffd166, 0x7fd8c8, 0xff9aa2, 0x9ad0f5, 0xffffff], p.k), name: 'shops' }));
 
@@ -226,7 +226,7 @@ export function buildBay(ctx) {
 
   // 山坡上的小鎮
   const homes = plots(track, {
-    seed: 620, count: 2600, clear: 44, gap: 72, max: ctx.q.crowd < 1 ? 52 : 130, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
+    seed: 620, count: 2600, clear: 58, gap: 72, max: ctx.q.crowd < 1 ? 52 : 130, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
     test: (p) => p.s < -110 && outside(p.x, p.y) < 430,
   }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 5, rot: facing(track, p), size: 0.95 + p.k * 0.5 }));
   for (const style of [0, 1, 2]) {
@@ -254,13 +254,13 @@ export function buildForest(ctx) {
   waterfall(ctx, [1690, 120], [1800, 120], 44);
 
   // 巨大蘑菇
-  const caps = plots(track, { seed: 660, count: 700, clear: 40, gap: 90, max: ctx.q.crowd < 1 ? 16 : 34 }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: p.k * 6, size: 0.5 + p.k * 0.9 }));
+  const caps = plots(track, { seed: 660, count: 700, clear: 48, gap: 90, max: ctx.q.crowd < 1 ? 16 : 34 }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: p.k * 6, size: 0.5 + p.k * 0.9 }));
   [0xff6b57, 0xffa238, 0xb070ff, 0xff7aa5].forEach((color, i) => {
     group.add(instances(THREE, ornate.bellMushroom(THREE, color), ctx.solid, caps.filter((_, k) => k % 4 === i), { name: 'mushrooms' }));
   });
 
   // 花田
-  const blooms = scatter(track, { seed: 670, count: 5200, clear: 18, test: (p) => p.d < 240 }).slice(0, ctx.q.crowd < 1 ? 500 : 1300)
+  const blooms = scatter(track, { seed: 670, count: 5200, clear: 31, test: (p) => p.d < 240 }).slice(0, ctx.q.crowd < 1 ? 500 : 1300)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.3, size: 3 + p.k * 3, rot: p.k * 6 }));
   const flower = model.mergeParts(THREE, [
     { geo: new THREE.CylinderGeometry(0.08, 0.08, 1.2, 3), at: [0, 0.6, 0], color: 0x5a8a3a },
@@ -269,7 +269,7 @@ export function buildForest(ctx) {
   group.add(instances(THREE, flower, animate(new THREE.MeshLambertMaterial({ vertexColors: true }), ctx.clock, SWAY.replace('0.018', '0.12')), blooms, { color: (p) => pick([0xff7a9c, 0xffd84d, 0xb58bff, 0xffffff, 0xff9a4d], rand(p.index, 671)), shadow: false, name: 'flowers' }));
 
   // 山坡風車
-  const mills = plots(track, { seed: 680, count: 500, clear: 60, gap: 320, max: 6, test: (p) => p.d < 260 }).map((p) => {
+  const mills = plots(track, { seed: 680, count: 500, clear: 66, gap: 320, max: 6, test: (p) => p.d < 260 }).map((p) => {
     const { body, sails } = ornate.petalMill(THREE);
     const h = groundHeight(track, p.x, p.y) - 3;
     const turn = facing(track, p);
@@ -411,31 +411,28 @@ export function buildCity(ctx) {
     group.add(sign);
   });
 
-  // 賽道兩側的發光護欄（高架和隧道有自己的護牆）
+  // 護欄在路面上灑出的光暈（護欄本身在 road.js）
   const cut = (i) => pts[i].wall && pts[(i + 1) % n].wall;
-  for (const [side, color] of [[-1, 0x30f2ff], [1, 0xff3df5]]) {
-    const off = side * (half + 14);
-    const rail = new THREE.Mesh(ribbon(THREE, track, () => [[off, 5.4], [off + side * 1.2, 6.8]], { skip: cut }), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }));
-    rail.name = 'rail';
-    const wall = new THREE.Mesh(ribbon(THREE, track, () => [[off, -1], [off, 5.4]], { skip: cut }), new THREE.MeshLambertMaterial({ color: 0x33365a, side: THREE.DoubleSide }));
-    // 地上的光暈只沿橫向變化，所以貼圖的 v 固定在中間
-    const spillGeo = ribbon(THREE, track, () => [[off - side * 34, 0.8, 0], [off, 0.8, 0.5]], { skip: cut });
-    const uv = spillGeo.attributes.uv;
+  barriers(track).forEach((wall, at) => {
+    const side = at ? 1 : -1;
+    // 只沿橫向變化，所以貼圖的 v 固定在中間
+    const geo = ribbon(THREE, track, (i) => [[side * (wall[i] - 40), 0.8, 0], [side * wall[i], 0.8, 0.5]], { skip: cut });
+    const { uv } = geo.attributes;
     for (let i = 0; i < uv.count; i++) uv.setY(i, 0.5);
-    const spill = new THREE.Mesh(spillGeo, new THREE.MeshBasicMaterial({ color, map: tex.softSpot(THREE, 64, true), transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    const spill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: at ? 0xff3df5 : 0x30f2ff, map: tex.softSpot(THREE, 64, true), transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     spill.renderOrder = 2;
-    group.add(rail, wall, spill);
-  }
+    group.add(spill);
+  });
 
   // 路燈、地上的光圈與燈頭光暈
   const lamps = [];
   for (let i = 0, k = 0; i < n; i += 14, k++) {
     const side = k % 2 ? 1 : -1;
     const p = pts[i];
-    const x = p.x + p.nx * side * (half + 24);
-    const y = p.y + p.ny * side * (half + 24);
-    if (p.tunnel || (!p.bridge && trackDistance(track, x, y).d < half + 18)) continue;
-    const reach = p.bridge ? half + 5 : half + 24;
+    const x = p.x + p.nx * side * (half + 33);
+    const y = p.y + p.ny * side * (half + 33);
+    if (p.tunnel || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
+    const reach = p.bridge ? half + 5 : half + 33;
     lamps.push({ x: p.x + p.nx * side * reach, y: p.y + p.ny * side * reach, h: p.z, rot: -Math.atan2(-p.ny * side, -p.nx * side), tx: x - p.nx * side * 24, ty: y - p.ny * side * 24, color: k % 4 < 2 ? 0xffc98a : 0xaad8ff });
   }
   group.add(instances(THREE, ornate.scrollLamp(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), lamps, { name: 'lamps' }));
@@ -514,7 +511,7 @@ export function buildCity(ctx) {
   // 空中電車：橫跨整座城市，來回行駛
   const beam = [{ geo: new THREE.BoxGeometry(5200, 7, 9), at: [WORLD.w / 2, TRAM.h, TRAM.z], color: 0x565b88 }, { geo: new THREE.BoxGeometry(5200, 1.4, 9.6), at: [WORLD.w / 2, TRAM.h - 4, TRAM.z], color: 0x30f2ff }];
   for (let x = -880; x < WORLD.w + 900; x += 176) {
-    if (trackDistance(track, x, TRAM.z).d < half + 22) continue;
+    if (trackDistance(track, x, TRAM.z).d < half + 36) continue;
     beam.push({ geo: new THREE.CylinderGeometry(4, 6, TRAM.h, 8), at: [x, TRAM.h / 2, TRAM.z], color: 0x4a4f78 });
   }
   put(model.mergeParts(THREE, beam), 0, 0, 0, 0).name = 'tram-rail';
@@ -554,7 +551,7 @@ export function buildLantern(ctx) {
   }
 
   // 沿路的茶樓
-  const lots = plots(track, { seed: 850, count: 2600, clear: 46, gap: 78, max: q.crowd < 1 ? 42 : 110, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
+  const lots = plots(track, { seed: 850, count: 2600, clear: 58, gap: 78, max: q.crowd < 1 ? 42 : 110, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: facing(track, p), size: 0.9 + p.k * 0.35 }));
   for (const stories of [1, 2, 3]) {
     const list = lots.filter((_, i) => (i % 3) + 1 === stories);
@@ -570,7 +567,7 @@ export function buildLantern(ctx) {
   for (let i = 10; i < n; i += 11) {
     const p = pts[i];
     if (p.wall || track.gates.some((g) => Math.abs(g - i) < 5)) continue;
-    const w = half + 17;
+    const w = half + 33;
     for (const side of [-1, 1]) poles.push({ x: p.x + p.nx * side * w, y: p.y + p.ny * side * w, h: p.z - 3 });
     pool.push({ x: p.x, y: p.y, h: p.z + 1.1, rot: -p.angle, tilt: Math.atan2(pts[(i + 5) % n].z - pts[(i - 5 + n) % n].z, track.spacing * 10), size: 150 });
     for (let k = 0; k <= 8; k++) {
@@ -620,9 +617,9 @@ export function buildLantern(ctx) {
   for (let i = 4; i < n; i += 22) {
     if (pts[i].wall) continue;
     for (const side of [-1, 1]) {
-      const x = pts[i].x + pts[i].nx * side * (half + 26);
-      const y = pts[i].y + pts[i].ny * side * (half + 26);
-      if (trackDistance(track, x, y).d < half + 18 || waterLine(track, x, y) > -8) continue;
+      const x = pts[i].x + pts[i].nx * side * (half + 38);
+      const y = pts[i].y + pts[i].ny * side * (half + 38);
+      if (trackDistance(track, x, y).d < half + 35 || waterLine(track, x, y) > -8) continue;
       stones.push({ x, y, h: groundHeight(track, x, y) - 1 });
     }
   }
@@ -688,7 +685,7 @@ export function buildFestoons(ctx) {
   const deco = track.theme.deco;
   if (deco === 'lantern') return; // 山城已經有燈籠串
   const { pts, n } = track;
-  const w = trackInfo(track).half + 22;
+  const w = trackInfo(track).half + 35;
   const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];
   const list = [];
   for (let i = 18; i < n - 12; i += 34) {
@@ -700,6 +697,6 @@ export function buildFestoons(ctx) {
     list.push({ x: p.x, y: p.y, h: p.z, rot: -p.angle });
   }
   const { solid, light } = ornate.festoon(THREE, deco, w, ctx.q.crowd === 1);
-  if (solid.attributes.position.count) group.add(instances(THREE, solid, new THREE.MeshLambertMaterial({ vertexColors: true }), list, { name: 'festoons' }));
-  group.add(instances(THREE, light, glowing(THREE), list, { shadow: false, name: 'festoon-lights' }));
+  if (solid.attributes.position.count) group.add(instances(THREE, solid, fadeNear(new THREE.MeshLambertMaterial({ vertexColors: true })), list, { name: 'festoons' }));
+  group.add(instances(THREE, light, fadeNear(glowing(THREE)), list, { shadow: false, name: 'festoon-lights' }));
 }

@@ -26,7 +26,7 @@ export function makeBots(count, startId = 10000) {
  * @param {HTMLCanvasElement} [o.canvas3d] 3D 畫布（分割畫面用）
  * @param {any} [o.THREE] Three.js 模組（分割畫面用）
  * @param {Array<{id:number,name:string,color:string}>} o.players
- * @param {{trackId:string, laps:number, bots:number, cc?:50|150|600, view?:'auto'|'split'|'phone'}} o.settings
+ * @param {{trackId:string, laps:number, bots:number, cc?:50|150|300, view?:'auto'|'split'|'phone'}} o.settings
  * @param {(to:number|'all', data:object)=>void} o.send
  * @param {(res:Array<object>)=>void} o.onEnd
  * @param {number} [o.simSpeed] 測試用：每一幀跑幾倍

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
-import { treePositions } from '../../public/games/kart/terrain.js';
+import { trackDistance, treePositions } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
@@ -35,7 +35,7 @@ test('四條賽道、三種畫質都能建出完整場景，每台車一個模�
       const found = names(world);
       assert.equal(world.karts.size, 6);
       assert.ok(world.scene.fog);
-      for (const name of ['sky', 'terrain', 'asphalt', 'gantry', 'grandstand', 'crowd', 'chevrons', 'tyres', 'fence', 'bridge', 'tunnel', 'pads', 'jump', 'gate', 'ad', ...special[track.id]]) {
+      for (const name of ['sky', 'terrain', 'asphalt', 'gantry', 'grandstand', 'crowd', 'chevrons', 'tyres', 'fence', 'barrier', 'barrier-posts', 'bridge', 'tunnel', 'pads', 'jump', 'gate', 'ad', ...special[track.id]]) {
         assert.ok(found.has(name), `${track.id} ${quality} 少了 ${name}`);
       }
       // 所有座標都是正常數字
@@ -92,6 +92,24 @@ test('路面朝上，而且沒有東西蓋在路面上', () => {
           // 橋墩下方和高架上層高度差很多，不算擋路
           const near = Math.min(...track.pts.filter((q) => Math.abs(q.z - y) < 60).map((q) => Math.hypot(q.x - x, q.y - z)));
           assert.ok(near > track.width / 2, `${track.id} 的 ${name} 擋在路上`);
+        }
+      }
+    }
+  }
+});
+
+test('路燈、燈籠柱、輪胎牆和房子都在護欄外面', () => {
+  const m = new THREE.Matrix4();
+  for (const track of TRACKS) {
+    const found = names(worldOf(track));
+    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'tyres', 'lamps', 'shops', 'houses', 'mushrooms', 'teahouses', 'poles', 'stone-lanterns', 'cherry-trunks', 'parasols']) {
+      for (const inst of found.get(name) ?? []) {
+        for (let i = 0; i < inst.count; i++) {
+          inst.getMatrixAt(i, m);
+          const [x, y, z] = [m.elements[12], m.elements[13], m.elements[14]];
+          const near = trackDistance(track, x, z, y);
+          if (track.pts[near.index].wall) continue;
+          assert.ok(near.d > track.width / 2 + 26, `${track.id} 的 ${name} 卡在護欄裡 ${near.d}`);
         }
       }
     }

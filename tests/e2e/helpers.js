@@ -7,6 +7,25 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 export { devices };
 
+/** 隊長按下一步，走到指定的步驟 */
+export async function goTo(leader, screen, step) {
+  await leader.waitForSelector('#leaderPanel:not([hidden])');
+  while ((await screen.evaluate(() => window.__party.step)) !== step) {
+    const now = await screen.evaluate(() => window.__party.step);
+    await leader.waitForFunction((s) => window.__pad.lobby?.step === s, now);
+    await leader.click('#nextBtn');
+    await screen.waitForFunction((s) => window.__party.step !== s, now);
+  }
+  await leader.waitForFunction((s) => window.__pad.lobby?.step === s, step);
+}
+
+/** 走到選配備，所有人按「準備好」就開賽 */
+export async function startRace(screen, phones) {
+  await goTo(phones[0], screen, 'gear');
+  for (const p of phones) await p.click('#garageDone');
+  await screen.waitForFunction(() => window.__party.phase === 'race');
+}
+
 /** 每個測試檔開自己的伺服器（隨機埠）和瀏覽器，可以同時跑 */
 export function setupParty() {
   const party = { base: '', browser: null, errors: [] };

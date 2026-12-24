@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { goTo } from './helpers.js';
 import { createApp } from '../../server/app.js';
 
 const require = createRequire(import.meta.url);
@@ -55,7 +56,7 @@ async function assertFits(phone, label) {
     const out = [];
     const { innerWidth: w, innerHeight: h } = window;
     if (document.documentElement.scrollWidth > w + 1) out.push('橫向捲動');
-    for (const sel of ['#garageDone', '#garageRandom', '#garageTabs button', '#statBars .stat', '#garageStage']) {
+    for (const sel of ['#garageDone', '#garageNext', '#garageBack', '#garageRandom', '#garageTabs button', '#statBars .stat', '#garageStage']) {
       for (const node of document.querySelectorAll(sel)) {
         const r = node.getBoundingClientRect();
         if (r.left < -1 || r.top < -1 || r.right > w + 1 || r.bottom > h + 1 || r.height < 8) out.push(`${sel} ${Math.round(r.top)}-${Math.round(r.bottom)}/${h}`);
@@ -76,7 +77,7 @@ test('手機車庫：3D 預覽會轉也能拖、換裝立刻送到主畫面、�
   await screen.waitForFunction(() => window.__party.loadouts.size === 1);
   assert.equal((await pickOf(screen)).char, 'bear');
 
-  await phone.click('#garageBtn');
+  await goTo(phone, screen, 'gear');
   await phone.waitForFunction(() => window.__pad.garage3d?.frames > 5);
   assert.equal(await phone.isVisible('#garageNo3d'), false);
   assert.ok((await phone.evaluate(() => window.__pad.garage3d.triangles)) > 1000);
@@ -88,7 +89,7 @@ test('手機車庫：3D 預覽會轉也能拖、換裝立刻送到主畫面、�
   await phone.click('.option[data-id="robot"]');
   await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].char === 'robot');
   assert.equal(await phone.locator('#statBars .stat[data-stat="speed"] b').textContent(), '8');
-  await screen.waitForFunction(() => document.querySelector('#playerList .who').textContent === '鐵罐');
+  await screen.waitForFunction(() => document.querySelector('#gearList .who').textContent === '鐵罐');
 
   for (const [slot, id] of [['body', 'ox'], ['engine', 'volt'], ['tyre', 'mud'], ['glider', 'sail']]) {
     await phone.click(`#garageTabs [data-slot="${slot}"]`);
@@ -111,14 +112,14 @@ test('手機車庫：3D 預覽會轉也能拖、換裝立刻送到主畫面、�
   await phone.click('#garageTabs [data-slot="char"]');
   await phone.click('.option[data-id="owl"]');
   await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].char === 'owl');
-  await phone.click('#garageDone');
+  await phone.click('#garageBack');
   await phone.waitForSelector('#lobbyView:not([hidden])');
   assert.equal(await phone.locator('#garageStage canvas').count(), 0, '離開車庫要放掉 3D');
-  assert.match(await phone.textContent('#garageSummary'), /夜夜/);
 
   await phone.reload();
   await phone.waitForSelector('#lobbyView:not([hidden])');
-  assert.match(await phone.textContent('#garageSummary'), /夜夜/);
+  await goTo(phone, screen, 'gear');
+  await phone.waitForSelector('.option[data-id="owl"][aria-pressed="true"]');
 
   // 主畫面重整後，手機會把配備再送一次
   await screen.reload();
@@ -139,11 +140,11 @@ test('亂傳的配備和速度等級不會弄壞主畫面', async () => {
     ws.send(JSON.stringify({ t: 'pick', loadout: { char: '<img src=x onerror=alert(1)>', body: '__proto__', tyre: 7 } }));
     ws.send(JSON.stringify({ t: 'set', cc: 'constructor' }));
     ws.send(JSON.stringify({ t: 'pick' }));
-    ws.send(JSON.stringify({ t: 'set', cc: 600 }));
+    ws.send(JSON.stringify({ t: 'set', cc: 300 }));
   }, code);
-  await screen.waitForFunction(() => window.__party.settings.cc === 600);
+  await screen.waitForFunction(() => window.__party.settings.cc === 300);
   assert.deepEqual(await pickOf(screen), { char: 'bear', body: 'top', engine: 'stock', tyre: 'balloon', glider: 'kite' });
-  assert.equal(await screen.inputValue('#ccSelect'), '600');
+  assert.equal(await screen.locator('.cc-card[data-cc="300"]').getAttribute('aria-pressed'), 'true');
   await phone.context().close();
   await screen.context().close();
 });
@@ -154,12 +155,19 @@ test('小手機直向和橫向都放得下車庫；隊長改速度、帶著配�
   delete small.defaultBrowserType;
   const phone = await join(screen, '小華', small);
 
+  await goTo(phone, screen, 'speed');
   await phone.click('#ccBtns [data-cc="50"]');
   await screen.waitForFunction(() => window.__party.settings.cc === 50);
-  await phone.waitForFunction(() => document.getElementById('ccText').textContent.includes('50cc'));
+  await phone.waitForFunction(() => document.getElementById('choiceText').textContent.includes('50cc'));
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
-  await phone.click('#garageBtn');
+  // 每一步的「下一步」不用捲動就按得到
+  for (const step of ['speed', 'track']) {
+    await goTo(phone, screen, step);
+    const next = await phone.locator('#nextBtn').boundingBox();
+    assert.ok(next.y >= 0 && next.y + next.height <= 667, `${step} 的下一步在畫面外：${next.y}`);
+  }
+  await goTo(phone, screen, 'gear');
   await phone.waitForFunction(() => window.__pad.garage3d?.frames > 5);
   await assertFits(phone, '直向');
   await phone.click('.option[data-id="cat"]');
