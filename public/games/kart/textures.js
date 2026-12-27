@@ -1,4 +1,4 @@
-// 程式產生的貼圖：柏油、草地、樹葉、大樓窗戶……全部現算，沒有外部圖檔
+// 程式產生的貼圖：柏油、草地、樹葉、水波……全部現算，沒有外部圖檔
 // 用 DataTexture，不需要 canvas，所以在 Node 測試裡也能跑
 import { clamp01, fbm, lerp, rand, smooth } from './terrain.js';
 
@@ -82,44 +82,6 @@ export function asphalt(THREE, size, aniso, tint = [1, 1, 1.03]) {
   }, { aniso });
 }
 
-/** 路面：u 橫跨整條路，v 沿著前進方向；含邊線、中央虛線、胎痕、路邊髒汙 */
-export function roadSurface(THREE, size, aniso, { edge, center, tint = [1, 1, 1.03], glow = null }) {
-  return make(THREE, size, size, (x, y) => {
-    const u = (x + 0.5) / size;
-    const v = (y + 0.5) / size;
-    let t = asphaltTone(x, y, size, 60);
-    const wear = fbm(u * 40, v * 4, 2, 71, 4);
-    // 常走的兩條線比較黑
-    for (const c of [0.3, 0.7]) t -= smooth(0.11, 0, Math.abs(u - c)) * (9 + wear * 16);
-    let r = t * tint[0];
-    let g = t * tint[1];
-    let b = t * tint[2];
-    const rim = Math.min(u, 1 - u);
-    if (!glow) {
-      const dirt = smooth(0.13, 0, rim + (wear - 0.5) * 0.07) * 0.55;
-      r = lerp(r, 128, dirt);
-      g = lerp(g, 112, dirt);
-      b = lerp(b, 84, dirt);
-    }
-    const flake = 0.72 + smooth(0.3, 0.55, fbm(u * 60, v * 60, 2, 73, 60)) * 0.24;
-    const paint = (col, k) => {
-      r = lerp(r, col[0], k * flake);
-      g = lerp(g, col[1], k * flake);
-      b = lerp(b, col[2], k * flake);
-    };
-    if (glow) {
-      const shine = smooth(0.24, 0, rim) ** 2 * 0.75;
-      const col = glow;
-      r += col[0] * shine;
-      g += col[1] * shine;
-      b += col[2] * shine;
-    }
-    if (rim > 0.022 && rim < 0.045) paint(edge, 1);
-    if (Math.abs(u - 0.5) < 0.0095 && v < 0.42) paint(center, 0.92);
-    return [r, g, b];
-  }, { aniso });
-}
-
 /** 兩色相間的路緣 */
 export function kerbStripes(THREE, a, b, aniso) {
   return make(THREE, 32, 64, (x, y) => {
@@ -138,115 +100,549 @@ export function checker(THREE, cols, rows) {
   }, { repeat: false, aniso: 4, nearest: true });
 }
 
-/** 針葉：上緣是實的，下緣一根一根散開 */
-export function needles(THREE, size) {
-  return make(THREE, size, size, (x, y) => {
-    const u = x / size;
-    const v = y / size; // 0 是裙襬下緣
-    const strand = fbm(u * 32, v * 2, 2, 90, 32);
-    const fine = rand(Math.floor(u * 64), 91);
-    const cut = 0.05 + fine * 0.42;
-    const t = 165 + strand * 95 - smooth(0.4, 1, v) * 60 + (rand(y * size + x, 92) - 0.5) * 40;
-    return [t, t, t * 0.94, v < cut ? 0 : 255];
-  });
+// ---- 植物貼圖：鏤空的葉叢、針葉枝、羽葉、草叢 ----
+// 每張都是「圖集」，一格一種長相；貼圖灰階時由 instance 顏色上色，有標註的才把顏色畫死
+
+const memo = new Map();
+const outlines = new Map();
+
+/** 葉形的寬度曲線（0~1，底部尖、中段最寬、葉尖收尖），查表比每個像素算 sin 快 */
+function outline(round) {
+  if (!outlines.has(round)) outlines.set(round, Float32Array.from({ length: 65 }, (_, i) => Math.sin(Math.PI * (i / 64) ** round) ** 0.85));
+  return outlines.get(round);
 }
 
-/** 闊葉：一片一片重疊的葉子，邊緣有洞 */
-export function leaves(THREE, size) {
-  const tone = new Float32Array(size * size);
-  const alpha = new Uint8Array(size * size);
-  const count = 420;
-  for (let i = 0; i < count; i++) {
-    const cx = rand(i, 95) * size;
-    const cy = rand(i, 96) * size;
-    const ang = rand(i, 97) * Math.PI;
-    const len = size * (0.035 + rand(i, 98) * 0.035);
-    const base = 165 + rand(i, 99) * 90;
-    const reach = Math.ceil(len);
-    for (let dy = -reach; dy <= reach; dy++) {
-      for (let dx = -reach; dx <= reach; dx++) {
-        const a = (dx * Math.cos(ang) + dy * Math.sin(ang)) / len;
-        const b = (-dx * Math.sin(ang) + dy * Math.cos(ang)) / (len * 0.55);
-        if (a * a + b * b > 1) continue;
-        const q = ((Math.floor(cy + dy) + size) % size) * size + ((Math.floor(cx + dx) + size) % size);
-        tone[q] = base * (Math.abs(b) < 0.12 ? 0.82 : 1);
-        alpha[q] = 255;
-      }
+/** 畫板：RGBA，y = 0 在底部（對應 v = 0），圖形都抗鋸齒 */
+function sheet(w, h) {
+  const px = new Uint8ClampedArray(w * h * 4);
+  const put = (x, y, r, g, b, cov) => {
+    if (x < 0 || y < 0 || x >= w || y >= h || cov <= 0) return;
+    const q = (y * w + x) * 4;
+    const a = px[q + 3] / 255;
+    if (cov >= 0.995) {
+      px[q] = r;
+      px[q + 1] = g;
+      px[q + 2] = b;
+      px[q + 3] = 255;
+      return;
     }
-  }
-  return make(THREE, size, size, (x, y) => {
-    const q = y * size + x;
-    const t = alpha[q] ? tone[q] : 170;
-    return [t, t, t * 0.9, alpha[q]];
-  });
-}
-
-/** 棕櫚葉：中間一根主軸，兩側細長的小葉 */
-export function frond(THREE, size) {
-  return make(THREE, size, size, (x, y) => {
-    const u = x / size; // 0 靠樹幹
-    const v = Math.abs(y / size - 0.5) * 2;
-    const comb = ((u * 26 + v * 3.2) % 1) < 0.62;
-    const solid = v < 0.09 || (comb && v < 0.35 + smooth(0, 0.25, u) * 0.6 - smooth(0.6, 1, u) * 0.75);
-    const t = 165 + rand(Math.floor(u * 26 + v * 3.2), 101) * 70 + (v < 0.09 ? 40 : 0);
-    return [t, t, t * 0.8, solid ? 255 : 0];
-  }, { repeat: false });
-}
-
-/** 一叢草 */
-export function grassBlades(THREE, size) {
-  const alpha = new Uint8Array(size * size);
-  const tone = new Float32Array(size * size).fill(215);
-  for (let i = 0; i < 26; i++) {
-    const x0 = (0.12 + rand(i, 110) * 0.76) * size;
-    const bend = (rand(i, 111) - 0.5) * size * 0.5;
-    const h = (0.45 + rand(i, 112) * 0.52) * size;
-    const base = 190 + rand(i, 113) * 65;
-    for (let y = 0; y < h; y++) {
-      const k = y / h;
-      const cx = x0 + bend * k * k;
-      const w = (1 - k) * size * 0.028 + 0.5;
-      for (let x = Math.floor(cx - w); x <= cx + w; x++) {
-        if (x < 0 || x >= size) continue;
-        const q = y * size + x;
-        alpha[q] = 255;
-        tone[q] = base * (0.8 + k * 0.3);
-      }
-    }
-  }
-  return make(THREE, size, size, (x, y) => {
-    const q = y * size + x;
-    return [tone[q], tone[q], tone[q] * 0.85, alpha[q]];
-  }, { repeat: false });
-}
-
-/** 大樓外牆：回傳顏色圖與夜晚發光圖，8×16 個窗戶 */
-export function facade(THREE, size) {
-  const cols = 8;
-  const rows = 16;
-  const lit = [[255, 214, 140], [255, 236, 200], [150, 214, 255], [255, 150, 210]];
-  const cell = (x, y) => {
-    const u = (x / size) * cols;
-    const v = (y / size) * rows;
-    const id = Math.floor(u) + Math.floor(v) * cols;
-    const fu = u % 1;
-    const fv = v % 1;
-    return { id, glass: fu > 0.16 && fu < 0.84 && fv > 0.22 && fv < 0.82, fv };
+    const out = cov + a * (1 - cov);
+    const old = (a * (1 - cov)) / out;
+    px[q] = r * (1 - old) + px[q] * old;
+    px[q + 1] = g * (1 - old) + px[q + 1] * old;
+    px[q + 2] = b * (1 - old) + px[q + 2] * old;
+    px[q + 3] = out * 255;
   };
-  const map = make(THREE, size, size, (x, y) => {
-    const c = cell(x, y);
-    const t = c.glass ? 96 : 170 + rand(y * size + x, 120) * 24;
-    return [t, t, t * 1.08];
-  }, { aniso: 4 });
-  const glow = make(THREE, size, size, (x, y) => {
-    const c = cell(x, y);
-    const on = rand(c.id, 121);
-    if (!c.glass || on > 0.34) return [0, 0, 0];
-    const col = lit[Math.floor(rand(c.id, 122) ** 1.6 * lit.length)];
-    const k = (0.35 + rand(c.id, 123) * 0.65) * (0.75 + c.fv * 0.3);
-    return [col[0] * k, col[1] * k, col[2] * k];
-  }, { aniso: 4 });
-  return { map, glow };
+  /** 兩端粗細不同的線；color(t) 回傳 [r, g, b] */
+  const stroke = (x0, y0, x1, y1, w0, w1, color) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len2 = dx * dx + dy * dy || 1;
+    const reach = Math.max(w0, w1) / 2 + 1;
+    for (let y = Math.max(0, Math.floor(Math.min(y0, y1) - reach)); y <= Math.min(h - 1, Math.ceil(Math.max(y0, y1) + reach)); y++) {
+      for (let x = Math.max(0, Math.floor(Math.min(x0, x1) - reach)); x <= Math.min(w - 1, Math.ceil(Math.max(x0, x1) + reach)); x++) {
+        const t = clamp01(((x + 0.5 - x0) * dx + (y + 0.5 - y0) * dy) / len2);
+        const d = Math.hypot(x + 0.5 - x0 - dx * t, y + 0.5 - y0 - dy * t);
+        const [r, g, b] = color(t);
+        put(x, y, r, g, b, clamp01((lerp(w0, w1, t) / 2 - d) + 0.5));
+      }
+    }
+  };
+  /** 一片葉子：底部在 (cx, cy)、朝 ang 長 len、半寬 wid；round 越大越圓胖 */
+  const leaf = (cx, cy, ang, len, wid, color, { vein = true, round = 0.72 } = {}) => {
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    const prof = outline(round);
+    const ex = cx + dx * len;
+    const ey = cy + dy * len;
+    const rw = wid + 1;
+    for (let y = Math.max(0, Math.floor(Math.min(cy, ey) - rw)); y <= Math.min(h - 1, Math.ceil(Math.max(cy, ey) + rw)); y++) {
+      for (let x = Math.max(0, Math.floor(Math.min(cx, ex) - rw)); x <= Math.min(w - 1, Math.ceil(Math.max(cx, ex) + rw)); x++) {
+        const rx = x + 0.5 - cx;
+        const ry = y + 0.5 - cy;
+        const t = (rx * dx + ry * dy) / len;
+        if (t < 0 || t > 1) continue;
+        const s = -rx * dy + ry * dx;
+        const hw = wid * prof[(t * 64) | 0];
+        const cov = clamp01(hw - Math.abs(s) + 0.5);
+        if (cov <= 0) continue;
+        let k = (s > 0 ? 1.06 : 0.94) * (1 - 0.2 * (Math.abs(s) / (hw + 0.01)) ** 2);
+        if (vein) {
+          if (Math.abs(s) < Math.max(0.7, wid * 0.07)) k *= 1.22;
+          else if (((t * len * 0.22 - Math.abs(s) * 0.2) % 1 + 1) % 1 < 0.12) k *= 1.08;
+        }
+        const [r, g, b] = color(t, k);
+        put(x, y, r, g, b, cov);
+      }
+    }
+  };
+  const disc = (cx, cy, rad, color) => stroke(cx, cy, cx, cy, rad * 2, rad * 2, color);
+  return { w, h, px, put, stroke, leaf, disc };
+}
+
+const seeded = (seed) => {
+  let i = 0;
+  return () => rand(i++, seed);
+};
+
+/** 把畫板變成圖集的一格（同樣大小的格子）；cells 由左到右、由下到上 */
+function stitch(cells, cols, cell) {
+  const rows = Math.ceil(cells.length / cols);
+  const w = cols * cell;
+  const px = new Uint8ClampedArray(w * rows * cell * 4);
+  cells.forEach((c, i) => {
+    const ox = (i % cols) * cell;
+    const oy = Math.floor(i / cols) * cell;
+    for (let y = 0; y < cell; y++) px.set(c.px.subarray(y * cell * 4, (y + 1) * cell * 4), ((oy + y) * w + ox) * 4);
+  });
+  return { w, h: rows * cell, px };
+}
+
+/** 透明處的顏色填成附近葉子的平均色，邊緣取樣時才不會出現黑邊 */
+function bleed(px) {
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  for (let q = 0; q < px.length; q += 4) {
+    if (px[q + 3] > 200) {
+      r += px[q];
+      g += px[q + 1];
+      b += px[q + 2];
+      n++;
+    }
+  }
+  if (!n) return;
+  for (let q = 0; q < px.length; q += 4) {
+    if (px[q + 3] < 8) {
+      px[q] = r / n;
+      px[q + 1] = g / n;
+      px[q + 2] = b / n;
+    }
+  }
+}
+
+/**
+ * 鏤空貼圖：自己算 mipmap，每一層都調整透明度讓「過了門檻的面積」維持原來的比例，
+ * 遠處的葉子、草才不會因為縮小而越變越稀
+ */
+function cutout(THREE, key, { w, h, px }, cut = 0.5, { srgb = true, aniso = 4 } = {}) {
+  let chain = memo.get(key);
+  if (!chain) {
+    bleed(px);
+    const edge = cut * 255;
+    const cover = (a, k) => {
+      let n = 0;
+      for (let q = 3; q < a.length; q += 4) if (a[q] * k >= edge) n++;
+      return n / (a.length / 4);
+    };
+    chain = [{ data: new Uint8Array(px.buffer.slice(0)), width: w, height: h }];
+    const want = cover(px, 1);
+    let prev = chain[0];
+    while (prev.width > 1 || prev.height > 1) {
+      const nw = Math.max(1, prev.width >> 1);
+      const nh = Math.max(1, prev.height >> 1);
+      const data = new Uint8Array(nw * nh * 4);
+      for (let y = 0; y < nh; y++) {
+        for (let x = 0; x < nw; x++) {
+          for (let c = 0; c < 4; c++) {
+            let sum = 0;
+            for (const [ox, oy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+              sum += prev.data[((Math.min(prev.height - 1, y * 2 + oy)) * prev.width + Math.min(prev.width - 1, x * 2 + ox)) * 4 + c];
+            }
+            data[(y * nw + x) * 4 + c] = sum / 4;
+          }
+        }
+      }
+      // 找一個倍率讓覆蓋率回到原本的比例
+      let lo = 1;
+      let hi = 8;
+      for (let i = 0; i < 9; i++) {
+        const mid = (lo + hi) / 2;
+        if (cover(data, mid) < want) lo = mid;
+        else hi = mid;
+      }
+      for (let q = 3; q < data.length; q += 4) data[q] = Math.min(255, data[q] * hi);
+      prev = { data, width: nw, height: nh };
+      chain.push(prev);
+    }
+    memo.set(key, chain);
+  }
+  const t = new THREE.DataTexture(chain[0].data, w, h, THREE.RGBAFormat);
+  t.mipmaps = chain;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = false;
+  t.anisotropy = aniso;
+  t.needsUpdate = true;
+  return t;
+}
+
+const gray = (tint = [1, 0.99, 0.86]) => (t, k = 1) => [t * k * tint[0], t * k * tint[1], t * k * tint[2]];
+
+/** 闊葉：4 格葉叢（卵形、細長、小圓葉、大葉），每格像一小段帶葉的枝條從底部往上長 */
+export function leaves(THREE, size) {
+  const c = size / 2;
+  const cells = [0, 1, 2, 3].map((v) => {
+    const p = sheet(c, c);
+    const r = seeded(300 + v);
+    const len = c * [0.115, 0.17, 0.085, 0.145][v];
+    const wid = len * [0.36, 0.2, 0.5, 0.42][v];
+    const spray = 5 + (v === 2 ? 2 : 0);
+    const leafList = [];
+    const twigs = [];
+    for (let j = 0; j < spray; j++) {
+      const lean = ((j - (spray - 1) / 2) / spray) * 1.6 + (r() - 0.5) * 0.25;
+      const reach = c * (0.4 + r() * 0.16);
+      let x = c / 2;
+      let y = c * 0.1;
+      let a = Math.PI / 2 + lean * 0.7;
+      const steps = 9;
+      let prev = [x, y];
+      for (let s = 1; s <= steps; s++) {
+        a += lean * 0.05 + (r() - 0.5) * 0.12;
+        x += Math.cos(a) * (reach / steps);
+        y += Math.sin(a) * (reach / steps);
+        twigs.push([prev[0], prev[1], x, y, s / steps]);
+        if (s > 2) {
+          for (const side of [-1, 1]) {
+            if (r() < 0.68) leafList.push({ x, y, a: a + side * (0.7 + r() * 0.5), k: s / steps, l: len * (0.75 + r() * 0.5) });
+          }
+        }
+        prev = [x, y];
+      }
+      leafList.push({ x, y, a, k: 1, l: len * 1.05 });
+    }
+    // 補幾片裡面的葉子，中間才不會空
+    for (let i = 0; i < 3; i++) leafList.push({ x: c / 2 + (r() - 0.5) * c * 0.36, y: c * (0.3 + r() * 0.34), a: Math.PI / 2 + (r() - 0.5) * 2.6, k: 0.5, l: len * (0.8 + r() * 0.4) });
+    for (const [x0, y0, x1, y1, t] of twigs) p.stroke(x0, y0, x1, y1, Math.max(1.2, c * 0.016 * (1.3 - t)), Math.max(1, c * 0.012 * (1.3 - t)), () => [92, 84, 70]);
+    leafList.sort((a, b) => a.k - b.k + (r() - 0.5) * 0.3);
+    const tone = gray();
+    for (const l of leafList) {
+      const base = 168 + r() * 70 - (1 - l.k) * 38;
+      p.leaf(l.x, l.y, l.a, l.l, wid * (l.l / len), (t, k) => tone(base * (0.86 + t * 0.16), k), { round: v === 2 ? 0.6 : 0.72 });
+    }
+    return p;
+  });
+  const a = stitch(cells, 2, c);
+  return cutout(THREE, `leaves${size}`, a);
+}
+
+/** 花瓣叢（櫻花、九重葛）：灰階，一束束五瓣小花夾幾片嫩葉；4 格長相不同 */
+export function blossoms(THREE, size) {
+  const c = size / 2;
+  const cells = [0, 1, 2, 3].map((v) => {
+    const p = sheet(c, c);
+    const r = seeded(330 + v);
+    const rad = c * [0.06, 0.05, 0.072, 0.046][v];
+    const flowers = [];
+    const twigs = [];
+    for (let j = 0; j < 5; j++) {
+      const lean = ((j - 2) / 5) * 1.9 + (r() - 0.5) * 0.25;
+      const reach = c * (0.4 + r() * 0.16);
+      let x = c / 2;
+      let y = c * 0.1;
+      let a = Math.PI / 2 + lean * 0.7;
+      let prev = [x, y];
+      for (let s = 1; s <= 9; s++) {
+        a += lean * 0.05 + (r() - 0.5) * 0.1;
+        x += Math.cos(a) * (reach / 9);
+        y += Math.sin(a) * (reach / 9);
+        twigs.push([prev[0], prev[1], x, y]);
+        if (s > 1) for (const side of [-1, 1]) if (r() < 0.78) flowers.push({ x: x + side * rad * 0.9 + (r() - 0.5) * rad, y: y + (r() - 0.5) * rad, k: s / 9, rot: r() * 6.28, big: 0.8 + r() * 0.5 });
+        prev = [x, y];
+      }
+      flowers.push({ x, y, k: 1, rot: r() * 6.28, big: 1.1 });
+    }
+    for (const [x0, y0, x1, y1] of twigs) p.stroke(x0, y0, x1, y1, c * 0.017, c * 0.012, () => [90, 82, 74]);
+    flowers.sort((a, b) => a.k - b.k);
+    for (const f of flowers) {
+      const tone = 214 + r() * 41 - (1 - f.k) * 30;
+      for (let i = 0; i < 5; i++) {
+        const a = f.rot + (i / 5) * Math.PI * 2;
+        const l = rad * f.big;
+        p.leaf(f.x, f.y, a, l, l * 0.52, (t) => [tone * (0.88 + t * 0.12), tone * (0.9 + t * 0.1), tone * (0.9 + t * 0.1)], { vein: false, round: 0.55 });
+      }
+      p.disc(f.x, f.y, rad * 0.14, () => [110, 90, 80]);
+    }
+    return p;
+  });
+  return cutout(THREE, `blossoms${size}`, stitch(cells, 2, c));
+}
+
+/** 針葉小枝：一根細枝在中間（左根右尖），兩側長滿朝尖端斜出的針葉；整張是一段枝 */
+export function needles(THREE, size) {
+  const p = sheet(size, size);
+  const r = seeded(360);
+  const mid = size / 2;
+  const n = Math.round(size * 0.62);
+  const tone = gray([1, 1, 0.92]);
+  p.stroke(size * 0.01, mid, size * 0.99, mid + size * 0.01, size * 0.03, size * 0.012, () => [110, 92, 70]);
+  const need = [];
+  for (let i = 0; i < n * 2; i++) {
+    const t = 0.02 + 0.97 * ((i >> 1) / n) + (r() - 0.5) * 0.012;
+    const side = i % 2 ? 1 : -1;
+    const reach = size * 0.47 * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, t * 1.02 + 0.01) ** 0.8)) * (0.8 + r() * 0.28);
+    need.push({ t, side, reach, a: 0.7 + r() * 0.5, base: 150 + r() * 105 });
+  }
+  need.sort(() => r() - 0.5);
+  for (const e of need) {
+    const x0 = e.t * size;
+    const y0 = mid + e.side * size * 0.008;
+    const x1 = x0 + Math.cos(e.a) * e.reach * 0.62;
+    const y1 = y0 + e.side * Math.sin(e.a) * e.reach;
+    p.stroke(x0, y0, x1, y1, size * 0.02, size * 0.006, (t) => tone(e.base * (0.62 + t * 0.45)));
+  }
+  return cutout(THREE, `needles${size}`, p);
+}
+
+/** 棕櫚羽葉：x 由葉柄往葉尖、中間一根葉軸，兩邊是細長的小葉（灰階，寬高比 2:1） */
+export function frond(THREE, size) {
+  const w = size;
+  const h = size / 2;
+  const p = sheet(w, h);
+  const r = seeded(370);
+  const tone = gray([1, 1, 0.82]);
+  const rows = Math.round(size * 0.2);
+  const mid = h / 2;
+  p.stroke(0, mid, w, mid, h * 0.05, h * 0.012, (t) => tone(235 - t * 30));
+  const pinnae = [];
+  for (let i = 0; i < rows * 2; i++) {
+    const t = 0.1 + 0.88 * ((i >> 1) / rows);
+    const side = i % 2 ? 1 : -1;
+    const reach = h * 0.5 * (0.2 + 0.8 * Math.sin(Math.PI * Math.min(1, t * 1.05) ** 0.75)) * (0.85 + r() * 0.15);
+    pinnae.push({ t, side, reach, base: 170 + r() * 80 });
+  }
+  for (const e of pinnae) {
+    const x0 = e.t * w;
+    const sweep = 0.9 + (e.t < 0.2 ? 0.1 : 0);
+    p.leaf(x0, mid, Math.atan2(e.side * Math.sin(sweep), Math.cos(sweep)), e.reach * 1.1, Math.max(1.2, h * 0.026), (t, k) => tone(e.base * (1.1 - t * 0.25), k), { vein: false, round: 0.9 });
+  }
+  return cutout(THREE, `frond${size}`, p, 0.5, { aniso: 4 });
+}
+
+/** 草叢圖集：細長的葉片，底部深、尖端亮；0 一叢、1 矮草、2 帶穗的高草、3 芒草（拱形葉加羽毛狀花穗） */
+export function grassBlades(THREE, size) {
+  const c = size / 2;
+  const tone = gray([0.98, 1, 0.84]);
+  const cells = [0, 1, 2, 3].map((v) => {
+    const p = sheet(c, c);
+    const r = seeded(390 + v);
+    const count = [30, 26, 22, 20][v];
+    const blade = (x0, h, bend, w, base, droop = 0) => {
+      let px = x0;
+      let py = c * 0.01;
+      const steps = 12;
+      for (let s = 1; s <= steps; s++) {
+        const k = s / steps;
+        const nx = x0 + bend * k * k + droop * k ** 3;
+        const ny = c * 0.01 + h * k - droop * k ** 3 * 0.6;
+        p.stroke(px, py, nx, ny, w * (1 - (k - 1 / steps) ** 1.4) + 0.8, w * (1 - k ** 1.4) + 0.6, () => tone(base * (0.62 + k * 0.5)));
+        px = nx;
+        py = ny;
+      }
+    };
+    for (let i = 0; i < count; i++) {
+      const [lo, hi] = [[0.5, 1], [0.28, 0.55], [0.55, 0.96], [0.55, 0.95]][v];
+      const x0 = c * (0.5 + (r() - 0.5) * [0.44, 0.5, 0.42, 0.18][v]);
+      const h = c * (lo + r() * (hi - lo));
+      const bend = (r() - 0.5) * c * (v === 3 ? 1.1 : 0.55) + (x0 - c / 2) * 0.6;
+      blade(x0, h, bend, c * (v === 3 ? 0.035 : 0.027), 190 + r() * 65, v === 3 ? c * 0.25 * Math.sign(bend) : 0);
+    }
+    if (v === 2 || v === 3) {
+      for (let i = 0; i < (v === 2 ? 5 : 7); i++) {
+        const x0 = c * (0.5 + (r() - 0.5) * 0.4);
+        const top = c * (0.8 + r() * 0.16);
+        const sway = (r() - 0.5) * c * 0.2;
+        p.stroke(x0, c * 0.02, x0 + sway, top, c * 0.012, c * 0.008, () => tone(215));
+        if (v === 2) {
+          for (let s = 0; s < 14; s++) {
+            const yy = top - s * c * 0.012;
+            p.stroke(x0 + sway, yy, x0 + sway + (s % 2 ? 1 : -1) * c * 0.022, yy + c * 0.02, c * 0.01, c * 0.005, () => tone(235 - s * 3));
+          }
+        } else {
+          for (let s = 0; s < 34; s++) {
+            const k = s / 34;
+            const yy = top - c * 0.3 * k;
+            const side = s % 2 ? 1 : -1;
+            const spread = c * 0.06 * Math.sin(Math.PI * Math.min(1, k + 0.1)) + c * 0.012;
+            p.stroke(x0 + sway * (1 - k * 0.5), yy, x0 + sway * (1 - k * 0.5) + side * spread * (0.4 + r() * 0.6), yy + c * 0.05 * (1.1 - k), c * 0.012, c * 0.004, () => tone(236 + r() * 19));
+          }
+        }
+      }
+    }
+    return p;
+  });
+  return cutout(THREE, `grass${size}`, stitch(cells, 2, c), 0.5, { aniso: 4 });
+}
+
+/** 其他小植物圖集（顏色畫死）：0 蕨葉、1 竹枝、2 鼠尾草（帶紫花穗）、3 乾枯的細枝 */
+export function plantCards(THREE, size) {
+  const c = size / 2;
+  const cells = [0, 1, 2, 3].map((v) => {
+    const p = sheet(c, c);
+    const r = seeded(420 + v);
+    const col = (rgb) => (t, k = 1) => [rgb[0] * k * (0.8 + t * 0.3), rgb[1] * k * (0.8 + t * 0.3), rgb[2] * k * (0.8 + t * 0.3)];
+    if (v === 0) {
+      // 蕨：一支拱起來的羽狀複葉
+      let x = c * 0.4;
+      let y = c * 0.03;
+      let a = Math.PI / 2 - 0.02;
+      const pts = [[x, y, a]];
+      for (let s = 1; s <= 30; s++) {
+        a -= 0.012 + (s / 30) * 0.03;
+        x += Math.cos(a) * c * 0.028;
+        y += Math.sin(a) * c * 0.028;
+        pts.push([x, y, a]);
+      }
+      for (let s = 1; s < pts.length; s++) p.stroke(pts[s - 1][0], pts[s - 1][1], pts[s][0], pts[s][1], c * 0.016, c * 0.008, () => [124, 142, 74]);
+      for (let s = 3; s < pts.length; s++) {
+        const k = s / pts.length;
+        const l = c * 0.2 * Math.sin(Math.PI * Math.min(1, k * 1.04) ** 0.8) + c * 0.02;
+        for (const side of [-1, 1]) p.leaf(pts[s][0], pts[s][1], pts[s][2] + side * (1.1 - k * 0.25), l, c * 0.024, col([60 + r() * 22, 128 + r() * 24, 48]), { vein: false, round: 0.9 });
+      }
+    } else if (v === 1) {
+      // 竹枝：細細的枝上垂著一把一把窄長的葉子
+      for (let j = 0; j < 4; j++) {
+        let x = c * 0.5;
+        let y = c * 0.06;
+        let a = Math.PI / 2 + (j - 1.5) * 0.36;
+        for (let s = 0; s < 8; s++) {
+          const nx = x + Math.cos(a) * c * 0.065;
+          const ny = y + Math.sin(a) * c * 0.065;
+          p.stroke(x, y, nx, ny, c * 0.014, c * 0.01, () => [116, 120, 70]);
+          x = nx;
+          y = ny;
+          a += (j - 1.5) * 0.05 - 0.05;
+          if (s > 1) for (const side of [-1, 1]) for (let k = 0; k < 3; k++) p.leaf(x, y, a + side * (0.55 + k * 0.28) - 0.25, c * (0.13 + r() * 0.05), c * 0.022, col([78 + r() * 24, 146 + r() * 20, 58]), { round: 0.7 });
+        }
+      }
+    } else if (v === 2) {
+      // 鼠尾草：灰綠的小葉成對，枝頂是一串紫花
+      for (let j = 0; j < 5; j++) {
+        let x = c * (0.3 + j * 0.1);
+        let y = c * 0.03;
+        const lean = (j - 2) * 0.14;
+        const top = c * (0.7 + r() * 0.25);
+        const stem = [];
+        while (y < top) {
+          stem.push([x, y]);
+          x += lean * c * 0.02;
+          y += c * 0.026;
+        }
+        for (let s = 1; s < stem.length; s++) p.stroke(stem[s - 1][0], stem[s - 1][1], stem[s][0], stem[s][1], c * 0.012, c * 0.01, () => [130, 128, 98]);
+        stem.forEach(([sx, sy], s) => {
+          const k = s / stem.length;
+          if (k < 0.6) {
+            if (s % 3 === 1) for (const side of [-1, 1]) p.leaf(sx, sy, Math.PI / 2 + side * 1.0, c * 0.12 * (1 - k * 0.4), c * 0.03, col([128 + r() * 20, 150 + r() * 16, 120]), { round: 0.7 });
+          } else if (s % 2 === 0) {
+            for (const side of [-1, 1]) p.disc(sx + side * c * 0.01, sy, c * 0.017, () => [118 + r() * 30, 92 + r() * 22, 176 + r() * 30]);
+          }
+        });
+      }
+    } else {
+      // 乾枯小枝：幾支枯枝帶幾片稀疏的小葉
+      for (let j = 0; j < 6; j++) {
+        let x = c * 0.5;
+        let y = c * 0.05;
+        let a = Math.PI / 2 + (j - 2.5) * 0.28;
+        for (let s = 0; s < 9; s++) {
+          const nx = x + Math.cos(a) * c * 0.075;
+          const ny = y + Math.sin(a) * c * 0.075;
+          p.stroke(x, y, nx, ny, c * 0.016, c * 0.01, () => [112, 92, 66]);
+          x = nx;
+          y = ny;
+          a += (r() - 0.5) * 0.35;
+          if (s > 2 && r() < 0.7) p.leaf(x, y, a + (r() < 0.5 ? 0.8 : -0.8), c * (0.07 + r() * 0.05), c * 0.022, col([168 + r() * 34, 142 + r() * 24, 80]), { vein: false, round: 0.7 });
+        }
+      }
+    }
+    return p;
+  });
+  return cutout(THREE, `plants${size}`, stitch(cells, 2, c), 0.5, { aniso: 4 });
+}
+
+/** 野花圖集（顏色畫死）：白雛菊、黃色毛茛、粉紅波斯菊、紫色穗狀花 */
+export function wildflowers(THREE, size) {
+  const c = size / 2;
+  const cells = [0, 1, 2, 3].map((v) => {
+    const p = sheet(c, c);
+    const r = seeded(450 + v);
+    for (let i = 0; i < 10; i++) {
+      const x0 = c * (0.5 + (r() - 0.5) * 0.4);
+      p.stroke(x0, c * 0.01, x0 + (r() - 0.5) * c * 0.3, c * (0.3 + r() * 0.2), c * 0.03, c * 0.012, (t) => [60, 120 + t * 30, 50]);
+    }
+    const heads = v === 3 ? 3 : 5;
+    for (let i = 0; i < heads; i++) {
+      const x0 = c * (0.5 + (i - (heads - 1) / 2) * 0.17 + (r() - 0.5) * 0.06);
+      const top = c * (0.55 + r() * 0.35);
+      const sway = (r() - 0.5) * c * 0.12;
+      p.stroke(x0, c * 0.02, x0 + sway, top, c * 0.014, c * 0.01, () => [72, 128, 56]);
+      const hx = x0 + sway;
+      if (v === 3) {
+        for (let s = 0; s < 16; s++) {
+          const yy = top - s * c * 0.022 + c * 0.2;
+          p.disc(hx + (s % 2 ? 1 : -1) * c * 0.014 * (1 - s / 24), yy, c * 0.03 * (1 - s / 30), () => [128 + r() * 40, 84 + r() * 30, 200 + r() * 40]);
+        }
+      } else {
+        const petals = [14, 5, 8][v];
+        const colour = [[250, 250, 244], [252, 206, 40], [238, 110, 160]][v];
+        const rad = c * [0.085, 0.07, 0.09][v];
+        for (let s = 0; s < petals; s++) {
+          const a = (s / petals) * Math.PI * 2 + r() * 0.2;
+          p.leaf(hx, top, a, rad, v === 0 ? rad * 0.16 : rad * 0.34, (t) => [colour[0] * (0.84 + t * 0.16), colour[1] * (0.84 + t * 0.16), colour[2] * (0.84 + t * 0.16)], { vein: false, round: 0.6 });
+        }
+        p.disc(hx, top, rad * 0.26, () => (v === 1 ? [210, 150, 20] : [236, 176, 24]));
+      }
+    }
+    return p;
+  });
+  return cutout(THREE, `flowers${size}`, stitch(cells, 2, c), 0.5, { aniso: 4 });
+}
+
+/** 遠處的樹：左邊針葉樹、右邊闊葉樹的剪影（兩張十字面片用，葉叢的明暗直接畫進去；灰階） */
+export function treeShapes(THREE, size) {
+  const w = size * 2;
+  const p = sheet(w, size);
+  const tone = gray([1, 1, 0.9]);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size - 0.5;
+      // 針葉樹：一層一層往下加寬，邊緣鋸齒狀
+      const grain = fbm(x / 7, y / 7, 3, 470);
+      const edge = fbm(x / 5, y / 14, 2, 471) - 0.5;
+      // 枝層往外垂、左右不對稱又帶雜訊，遠看才不會像疊起來的瓦片
+      const tier = (((v + Math.abs(u) * 0.42 + (u > 0 ? 0.043 : 0) + (fbm(x / 11, y / 11, 2, 472) - 0.5) * 0.12) * 9) % 1 + 1) % 1;
+      const hw = 0.45 * (1 - v) ** 0.95 * (0.78 + 0.22 * tier ** 0.7) * (1 + edge * 0.34);
+      if (v > 0.06 && Math.abs(u) < hw) {
+        const t = (150 + grain * 100) * (0.84 + 0.16 * tier) * (0.74 + 0.26 * (1 - Math.abs(u) / hw)) * (0.7 + v * 0.45);
+        const [r, g, b] = tone(Math.min(255, t * 1.15));
+        p.put(x, y, r, g, b, 1);
+      }
+    }
+  }
+  const lumps = [[0, 0.62, 0.38, 0.3], [-0.2, 0.55, 0.26, 0.24], [0.21, 0.55, 0.27, 0.24], [-0.1, 0.75, 0.26, 0.2], [0.12, 0.76, 0.24, 0.2], [0, 0.86, 0.2, 0.14]];
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size - 0.5;
+      let best = 0;
+      for (const [cx, cy, rx, ry] of lumps) best = Math.max(best, 1 - (((u - cx) / rx) ** 2 + ((v - cy) / ry) ** 2));
+      best += (fbm(x / 9, y / 9, 3, 480) - 0.5) * 0.7;
+      if (best > 0.08) {
+        const grain = fbm(x / 4, y / 4, 2, 481);
+        const t = (140 + grain * 105) * (0.5 + 0.5 * clamp01((v - 0.35) * 2)) * (0.8 + 0.2 * clamp01(best * 2.5));
+        const [r, g, b] = tone(Math.min(255, t * 1.2));
+        p.put(size + x, y, r, g, b, 1);
+      } else if (Math.abs(u) < 0.025 && v < 0.4) {
+        p.put(size + x, y, 84, 70, 56, 1);
+      }
+    }
+  }
+  return cutout(THREE, `treeShapes${size}`, p);
 }
 
 /** 水波法線（可無縫重複） */

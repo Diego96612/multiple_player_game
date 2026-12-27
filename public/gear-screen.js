@@ -2,12 +2,20 @@
 import { SLOTS, SLOT_NAMES, STATS, STAT_BASE, STAT_MAX, effectText, optionsOf, statsOf } from './games/kart/loadout.js';
 import { createGearView } from './games/kart/gear-view.js';
 import { LAST_PAGE } from './gear.js';
+import { setIcon } from './pixel.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text != null) node.textContent = text;
   return node;
+}
+
+function icon(name, size = 32, extra = '') {
+  const i = el('i', `ico still ${extra}`.trim());
+  i.style.setProperty('--s', `${size}px`);
+  setIcon(i, name);
+  return i;
 }
 
 /** 人越多，每一格放的東西越少 */
@@ -45,12 +53,14 @@ export function createGearScreen({ root, THREE, onAct }) {
       stats: el('div', 'gear-stats'),
       options: el('div', 'gear-options'),
       back: button('ghost', '上一項', 'back'),
-      random: button('ghost', '🎲', 'random', '隨機搭配'),
+      random: button('ghost', '', 'random', '隨機搭配'),
       reuse: button('ghost', '沿用上次', 'reuse'),
       ok: button('ok', '', 'ok'),
-      edit: button('ghost', '🔧 再改一下', 'edit'),
+      edit: button('ghost', '', 'edit'),
       slot: '',
     };
+    ui.random.append(icon('dice'));
+    ui.edit.append(icon('wrench'), '再改一下');
     for (const slot of SLOTS) ui.pages.append(el('li', '', SLOT_NAMES[slot]));
     for (const s of STATS) {
       const row = el('div', 'stat');
@@ -63,11 +73,17 @@ export function createGearScreen({ root, THREE, onAct }) {
     const head = el('header', 'gear-head');
     head.append(ui.name, ui.page);
     const stage = el('div', 'gear-stage');
-    stage.append(ui.canvas, el('span', 'gear-done', '✓ 準備好了'));
+    const done = el('span', 'gear-done');
+    done.append(icon('check', 24), '準備好了');
+    stage.append(ui.canvas, done);
     const chooser = el('div', 'gear-chooser');
     const text = el('div', 'gear-text');
     text.append(ui.choice, ui.desc);
-    chooser.append(button('arrow prev', '◀', 'prev', '上一個'), text, button('arrow next', '▶', 'next', '下一個'));
+    const prev = button('arrow prev', '', 'prev', '上一個');
+    const next = button('arrow next', '', 'next', '下一個');
+    prev.append(icon('arrow', 32, 'back'));
+    next.append(icon('arrow'));
+    chooser.append(prev, text, next);
     const foot = el('footer', 'gear-foot');
     foot.append(ui.back, ui.random, ui.reuse, ui.ok, ui.edit);
     card.append(head, ui.pages, stage, chooser, ui.stats, ui.options, foot);
@@ -80,7 +96,7 @@ export function createGearScreen({ root, THREE, onAct }) {
     ui.card.style.setProperty('--me', p.color);
     ui.card.classList.toggle('ready', p.ready);
     ui.name.textContent = p.name;
-    ui.page.textContent = p.ready ? '✓ 準備好了' : `${SLOT_NAMES[slot]} ${p.at + 1}/${SLOTS.length}`;
+    ui.page.textContent = p.ready ? '準備好了' : `${SLOT_NAMES[slot]} ${p.at + 1}/${SLOTS.length}`;
     [...ui.pages.children].forEach((li, i) => {
       li.classList.toggle('done', p.ready || i < p.at);
       li.classList.toggle('now', !p.ready && i === p.at);
@@ -114,7 +130,7 @@ export function createGearScreen({ root, THREE, onAct }) {
     ui.random.hidden = p.ready;
     ui.reuse.hidden = p.ready || p.at !== 0 || !p.reuse;
     ui.ok.hidden = p.ready;
-    ui.ok.textContent = p.at === LAST_PAGE ? '✓ 準備好' : '確定 ▶';
+    ui.ok.textContent = p.at === LAST_PAGE ? '準備好' : '確定';
     ui.edit.hidden = !p.ready;
   }
 

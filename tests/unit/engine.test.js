@@ -19,8 +19,8 @@ function skipCountdown(race) {
   return runSteps(race, Math.ceil(CONFIG.countdown * 60) + 2);
 }
 
-test('四條賽道都在畫面內、取樣間距接近 10px', () => {
-  assert.equal(TRACKS.length, 4);
+test('五條賽道都在畫面內、取樣間距接近 10px', () => {
+  assert.equal(TRACKS.length, 5);
   for (const t of TRACKS) {
     assert.ok(t.n > 200);
     assert.ok(Math.abs(t.spacing - SAMPLE_SPACING) < 0.5);
@@ -428,7 +428,7 @@ test('被打轉時不能控制、轉完恢復', () => {
   assert.equal(k.spinAngle, 0);
 });
 
-test('全部電腦玩家都能在四條賽道跑完 3 圈', () => {
+test('全部電腦玩家都能在每條賽道跑完 3 圈', () => {
   for (const track of TRACKS) {
     const race = createRace({ track, players: P(8, true), laps: 3, seed: 11 });
     const ev = runSteps(race, 60 * 240);

@@ -1,49 +1,73 @@
-// 車子的特效：甩尾火花與輪胎煙、噴射火焰、光帶、落地塵土、震開的光圈、底盤燈光
-// 全部粒子共用一個繪圖呼叫，光帶一個，底盤燈一個；數量依畫質限制，50 台車也不會拖垮手機
+// 車子的特效：會演變的煙霧、物理粒子（火花、碎屑、水珠）、噴射、速度感、光帶、底盤燈光
+// 繪圖呼叫共 4 個：煙與碎屑、發光粒子、光帶、底盤燈；數量依畫質限制，50 台車也不會拖垮手機
+import { createPool } from './particles.js';
+import { createSmoke } from './smoke.js';
 
-const LIMITS = { high: 1500, mid: 900, low: 320 };
+/** 粒子總數上限（煙佔 55%，其餘是火花與發光粒子） */
+export const LIMITS = { high: 3000, mid: 1600, low: 400 };
 const TRAIL = { high: 20, mid: 16, low: 9 }; // 光帶有幾節
 const TRAIL_STEP = 0.028; // 每隔幾秒留下一節
-
-const rgb = (hex) => [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+const FAST = 235; // 超過這個速度才有空氣流線與捲起的細塵（引擎最高速約 300）
 
 /** 甩尾三個階段的顏色：剛開始、小加速、大加速 */
 export const DRIFT_COLORS = [[0xffffff, 0xffe9a8], [0x3dc8ff, 0x8ff2ff], [0xff8a1a, 0xff4fd0]];
 const FIRE = [0xfff6c8, 0xffc23a, 0xff7a1a, 0xff3d2e];
 const RAINBOW = [0x5dffb0, 0x59c8ff, 0xa57bff, 0xff7be0, 0xffe66b];
-const DUST = { water: 0xcdb98a, trees: 0x9a8258, neon: 0x7f7ad0, lantern: 0xa8895f };
+/** 噴射強弱：迷你加速、香菇類大加速、加速帶、300cc */
+export const BOOST_POWER = { mini: 0.65, big: 1.15 };
+
+/** 每種地圖的地面：dust 塵土、chunks 碎屑、wet 有水花、mist 濕路水霧 */
+const GROUND = {
+  water: { dust: 0xd9c89c, chunks: [0xcdb98a, 0xe6d8ae, 0xb8a275], wet: true },
+  trees: { dust: 0x8f7a52, chunks: [0x4f8f3a, 0x78b04a, 0xc98a3a, 0x6b4a2a], blade: true },
+  neon: { dust: 0x8e96c0, chunks: [0x6a6f86, 0x8a8fa8], mist: true },
+  lantern: { dust: 0xa8895f, chunks: [0x8a6a45, 0xb09068, 0x6d5535] },
+  valley: { dust: 0xb85a34, chunks: [0x9a4a2c, 0xc87a4a, 0x7a3a22] },
+};
 
 const VERTEX = `
 attribute vec3 aPos;
 attribute vec3 aVel;
 attribute vec4 aColor;
-attribute vec3 aInfo;
+attribute vec4 aInfo;   // 大小、拖尾長度、年齡 0~1、熱度
 varying vec2 vUv;
 varying vec4 vColor;
-varying float vSolid;
+varying float vAge;
+varying float vHeat;
 void main() {
   vec4 c = viewMatrix * vec4( aPos, 1.0 );
   vec3 v = ( viewMatrix * vec4( aVel, 0.0 ) ).xyz;
   float len = length( v.xy );
   vec2 dir = len > 0.001 ? v.xy / len : vec2( 1.0, 0.0 );
-  c.xy += dir * position.x * ( aInfo.x + len * aInfo.y ) + vec2( -dir.y, dir.x ) * position.y * aInfo.x;
+  c.xy += dir * position.x * ( aInfo.x + len * aInfo.y ) + vec2( -dir.y, dir.x ) * position.y * aInfo.x * ( aInfo.y > 0.0 ? 0.24 : 1.0 );
   vUv = position.xy;
   vColor = vec4( aColor.rgb, aColor.a * smoothstep( 14.0, 48.0, -c.z ) );
-  vSolid = aInfo.z;
+  vAge = aInfo.z;
+  vHeat = aInfo.w;
   gl_Position = projectionMatrix * c;
 }`;
 
-// 顏色先乘上透明度：vSolid 是 0 就是發光（疊上去變亮），是 1 就是一般的煙
+// 加色混合：alpha 輸出 0，亮度可以超過 1；熱度大的火花由白熱變橘再變暗紅
 const FRAGMENT = `
 varying vec2 vUv;
 varying vec4 vColor;
-varying float vSolid;
+varying float vAge;
+varying float vHeat;
 void main() {
   float g = max( 0.0, 1.0 - dot( vUv, vUv ) );
   g *= g;
-  if ( g * vColor.a < 0.004 ) discard;
-  vec3 c = mix( vColor.rgb, vec3( 1.0 ), g * g * 0.75 * ( 1.0 - vSolid ) );
-  gl_FragColor = vec4( c * vColor.a * g, vColor.a * g * vSolid );
+  float w = vColor.a * g;
+  if ( w < 0.004 ) discard;
+  vec3 base = vColor.rgb;
+  if ( vHeat > 0.5 ) {
+    base = mix( vec3( 1.0, 0.92, 0.6 ), vec3( 1.0, 0.4, 0.07 ), smoothstep( 0.0, 0.5, vAge ) );
+    base = mix( base, vec3( 0.32, 0.05, 0.01 ), smoothstep( 0.45, 1.0, vAge ) ) * ( 1.0 + 2.2 * ( 1.0 - vAge ) );
+  }
+  vec3 c = mix( base, vec3( 1.0 ), g * g * 0.6 * ( 1.0 - step( 0.5, vHeat ) ) );
+  gl_FragColor = vec4( c, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  gl_FragColor = vec4( gl_FragColor.rgb * w, 0.0 );
 }`;
 
 function glowTexture(THREE) {
@@ -63,23 +87,45 @@ function glowTexture(THREE) {
 
 /**
  * @param {any} THREE
- * @param {{quality: 'high'|'mid'|'low', deco: string, players: {id:number, color:string}[]}} o
+ * @param {{quality: 'high'|'mid'|'low', deco: string, players: {id:number, color:string}[], sun?: any, sunColor?: number, ambient?: number, sunPower?: number, ambientPower?: number, groundAt?: (x:number, z:number, y:number) => number}} o
+ *   sun 是指向太陽的方向（Vector3 參考，會隨時間改變）；sunColor、ambient 是十六進位色；兩個 Power 是光線強度；groundAt(x, z, y) 查路面高度
  */
-export function createKartFx(THREE, { quality, deco, players }) {
-  const max = LIMITS[quality];
+export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0xffffff, ambient = 0xbfd8ff, sunPower = 3, ambientPower = 2.7, groundAt = null }) {
+  const total = LIMITS[quality];
   const segments = TRAIL[quality];
+  const ground = GROUND[deco] ?? GROUND.trees;
   // 車越多，每台分到的粒子越少
   const share = Math.min(1, (quality === 'low' ? 5 : 10) / Math.max(1, players.length));
   const group = new THREE.Group();
   group.name = 'kart-fx';
 
-  // ---------- 粒子 ----------
-  const live = [];
+  const tmp = new THREE.Color();
+  /** 十六進位色轉成線性 RGB（著色器最後才編碼回畫面色彩空間） */
+  const rgb = (hex, scale = 1) => {
+    tmp.setHex(hex);
+    return [tmp.r * scale, tmp.g * scale, tmp.b * scale];
+  };
+
+  // ---------- 煙與碎屑：有光照的面片 ----------
+  const smokePool = createPool(Math.round(total * 0.55));
+  const sunRef = sun ?? new THREE.Vector3(0.5, 0.6, -0.5);
+  const smoke = createSmoke(THREE, {
+    max: smokePool.max,
+    quality,
+    sun: sunRef.clone().normalize(),
+    sunColor: new THREE.Color(sunColor).multiplyScalar((sunPower / Math.PI) * 0.8),
+    ambient: new THREE.Color(ambient).multiplyScalar((ambientPower / Math.PI) * 0.8),
+  });
+  smoke.bind(smokePool);
+  group.add(smoke.mesh);
+
+  // ---------- 發光粒子：火花、火星、光球、水珠、氣流線 ----------
+  const sparkPool = createPool(total - smokePool.max);
   const quad = new THREE.InstancedBufferGeometry();
   quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   quad.setIndex([0, 1, 2, 0, 2, 3]);
   const buffer = (name, size) => {
-    const attr = new THREE.InstancedBufferAttribute(new Float32Array(max * size), size);
+    const attr = new THREE.InstancedBufferAttribute(new Float32Array(sparkPool.max * size), size);
     attr.setUsage(THREE.DynamicDrawUsage);
     quad.setAttribute(name, attr);
     return attr;
@@ -87,7 +133,7 @@ export function createKartFx(THREE, { quality, deco, players }) {
   const aPos = buffer('aPos', 3);
   const aVel = buffer('aVel', 3);
   const aColor = buffer('aColor', 4);
-  const aInfo = buffer('aInfo', 3);
+  const aInfo = buffer('aInfo', 4);
   quad.instanceCount = 0;
   const sparks = new THREE.Mesh(quad, new THREE.ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false,
@@ -95,46 +141,22 @@ export function createKartFx(THREE, { quality, deco, players }) {
   }));
   sparks.name = 'fx-particles';
   sparks.frustumCulled = false;
-  sparks.renderOrder = 6;
+  sparks.renderOrder = 7;
   group.add(sparks);
 
-  /** @param {{at:number[], vel:number[], color:number, size:number, end?:number, life:number, alpha?:number, solid?:number, fall?:number, drag?:number, stretch?:number}} p */
-  function spawn(p) {
-    if (live.length >= max) return;
-    live.push({ x: p.at[0], y: p.at[1], z: p.at[2], vx: p.vel[0], vy: p.vel[1], vz: p.vel[2], c: rgb(p.color), size: p.size, end: p.end ?? 0, life: p.life, age: 0, alpha: p.alpha ?? 1, solid: p.solid ?? 0, fall: p.fall ?? 0, drag: p.drag ?? 0, stretch: p.stretch ?? 0, floor: p.floor ?? -1e9 });
-  }
-
-  function moveParticles(dt) {
-    let n = 0;
-    for (const p of live) {
-      p.age += dt;
-      if (p.age >= p.life) continue;
-      const slow = Math.exp(-p.drag * dt);
-      p.vx *= slow;
-      p.vz *= slow;
-      p.vy = p.vy * slow - p.fall * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      if (p.y < p.floor && p.vy < 0) {
-        // 火花掉到路面會彈一下
-        p.y = p.floor;
-        p.vy *= -0.45;
-      }
-      live[n++] = p;
+  function flushSparks() {
+    const p = sparkPool;
+    for (let i = 0; i < p.count; i++) {
+      const f = p.age[i] / p.life[i];
+      aPos.setXYZ(i, p.x[i], p.y[i], p.z[i]);
+      aVel.setXYZ(i, p.vx[i], p.vy[i], p.vz[i]);
+      aColor.setXYZW(i, p.r0[i] + (p.r1[i] - p.r0[i]) * f, p.g0[i] + (p.g1[i] - p.g0[i]) * f, p.b0[i] + (p.b1[i] - p.b0[i]) * f, p.alpha[i] * (1 - f * f));
+      aInfo.setXYZW(i, p.sizeAt(i, f), p.stretch[i], f, p.heat[i]);
     }
-    live.length = n;
-    live.forEach((p, i) => {
-      const f = p.age / p.life;
-      aPos.setXYZ(i, p.x, p.y, p.z);
-      aVel.setXYZ(i, p.vx, p.vy, p.vz);
-      aColor.setXYZW(i, p.c[0], p.c[1], p.c[2], p.alpha * (1 - f * f));
-      aInfo.setXYZ(i, p.size + (p.end - p.size) * f, p.stretch, p.solid);
-    });
-    quad.instanceCount = n;
+    quad.instanceCount = p.count;
     for (const a of [aPos, aVel, aColor, aInfo]) {
       a.clearUpdateRanges();
-      a.addUpdateRange(0, n * a.itemSize);
+      a.addUpdateRange(0, p.count * a.itemSize);
       a.needsUpdate = true;
     }
   }
@@ -161,7 +183,7 @@ export function createKartFx(THREE, { quality, deco, players }) {
   trails.renderOrder = 5;
   group.add(trails);
 
-  // ---------- 底盤燈光 ----------
+  // ---------- 底盤燈光（加速時往後拉長，像噴口的光映在地上） ----------
   const glow = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: glowTexture(THREE), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }),
@@ -175,92 +197,167 @@ export function createKartFx(THREE, { quality, deco, players }) {
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
   const cars = new Map(players.map((p, slot) => [p.id, {
-    slot, paint: new THREE.Color(p.color), hex: new THREE.Color(p.color).getHex(), debt: {}, points: [], wait: 0, power: 0, drift: -1, boost: false, hop: 0, spin: false, glow: 0,
+    slot, paint: new THREE.Color(p.color), hex: new THREE.Color(p.color).getHex(), debt: {}, points: [], wait: 0, power: 0, drift: -1, boost: false, hop: 0, spin: false, glow: 0, burn: 0, speed: 0, accel: 0, draft: 0,
   }]));
+  const wakes = new Float32Array(players.length * 4);
   const rnd = (a, b) => a + Math.random() * (b - a);
   const any = (list) => list[Math.floor(Math.random() * list.length)];
 
+  /** 子幀補償：一幀裡噴的粒子，沿著車子走過的路平均分布，煙才會連成一條 */
+  let back = 0;
+
   /** 每秒固定噴幾顆；不足一顆的先記著，下一幀再補 */
   function stream(car, key, rate, dt, make) {
-    car.debt[key] = Math.min(4, (car.debt[key] ?? 0) + rate * share * dt);
-    while (car.debt[key] >= 1) {
-      car.debt[key] -= 1;
-      spawn(make());
+    car.debt[key] = Math.min(6, (car.debt[key] ?? 0) + rate * share * dt);
+    const n = Math.floor(car.debt[key]);
+    for (let i = 0; i < n; i++) {
+      back = ((i + Math.random()) / n) * dt;
+      make();
     }
+    back = 0;
+    car.debt[key] -= n;
   }
 
   function burst(count, make) {
     const n = Math.max(4, Math.round(count * Math.max(0.35, share)));
-    for (let i = 0; i < n; i++) spawn(make((i / n) * Math.PI * 2));
+    for (let i = 0; i < n; i++) make((i / n) * Math.PI * 2);
   }
 
-  function emit(car, k, pos, dt) {
+  /** 發光粒子 */
+  const spark = (p) => sparkPool.add({ ...p, color: rgb(p.color, p.bright), end: p.end != null ? rgb(p.end) : undefined });
+  /** 煙：會膨脹、被風帶走、往上飄、貼地散開 */
+  const puff = (p) => smokePool.add({ drag: 1.4, wind: 1, buoy: 8, ...p, color: rgb(p.color), end: p.end != null ? rgb(p.end) : undefined });
+  /** 碎屑：碎石、草屑、落葉，會彈跳 */
+  const chunk = (p) => smokePool.add({ kind: 1, grav: 420, bounce: 0.38, drag: 0.4, ...p, color: rgb(p.color), spin: rnd(-9, 9) });
+
+  function emit(car, k, pos, dt, draft) {
+    const heading = k.moveAngle ?? k.angle;
+    const speed = k.speed || 0;
     const c = Math.cos(k.angle);
     const s = Math.sin(k.angle);
+    const run = [Math.cos(heading) * speed, Math.sin(heading) * speed];
     /** 車上的位置（往前、往上、往右）換成世界座標 */
-    const spot = (f, up, r) => [pos.x + c * f - s * r, pos.y + up, pos.z + s * f + c * r];
+    const spot = (f, up, r) => [pos.x + c * f - s * r - run[0] * back, pos.y + up, pos.z + s * f + c * r - run[1] * back];
     /** 跟著車子跑的速度，再加上相對車子的方向 */
-    const push = (f, up, r, keep = 0) => {
-      const v = (k.speed || 0) * keep;
-      return [Math.cos(k.moveAngle ?? k.angle) * v + c * f - s * r, up, Math.sin(k.moveAngle ?? k.angle) * v + s * f + c * r];
-    };
+    const push = (f, up, r, keep = 0) => [run[0] * keep + c * f - s * r, up, run[1] * keep + s * f + c * r];
     const onRoad = !(k.hop > 0);
     const floor = pos.y + 0.8;
+    const power = BOOST_POWER[k.boostKind] ?? 1;
+    const colors = DRIFT_COLORS[Math.max(0, k.drift)];
+    const smokeTint = [0xf6f6f8, 0xe6f4fc, 0xfdeee0];
+    const fast = Math.max(0, Math.min(1, (speed - FAST) / 65));
+
+    // 撞牆或被撞：速度一下掉很多，揚起一團塵、碎屑和火星
+    if (car.speed - speed > 45 && car.speed > 110 && !k.spinAngle) {
+      burst(8, (a) => puff({ at: spot(14, 5, Math.sin(a) * 10), vel: push(rnd(-20, 40), rnd(10, 40), Math.cos(a) * 60, 0.3), color: ground.dust, end: 0xc9c4b8, size: 5, grow: rnd(22, 32), life: rnd(0.9, 1.5), alpha: 0.5, floor }));
+      burst(16, (a) => spark({ at: spot(14, 6, 0), vel: [Math.cos(a) * 120 + run[0] * 0.3, rnd(30, 120), Math.sin(a) * 120 + run[1] * 0.3], color: 0xffffff, size: 1.6, life: rnd(0.3, 0.6), grav: 330, bounce: 0.45, stretch: 0.04, heat: 1, floor }));
+      burst(10, () => chunk({ at: spot(12, 4, rnd(-10, 10)), vel: push(rnd(-60, 30), rnd(60, 150), rnd(-70, 70), 0.3), color: any(ground.chunks), size: rnd(1, 2), life: rnd(0.8, 1.3), aspect: rnd(1, 1.8), floor }));
+    }
+
+    // 起步燒胎：低速而且加速得很快，輪胎白煙又厚又密
+    if (onRoad && speed < 150 && car.accel > 190 && !k.boost) {
+      for (const side of [-1, 1]) {
+        stream(car, `burn${side}`, 46, dt, () => puff({ at: spot(-16, 3, side * 13), vel: push(rnd(-40, -5), rnd(4, 14), side * rnd(0, 18), 0.25), color: 0xf4f4f6, end: 0xdcdce2, size: 5, grow: rnd(16, 24), life: rnd(1.2, 1.8), alpha: 0.85, drag: 2.2, floor }));
+      }
+    }
 
     if (k.drift >= 0 && onRoad) {
-      const colors = DRIFT_COLORS[k.drift];
       for (const side of [-1, 1]) {
-        stream(car, `spark${side}`, [46, 80, 115][k.drift], dt, () => ({
-          at: spot(-14, 2.5, side * 13), vel: push(rnd(-150, -50), rnd(25, 125), side * rnd(5, 80), 0.55), color: any(colors),
-          size: rnd(1, 2.1), end: 0.3, life: rnd(0.25, 0.55), fall: 330, stretch: 0.045, floor,
+        stream(car, `spark${side}`, [30, 48, 68][k.drift], dt, () => spark({
+          at: spot(-14, 2.5, side * 13), vel: push(rnd(-150, -50), rnd(25, 125), side * rnd(5, 80), 0.55), color: any(colors), heat: k.drift === 1 ? 0 : 1,
+          size: rnd(1.1, 2), life: rnd(0.25, 0.55), grav: 330, bounce: 0.5, stretch: 0.045, floor,
         }));
-        stream(car, `smoke${side}`, 16, dt, () => ({
-          at: spot(-17, 4, side * 13), vel: push(rnd(-30, 0), rnd(8, 24), side * rnd(0, 20), 0.25), color: k.drift > 0 ? any([0xffffff, colors[1]]) : 0xf2f2f6,
-          size: 4, end: rnd(13, 19), life: rnd(0.5, 0.9), alpha: 0.32, solid: 1, drag: 2,
+        // 輪胎白煙：厚、連續，隨階段帶一點顏色，越往後越被風吹散
+        stream(car, `smoke${side}`, [56, 62, 68][k.drift], dt, () => puff({
+          at: spot(-17, 3.5, side * 13), vel: push(rnd(-30, 0), rnd(6, 20), side * rnd(0, 22), 0.25), color: smokeTint[k.drift],
+          end: 0xd4d6de, size: 4.5, grow: rnd(15, 22), life: rnd(1.1, 1.7), alpha: 0.8, drag: 1.8, floor,
         }));
         // 輪胎上的光球，越後面的階段越大
-        stream(car, `core${side}`, 30, dt, () => ({ at: spot(-14, 4, side * 13), vel: push(0, 0, 0, 1), color: colors[0], size: 5 + k.drift * 3, end: 2, life: 0.08, alpha: 0.7 }));
+        stream(car, `core${side}`, 30, dt, () => spark({ at: spot(-14, 4, side * 13), vel: push(0, 0, 0, 1), color: colors[0], size: 5 + k.drift * 3, grow: 2, life: 0.08, alpha: 0.7 }));
       }
       // 升一級：一圈往外噴的火花
       if (k.drift > car.drift && k.drift > 0) {
-        burst(30, (a) => ({ at: spot(-12, 4, 0), vel: [Math.cos(a) * 130 + c * k.speed * 0.7, rnd(30, 90), Math.sin(a) * 130 + s * k.speed * 0.7], color: any(colors), size: 2.2, end: 0.4, life: 0.5, fall: 220, stretch: 0.05, floor }));
+        burst(30, (a) => spark({ at: spot(-12, 4, 0), vel: [Math.cos(a) * 130 + c * speed * 0.7, rnd(30, 90), Math.sin(a) * 130 + s * speed * 0.7], color: any(colors), size: 2.2, life: 0.5, grav: 220, bounce: 0.4, stretch: 0.05, floor }));
       }
     }
 
     if (k.boost) {
       for (const side of [-1, 1]) {
-        stream(car, `fire${side}`, 75, dt, () => ({
-          at: spot(-25, 9, side * 5), vel: push(rnd(-170, -90), rnd(-8, 22), rnd(-16, 16), 0.8), color: any(FIRE),
-          size: rnd(4.5, 7.5), end: 1, life: rnd(0.16, 0.34), stretch: 0.012,
+        // 噴口的火星與亮光；火焰本體是車上的著色器模型
+        stream(car, `fire${side}`, 46 * power, dt, () => spark({
+          at: spot(-25, 9, side * 5), vel: push(rnd(-170, -90) * power, rnd(-8, 22), rnd(-16, 16), 0.8), color: any(FIRE),
+          size: rnd(3.5, 6) * (0.6 + power * 0.4), grow: 1, life: rnd(0.14, 0.3), stretch: 0.012, alpha: 0.8,
+        }));
+        // 排氣管冒出的煙：一開始又黑又熱，過一會兒轉白散掉
+        stream(car, `soot${side}`, 22 * power, dt, () => puff({
+          at: spot(-27, 9, side * 5), vel: push(rnd(-90, -40), rnd(2, 14), rnd(-8, 8), 0.7), color: 0x2a2a30, end: 0xeef0f4,
+          size: 2.5, grow: rnd(12, 18), life: rnd(0.8, 1.3), alpha: 0.5, buoy: 16, drag: 2.4, floor,
         }));
       }
-      stream(car, 'ember', 34, dt, () => ({ at: spot(-26, 9, rnd(-7, 7)), vel: push(rnd(-120, -40), rnd(20, 90), rnd(-60, 60), 0.4), color: any(FIRE), size: 1.4, end: 0.3, life: rnd(0.4, 0.8), fall: 120, stretch: 0.05, floor }));
+      stream(car, 'ember', 38 * power, dt, () => spark({ at: spot(-26, 9, rnd(-7, 7)), vel: push(rnd(-120, -40) * power, rnd(20, 90), rnd(-60, 60), 0.4), color: 0xffffff, heat: 1, size: 1.4, life: rnd(0.4, 0.8), grav: 120, bounce: 0.45, stretch: 0.05, floor }));
       if (!car.boost) {
-        burst(26, (a) => ({ at: spot(-24, 9 + Math.sin(a) * 4, Math.cos(a) * 4), vel: push(-60, Math.sin(a) * 110, Math.cos(a) * 110, 0.6), color: any(FIRE), size: 3.4, end: 0.5, life: 0.38, stretch: 0.05 }));
+        burst(26, (a) => spark({ at: spot(-24, 9 + Math.sin(a) * 4, Math.cos(a) * 4), vel: push(-60, Math.sin(a) * 110, Math.cos(a) * 110, 0.6), color: any(FIRE), size: 3.4, grow: 0.5, life: 0.38, stretch: 0.05 }));
       }
-    } else if (onRoad && k.speed > 5 && k.speed < 170) {
-      // 起步時排氣管冒煙
-      stream(car, 'puff', 9, dt, () => ({ at: spot(-25, 9, 5), vel: push(-30, rnd(6, 16), rnd(-6, 6), 0.4), color: 0xd8dbe6, size: 2.5, end: 9, life: 0.7, alpha: 0.28, solid: 1, drag: 1.5 }));
+    } else if (onRoad && speed > 5 && speed < 170) {
+      // 起步時排氣管冒一點煙
+      stream(car, 'puff', 9, dt, () => puff({ at: spot(-25, 9, 5), vel: push(-30, rnd(6, 16), rnd(-6, 6), 0.4), color: 0xd0d2da, end: 0xe8e9ee, size: 2.5, grow: 10, life: 0.8, alpha: 0.3, drag: 1.5, floor }));
     }
 
-    if (k.offroad && onRoad && Math.abs(k.speed) > 40) {
-      stream(car, 'dirt', 34, dt, () => ({ at: spot(-15, 2, any([-13, 13]) + rnd(-3, 3)), vel: push(rnd(-60, -10), rnd(20, 60), rnd(-25, 25), 0.35), color: DUST[deco] ?? DUST.trees, size: 3.5, end: rnd(9, 14), life: rnd(0.4, 0.8), alpha: 0.45, solid: 1, fall: 40, drag: 1.5 }));
+    // 壓到草地或砂地：塵土加上碎屑，海灘還有水花
+    if (k.offroad && onRoad && Math.abs(speed) > 40) {
+      stream(car, 'dirt', 40, dt, () => puff({ at: spot(-15, 2, any([-13, 13]) + rnd(-3, 3)), vel: push(rnd(-60, -10), rnd(20, 60), rnd(-25, 25), 0.35), color: ground.dust, end: 0xd8d2c4, size: 3.5, grow: rnd(18, 26), life: rnd(0.8, 1.5), alpha: 0.5, drag: 1.5, buoy: 6, floor }));
+      stream(car, 'bits', 30, dt, () => chunk({ at: spot(-15, 2, any([-13, 13]) + rnd(-3, 3)), vel: push(rnd(-80, -10), rnd(60, 130), rnd(-60, 60), 0.35), color: any(ground.chunks), size: rnd(0.9, 1.9), life: rnd(0.9, 1.4), aspect: ground.blade ? rnd(1.8, 3) : rnd(1, 1.6), floor }));
+      if (ground.wet) stream(car, 'splash', 44, dt, () => spark({ at: spot(-14, 2, any([-13, 13])), vel: push(rnd(-70, -10), rnd(50, 130), rnd(-50, 50), 0.4), color: 0xd4eeff, size: 1.1, life: rnd(0.5, 0.9), grav: 380, bounce: 0.15, stretch: 0.03, alpha: 0.8, floor }));
     }
 
-    if (k.hop > 6) stream(car, 'wind', 26, dt, () => ({ at: spot(rnd(-15, 10), rnd(6, 26), any([-20, 20])), vel: push(-40, 0, 0, 0.2), color: any([0xffffff, 0xbfe9ff, car.hex]), size: 1.6, end: 0.4, life: 0.5, stretch: 0.1, alpha: 0.8 }));
+    // 夜城濕路：高速時輪胎後面捲起一層水霧和水珠
+    if (ground.mist && onRoad && speed > 110 && !k.offroad) {
+      for (const side of [-1, 1]) {
+        stream(car, `mist${side}`, 16 + fast * 18, dt, () => puff({ at: spot(-15, 2, side * 13), vel: push(rnd(-45, -10), rnd(10, 36), side * rnd(0, 22), 0.3), color: 0xc6cff0, end: 0x9aa4cc, size: 3.5, grow: rnd(20, 30), life: rnd(0.8, 1.3), alpha: 0.2, drag: 1.8, buoy: 12, floor }));
+        stream(car, `drops${side}`, 10, dt, () => spark({ at: spot(-15, 2, side * 13), vel: push(rnd(-70, -20), rnd(40, 110), side * rnd(0, 40), 0.4), color: 0xa9bcff, size: 0.9, life: rnd(0.4, 0.8), grav: 380, bounce: 0.2, stretch: 0.03, alpha: 0.7, floor }));
+      }
+    }
+
+    // 速度感：高速時身邊有空氣流線，輪胎捲起細塵，路面小碎屑往後飛
+    if (fast > 0 && onRoad) {
+      const boosted = k.boost ? 1.8 : 1;
+      stream(car, 'air', 24 * fast * boosted, dt, () => spark({
+        at: spot(rnd(-10, 22), rnd(5, 28), any([-1, 1]) * rnd(16, 30)), vel: push(0, rnd(-4, 6), 0, rnd(0.45, 0.7)),
+        color: any([0xffffff, 0xd8efff]), size: rnd(0.45, 0.8), life: rnd(0.28, 0.45), stretch: 0.075, alpha: 0.42,
+      }));
+      for (const side of [-1, 1]) {
+        stream(car, `fine${side}`, 12 * fast, dt, () => puff({ at: spot(-15, 1.5, side * 14), vel: push(rnd(-50, -15), rnd(8, 24), side * rnd(5, 24), 0.3), color: ground.dust, end: 0xd8d4cc, size: 2, grow: rnd(10, 16), life: rnd(0.5, 0.9), alpha: 0.15, drag: 2, floor }));
+      }
+      stream(car, 'pebble', 4 * fast, dt, () => chunk({ at: spot(rnd(-18, -10), 1.5, rnd(-14, 14)), vel: push(rnd(-70, -25), rnd(40, 90), rnd(-24, 24), 0.4), color: any(ground.chunks), size: rnd(0.5, 0.9), life: rnd(0.7, 1.1), floor }));
+    }
+
+    // 尾流：跟在別人車後面，車頭兩側繞出渦流線
+    if (draft > 0.05 && onRoad) {
+      stream(car, 'draft', 40 * draft, dt, () => {
+        // 繞著車身軸心的一圈，往切線方向帶一點速度，就成了螺旋的渦流線
+        const a = rnd(0, Math.PI * 2);
+        return spark({
+          at: spot(rnd(8, 24), 12 + Math.sin(a) * 15, Math.cos(a) * 17), vel: push(0, Math.cos(a) * 45, -Math.sin(a) * 45, 0.75),
+          color: any([0xffffff, 0xcfe9ff]), size: 0.55, life: rnd(0.3, 0.5), stretch: 0.07, alpha: 0.55 * draft,
+        });
+      });
+    }
+
+    if (k.hop > 6) stream(car, 'wind', 26, dt, () => spark({ at: spot(rnd(-15, 10), rnd(6, 26), any([-20, 20])), vel: push(-40, 0, 0, 0.2), color: any([0xffffff, 0xbfe9ff, car.hex]), size: 1.6, grow: 0.4, life: 0.5, stretch: 0.1, alpha: 0.8 }));
     if (car.hop > 6 && onRoad) {
-      // 落地：一圈塵土加上亮點
-      burst(20, (a) => ({ at: spot(0, 2, 0), vel: [Math.cos(a) * 120 + c * k.speed * 0.6, rnd(8, 26), Math.sin(a) * 120 + s * k.speed * 0.6], color: 0xf0ead8, size: 4, end: 14, life: 0.55, alpha: 0.42, solid: 1, drag: 3 }));
-      burst(14, (a) => ({ at: spot(0, 3, 0), vel: [Math.cos(a) * 90 + c * k.speed * 0.6, rnd(60, 130), Math.sin(a) * 90 + s * k.speed * 0.6], color: any([0xffe66b, car.hex]), size: 1.8, end: 0.4, life: 0.5, fall: 260, stretch: 0.05, floor }));
+      // 落地：一圈塵土、碎屑加上亮點
+      burst(18, (a) => puff({ at: spot(0, 2, 0), vel: [Math.cos(a) * 120 + c * speed * 0.6, rnd(8, 26), Math.sin(a) * 120 + s * speed * 0.6], color: ground.dust, end: 0xe8e2d2, size: 4, grow: rnd(20, 30), life: rnd(0.9, 1.4), alpha: 0.5, drag: 3, floor }));
+      burst(10, () => chunk({ at: spot(0, 3, 0), vel: [rnd(-90, 90) + c * speed * 0.5, rnd(70, 140), rnd(-90, 90) + s * speed * 0.5], color: any(ground.chunks), size: rnd(1, 2), life: rnd(0.9, 1.3), floor }));
+      burst(14, (a) => spark({ at: spot(0, 3, 0), vel: [Math.cos(a) * 90 + c * speed * 0.6, rnd(60, 130), Math.sin(a) * 90 + s * speed * 0.6], color: any([0xffe66b, car.hex]), size: 1.8, life: 0.5, grav: 260, bounce: 0.4, stretch: 0.05, floor }));
     }
 
     if (k.cloak || k.pilot) {
-      stream(car, 'magic', 60, dt, () => ({ at: spot(rnd(-20, 16), rnd(2, 32), rnd(-18, 18)), vel: push(rnd(-50, -10), rnd(10, 45), rnd(-20, 20), 0.5), color: k.cloak ? any(RAINBOW) : any([0x7af0ff, 0xffffff]), size: rnd(1.5, 3), end: 0.3, life: rnd(0.4, 0.8) }));
+      stream(car, 'magic', 60, dt, () => spark({ at: spot(rnd(-20, 16), rnd(2, 32), rnd(-18, 18)), vel: push(rnd(-50, -10), rnd(10, 45), rnd(-20, 20), 0.5), color: k.cloak ? any(RAINBOW) : any([0x7af0ff, 0xffffff]), size: rnd(1.5, 3), grow: 0.3, life: rnd(0.4, 0.8) }));
     }
 
     const spin = !!k.spinAngle;
-    if (spin && !car.spin) burst(26, (a) => ({ at: spot(0, 14, 0), vel: [Math.cos(a) * 110, rnd(40, 130), Math.sin(a) * 110], color: any([0xffe66b, 0xffffff, 0xff7a5a]), size: 2.6, end: 0.5, life: 0.65, fall: 240, stretch: 0.04, floor }));
-    if (spin) stream(car, 'dizzy', 22, dt, () => ({ at: spot(rnd(-14, 14), 3, rnd(-14, 14)), vel: push(0, rnd(10, 30), 0, 0.4), color: 0xeeeef4, size: 4, end: 13, life: 0.6, alpha: 0.35, solid: 1 }));
+    if (spin && !car.spin) burst(26, (a) => spark({ at: spot(0, 14, 0), vel: [Math.cos(a) * 110, rnd(40, 130), Math.sin(a) * 110], color: any([0xffe66b, 0xffffff, 0xff7a5a]), size: 2.6, life: 0.65, grav: 240, bounce: 0.4, stretch: 0.04, floor }));
+    if (spin) stream(car, 'dizzy', 22, dt, () => puff({ at: spot(rnd(-14, 14), 3, rnd(-14, 14)), vel: push(0, rnd(10, 30), 0, 0.4), color: 0xeeeef4, end: 0xd6d8e0, size: 4, grow: 14, life: 0.9, alpha: 0.4, floor }));
     Object.assign(car, { drift: k.drift, boost: !!k.boost, hop: k.hop || 0, spin });
   }
 
@@ -300,45 +397,84 @@ export function createKartFx(THREE, { quality, deco, players }) {
     });
   }
 
-  function drawGlow(car, k, pos, time) {
+  function drawGlow(car, k, pos, time, dt) {
     const strong = k.boost || k.drift > 0 || k.cloak || k.pilot;
     car.glow += ((strong ? 1 : 0.34) - car.glow) * 0.15;
+    // 噴口的亮光往後映在地上；熄火時慢慢縮回來
+    const want = k.boost ? BOOST_POWER[k.boostKind] ?? 1 : 0;
+    car.burn += (want - car.burn) * Math.min(1, dt * (want > car.burn ? 12 : 5));
     if (k.boost) tint.setHex(0xff8a2a);
     else if (k.drift > 0) tint.setHex(DRIFT_COLORS[k.drift][0]);
     else if (k.cloak) tint.setHSL((time * 0.7) % 1, 0.9, 0.55);
     else tint.copy(car.paint);
-    tint.multiplyScalar(car.glow * (strong ? 0.85 + Math.sin(time * 26) * 0.15 : 1) * (k.connected === false ? 0 : 1));
+    tint.multiplyScalar(car.glow * (strong ? 0.85 + Math.sin(time * 26) * 0.15 : 1) * (1 + car.burn * 0.5) * (k.connected === false ? 0 : 1));
     glow.setColorAt(car.slot, tint);
-    dummy.position.set(pos.x, pos.y + 1.6 - (k.hop || 0), pos.z);
+    const shift = car.burn * 16;
+    dummy.position.set(pos.x - Math.cos(k.angle) * shift, pos.y + 3 - (k.hop || 0), pos.z - Math.sin(k.angle) * shift);
     dummy.rotation.set(0, -k.angle, 0);
-    dummy.scale.set(strong ? 96 : 78, 1, strong ? 76 : 60);
+    dummy.scale.set((strong ? 96 : 78) + car.burn * 36, 1, strong ? 76 : 60);
     dummy.updateMatrix();
     glow.setMatrixAt(car.slot, dummy.matrix);
+  }
+
+  /** 前面 30～220 的地方、差不到一車寬的另一台車，會替我擋風 */
+  function draftOf(k, karts) {
+    if (typeof k.draft === 'number') return k.draft;
+    if ((k.speed || 0) < 200) return 0;
+    const c = Math.cos(k.angle);
+    const s = Math.sin(k.angle);
+    let best = 0;
+    for (const o of karts) {
+      if (o === k || o.hop > 0) continue;
+      const dx = o.x - k.x;
+      const dy = o.y - k.y;
+      const ahead = dx * c + dy * s;
+      if (ahead < 30 || ahead > 220) continue;
+      const side = Math.abs(-dx * s + dy * c);
+      if (side < 28) best = Math.max(best, (1 - (ahead - 30) / 190) * (1 - side / 28));
+    }
+    return best;
   }
 
   let before = null;
   return {
     group,
     get count() {
-      return live.length;
+      return smokePool.count + sparkPool.count;
+    },
+    /** 煙跟著目前的天色受光（daylight.js 的 moodAt 結果） */
+    setLight(mood) {
+      smoke.uniforms.uSunColor.value.setRGB(...mood.sunColor, THREE.SRGBColorSpace).multiplyScalar((mood.power / Math.PI) * 0.8);
+      smoke.uniforms.uAmbient.value.setRGB(...mood.skyLight, THREE.SRGBColorSpace).multiplyScalar((mood.ambient / Math.PI) * 0.8);
     },
     /**
-     * @param {any[]} karts net.js 的畫面格式
+     * @param {any[]} karts net.js 的畫面格式（boostKind、draft 有給就用）
      * @param {(id:number) => {x:number,y:number,z:number}|undefined} placeOf 車子在 3D 裡的位置
      * @param {number} time 秒
      */
     update(karts, placeOf, time) {
       const dt = before == null ? 0 : Math.max(0, Math.min(0.1, time - before));
       before = time;
+      smoke.uniforms.uSun.value.copy(sunRef).normalize();
+      let n = 0;
       for (const k of karts) {
         const car = cars.get(k.id);
         const pos = placeOf(k.id);
         if (!car || !pos) continue;
-        if (dt > 0) emit(car, k, pos, dt);
+        const heading = k.moveAngle ?? k.angle;
+        wakes.set([pos.x, pos.z, Math.cos(heading) * (k.speed || 0), Math.sin(heading) * (k.speed || 0)], n++ * 4);
+        if (dt > 0) {
+          car.accel += (((k.speed || 0) - car.speed) / dt - car.accel) * Math.min(1, dt * 8);
+          emit(car, k, pos, dt, draftOf(k, karts));
+          car.speed = k.speed || 0;
+        }
         drawTrail(car, k, pos, dt);
-        drawGlow(car, k, pos, time);
+        drawGlow(car, k, pos, time, dt);
       }
-      moveParticles(dt);
+      smokePool.step(dt, time, wakes, n, groundAt);
+      sparkPool.step(dt, time, wakes, 0, groundAt);
+      flushSparks();
+      smoke.flush();
       trailPos.needsUpdate = trailCol.needsUpdate = true;
       glow.instanceMatrix.needsUpdate = true;
       if (glow.instanceColor) glow.instanceColor.needsUpdate = true;

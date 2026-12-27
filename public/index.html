@@ -5,27 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>派對主機｜主畫面</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/pixel.css">
   <link rel="stylesheet" href="/screen.css">
 </head>
-<body>
+<body class="px-bg">
   <main id="lobby" class="lobby" hidden>
     <header class="topbar">
-      <div class="brand"><span class="logo">🎮</span> 派對主機</div>
+      <div class="brand"><i class="ico" data-ico="kart" style="--s:48px"></i><span class="px" style="--tc:var(--yellow)">派對主機</span></div>
       <ol id="stepBar" class="step-bar" aria-label="步驟"></ol>
       <div class="top-actions">
-        <button id="soundBtn" class="ghost" type="button">🔊 音效開</button>
-        <button id="fullBtn" class="ghost" type="button">⛶ 全螢幕</button>
+        <button id="soundBtn" class="ghost" type="button"><i id="soundIcon" class="ico still" data-ico="speaker" style="--s:32px"></i><span id="soundLabel">音效開</span></button>
+        <button id="fullBtn" class="ghost" type="button"><i class="ico still" data-ico="expand" style="--s:32px"></i><span>全螢幕</span></button>
       </div>
     </header>
 
     <div class="step step-join" data-step="join">
-    <section class="join-card" aria-label="掃描加入">
-      <h1>拿出手機掃描加入</h1>
-      <div class="qr-wrap">
+    <section class="join-card pxf" aria-label="掃描加入">
+      <h1 class="px">拿出手機掃描加入</h1>
+      <div class="qr-wrap pxf thin">
         <img id="qr" alt="加入用 QR Code" width="360" height="360">
       </div>
-      <p id="localWarn" class="warn" hidden>⚠️ 目前 QR Code 指向 localhost，手機連不到。請用 start.bat 啟動，或在下方「掃不到？」填入這台電腦的區網 IP</p>
-      <p class="join-steps">手機和這台電腦要連同一個 Wi-Fi，用相機掃一下就能當手把</p>
+      <p id="localWarn" class="warn" hidden>注意：目前 QR Code 指向 localhost，手機連不到。請用 start.bat 啟動，或在下方「掃不到？」填入這台電腦的區網 IP</p>
+      <p class="join-steps"><i class="ico" data-ico="wifi" style="--s:32px"></i><i class="ico" data-ico="phone" style="--s:32px"></i>手機和這台電腦要連同一個 Wi-Fi，用相機掃一下就能當手把</p>
       <details class="manual">
         <summary>掃不到？改用網址加入</summary>
         <p>手機瀏覽器輸入：<strong id="joinUrl"></strong></p>
@@ -37,8 +38,8 @@
       </details>
     </section>
 
-      <section class="players-card" aria-label="玩家">
-      <h2>玩家 <span id="playerCount" class="pill">0</span></h2>
+      <section class="players-card pxf" aria-label="玩家">
+      <h2><span class="px" style="--tc:var(--white)">玩家</span> <span id="playerCount" class="pill">0</span></h2>
       <ul id="playerList" class="player-list"></ul>
       <p id="emptyHint" class="hint">還沒有人加入，掃左邊的 QR Code 吧！人數沒有上限</p>
       <p class="hint">第一位加入的是「隊長」，人到齊後由隊長按下一步</p>
@@ -47,7 +48,7 @@
     </div>
 
     <section class="step" data-step="speed" aria-label="選速度">
-      <h1>這場要跑多快？</h1>
+      <h1 class="px">這場要跑多快？</h1>
       <div id="ccList" class="cc-list"></div>
       <div class="options">
         <label><span class="label">圈數</span>
@@ -73,19 +74,19 @@
     </section>
 
     <section class="step" data-step="track" aria-label="選地圖">
-      <h1>去哪裡比賽？</h1>
+      <h1 class="px">去哪裡比賽？</h1>
       <div id="trackList" class="track-list"></div>
     </section>
 
     <section class="step step-gear" data-step="gear" aria-label="選角色與配備">
-      <p class="race-summary"><b id="raceSummary"></b><span>手機按 ◀ ▶ 挑、按「確定」換下一項，也可以直接用滑鼠點</span></p>
+      <p class="race-summary"><b id="raceSummary"></b><span>手機按左右箭頭挑、按「確定」換下一項，也可以直接用滑鼠點</span></p>
       <div id="gearList" class="gear-list"></div>
     </section>
 
     <footer class="step-nav">
-      <button id="backBtn" class="ghost" type="button">◀ 上一步</button>
+      <button id="backBtn" class="ghost" type="button"><i class="ico still back" data-ico="arrow" style="--s:32px"></i>上一步</button>
       <p id="stepHint" class="hint"></p>
-      <button id="nextBtn" class="start" type="button">下一步 ▶</button>
+      <button id="nextBtn" class="start" type="button">下一步<i class="ico still" data-ico="arrow" style="--s:32px"></i></button>
       <button id="startBtn" class="ghost" type="button" hidden>不等了，直接開賽</button>
     </footer>
     <aside id="lateJoin" class="late-join" hidden><img id="qrMini" alt="加入用 QR Code" width="120" height="120"><span>還想加入？<br>掃這裡</span></aside>
@@ -96,8 +97,8 @@
     <canvas id="game"></canvas>
   </section>
 
-  <section id="resultsView" class="results" hidden>
-    <h1>🏁 比賽結果</h1>
+  <section id="resultsView" class="results px-bg" hidden>
+    <h1><i class="ico" data-ico="trophy" style="--s:64px"></i><span class="px">比賽結果</span></h1>
     <ol id="resultList" class="result-list"></ol>
     <p id="resultsHint" class="hint"></p>
     <button id="againBtn" class="start" type="button">再來一場</button>

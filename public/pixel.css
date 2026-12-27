@@ -1,0 +1,140 @@
+/* 像素介面共用樣式：調色盤、九宮格外框、按鈕、圖示、像素字、背景。主畫面與手機手把都會載入 */
+:root {
+  --ink: #0b1020;
+  --navy: #141b3a;
+  --navy-2: #222d62;
+  --steel: #3b4a8c;
+  --mist: #aab8f0;
+  --white: #f4f6ff;
+  --yellow: #ffd23f;
+  --orange: #ff8a3c;
+  --coral: #ff6b6b;
+  --mint: #4fe3a0;
+  --cyan: #4cc9f0;
+  --violet: #b49cff;
+  --dot: 3px; /* 一個像素點的大小，所有外框、陰影、位移都是它的倍數 */
+  --shadow: rgba(3, 5, 14, 0.6);
+  font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+}
+
+@media (min-width: 1700px) {
+  :root { --dot: 4px; }
+}
+
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+/* 背景：棋盤抖動加掃描線 */
+.px-bg {
+  background-color: var(--ink);
+  background-image:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px),
+    conic-gradient(#121a3f 25%, #0e1534 0 50%, #121a3f 0 75%, #0e1534 0);
+  background-size: auto, calc(var(--dot) * 6) calc(var(--dot) * 6);
+  color: var(--white);
+}
+
+img, canvas { image-rendering: pixelated; }
+
+/* ---------- 九宮格外框（圖片由 pixel.js 產生）---------- */
+.pxf {
+  --bw: 3;
+  --frame: var(--nine-panel);
+  border: calc(var(--dot) * var(--bw)) solid var(--steel);
+  border-image: var(--frame) var(--bw) fill / calc(var(--dot) * var(--bw)) stretch;
+  image-rendering: pixelated;
+  box-shadow: var(--dot) var(--dot) 0 var(--shadow);
+}
+.pxf.thin { --bw: 2; --frame: var(--nine-panel-s); }
+.pxf.inset { --frame: var(--nine-inset); box-shadow: none; }
+.pxf.inset.thin { --frame: var(--nine-inset-s); }
+
+/* ---------- 按鈕 ---------- */
+button {
+  --bw: 2;
+  --frame: var(--nine-btn-s);
+  font: inherit;
+  font-weight: 800;
+  color: var(--white);
+  background: none;
+  border: calc(var(--dot) * 2) solid var(--steel);
+  border-image: var(--frame) 2 fill / calc(var(--dot) * 2) stretch;
+  border-radius: 0;
+  image-rendering: pixelated;
+  cursor: pointer;
+  box-shadow: var(--dot) var(--dot) 0 var(--shadow);
+  transition: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+button:active:not(:disabled), button.on {
+  --frame: var(--nine-btn-down-s);
+  transform: translate(var(--dot), var(--dot)); /* 按下去往下位移一格，陰影也跟著收掉 */
+  box-shadow: none;
+}
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: var(--dot) dashed var(--white);
+  outline-offset: var(--dot);
+}
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+button[aria-pressed="true"] { --frame: var(--nine-on-s); color: var(--yellow); }
+button.primary, button.start {
+  --frame: var(--nine-primary-s);
+  color: var(--ink);
+}
+button.primary:active:not(:disabled), button.start:active:not(:disabled) { --frame: var(--nine-primary-down-s); }
+button.ghost { color: var(--white); }
+
+/* ---------- 圖示 ---------- */
+.ico {
+  --s: 32px;
+  display: inline-block;
+  flex: none;
+  width: var(--s);
+  height: var(--s);
+  vertical-align: middle;
+  background: var(--ico-url, none) 0 0 / calc(var(--ico-n, 1) * 100%) 100% no-repeat;
+  image-rendering: pixelated;
+  animation: ico-play calc(var(--ico-n, 2) * 0.3s) steps(var(--ico-n, 2), jump-none) infinite;
+}
+.ico.still { animation: none; }
+@keyframes ico-play { to { background-position-x: 100%; } }
+
+/* 選中的項目右上角蓋一個勾，不只靠顏色分辨 */
+[aria-pressed="true"].tick::after {
+  content: "";
+  position: absolute;
+  top: var(--dot);
+  right: var(--dot);
+  width: 24px;
+  height: 24px;
+  background: var(--ico-check) 0 0 / 200% 100% no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---------- 像素字（文字還在，畫面用遮罩換成點陣）---------- */
+.px {
+  display: inline-block;
+  width: var(--mask-w, auto);
+  height: var(--mask-h, auto);
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  color: transparent !important;
+  background: var(--tc, var(--yellow));
+  -webkit-mask: var(--mask, none) no-repeat center / 100% 100%;
+  mask: var(--mask, none) no-repeat center / 100% 100%;
+  vertical-align: middle;
+  font-weight: 900;
+}
+
+/* ---------- 步進動畫 ---------- */
+@keyframes px-pop { from { transform: translateY(var(--dot)); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes px-blink { 50% { opacity: 0.25; } }
+@keyframes px-bob { 50% { transform: translateY(calc(var(--dot) * -1)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ico { animation: none; }
+  * { animation-duration: 0s !important; }
+}

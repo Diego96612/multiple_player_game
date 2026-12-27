@@ -5,7 +5,8 @@ import { drawTrackLayer, drawFrame } from './render.js';
 import { drawSplitHud } from './hud.js';
 import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
 import { cleanLoadout, randomLoadout } from './loadout.js';
-import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera } from './scene3d.js';
+import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, setupRenderer, updateChaseCamera } from './scene3d.js';
+import { createPost } from './post.js';
 import { sfx } from '../../sound.js';
 
 const BOT_NAMES = ['電腦阿福', '電腦小美', '電腦阿強', '電腦豆豆', '電腦旺旺', '電腦米粒', '電腦飛飛', '電腦胖虎'];
@@ -54,14 +55,19 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   // ---- 分割畫面的 3D ----
   let renderer = null;
   let world = null;
+  let post = null;
   const cameras = [];
   const lens = cameraFor(race.cc);
   if (mode === 'split') {
     canvas3d.hidden = false;
-    renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true, powerPreference: 'high-performance' });
+    // 反鋸齒在後製的 HDR 畫面裡用 MSAA 做，畫布本身不用再開
+    renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: false, powerPreference: 'high-performance' });
     renderer.setScissorTest(true);
     setupRenderer(THREE, renderer, track);
-    world = createKartScene(THREE, { track, players: all, quality: humanOrder.length > 2 ? 'mid' : 'high' });
+    // 沒有顯示卡的電腦用手機那套精簡畫質，才跑得動
+    const quality = isSoftwareRenderer(renderer) ? 'low' : humanOrder.length > 2 ? 'mid' : 'high';
+    world = createKartScene(THREE, { track, players: all, quality });
+    post = createPost(THREE, renderer, { quality, track, scene: world.scene, sky: world.sky });
     const slotOf = new Map(humanOrder.map((id, i) => [id, i]));
     world.setLabelLayers(slotOf);
     humanOrder.forEach((id, i) => {
@@ -87,7 +93,11 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     if (toasts.length > 3) toasts.pop();
   }
 
-  const tuner = createResolutionTuner(Math.min(1.5, window.devicePixelRatio || 1), (r) => renderer?.setPixelRatio(r));
+  // 跑不順時先關 SSR、再降光束和雲，最後才降解析度
+  const tuner = createResolutionTuner(Math.min(1.5, window.devicePixelRatio || 1), (r, fx) => {
+    renderer?.setPixelRatio(r);
+    post?.setLevel(fx);
+  }, { effects: true });
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -223,10 +233,9 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       cam.aspect = cell.w / cell.h;
       cam.updateProjectionMatrix();
       updateChaseCamera(cam, k, dt, { groundAt: world.groundAt, ...lens.view });
-      const y = view.h - cell.y - cell.h; // WebGL 的原點在左下
-      renderer.setViewport(cell.x, y, cell.w, cell.h);
-      renderer.setScissor(cell.x, y, cell.w, cell.h);
-      renderer.render(world.scene, cam);
+      // 速度感：接近極速慢慢出現，加速時最強
+      const pace = Math.min(1, Math.max(0, (k.speed / (k.cfg?.maxSpeed ?? race.cfg.maxSpeed) - 0.7) / 0.3));
+      post.render(world.scene, cam, { ...cell, speed: Math.min(1, pace * 0.35 + cam.userData.rush * 0.75) });
     });
     if (layout.spare) {
       const sp = layout.spare;
@@ -240,7 +249,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
 
   function frame(now) {
     if (!running) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const elapsed = (now - last) / 1000;
+    const dt = Math.min(0.1, elapsed);
     last = now;
     acc += dt * simSpeed;
     const fixed = 1 / 60;
@@ -262,7 +272,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     const view = { w: canvas.width / dpr, h: canvas.height / dpr };
     if (mode === 'split') {
       drawSplit(view, now / 1000, dt);
-      tuner.frame(dt);
+      tuner.frame(elapsed);
     } else {
       drawFrame(ctx, race, layer, view, now / 1000, toasts);
     }
@@ -297,6 +307,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     running = false;
     window.removeEventListener('resize', resize);
     if (renderer) {
+      post.dispose();
       world.dispose();
       renderer.dispose();
       renderer = null;

@@ -8,13 +8,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>派對主機｜手把</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/pixel.css">
   <link rel="stylesheet" href="/controller.css">
 </head>
-<body>
+<body class="px-bg">
   <section id="joinView" class="view center" hidden>
     <div class="join-box">
-      <div class="big-logo">🎮</div>
-      <h1 id="joinTitle">加入派對</h1>
+      <i class="ico big-logo" data-ico="kart" style="--s:96px"></i>
+      <h1 id="joinTitle" class="px">加入派對</h1>
       <label class="lbl" for="nameInput">你這次要叫什麼名字？</label>
       <input id="nameInput" maxlength="12" autocomplete="nickname" placeholder="例如：阿明" enterkeyhint="go">
       <div id="codeRow">
@@ -31,13 +32,13 @@
     <div class="me-card" id="meCard">
       <div class="me-dot"></div>
       <div class="me-name" id="meName"></div>
-      <button id="renameBtn" class="ghost" type="button">✏️ 改名字</button>
+      <button id="renameBtn" class="ghost" type="button"><i class="ico still" data-ico="pencil" style="--s:32px"></i>改名字</button>
     </div>
-    <h1 id="stepTitle" class="step-title"></h1>
+    <h1 id="stepTitle" class="step-title px"></h1>
     <p id="lobbyText" class="lobby-text">等待隊長開始…</p>
     <p id="choiceText" class="tip"></p>
     <p id="gearSummary" class="tip" hidden></p>
-    <button id="editGear" class="ghost" type="button" hidden>🔧 再改一下</button>
+    <button id="editGear" class="ghost" type="button" hidden><i class="ico still" data-ico="wrench" style="--s:32px"></i>再改一下</button>
     <div id="leaderPanel" class="leader-panel" hidden>
       <div data-panel="speed" class="panel">
         <div id="ccBtns" class="cc-btns"></div>
@@ -56,9 +57,9 @@
         <div id="trackBtns" class="track-btns"></div>
       </div>
       <div class="nav-row">
-        <button id="backBtn" class="ghost" type="button">◀ 上一步</button>
-        <button id="nextBtn" class="primary" type="button">下一步 ▶</button>
-        <button id="startBtn" class="primary" type="button">🏁 直接開始</button>
+        <button id="backBtn" class="ghost" type="button" aria-label="上一步"><i class="ico still back" data-ico="arrow" style="--s:32px"></i><span>上一步</span></button>
+        <button id="nextBtn" class="primary" type="button">下一步</button>
+        <button id="startBtn" class="primary" type="button"><i class="ico still" data-ico="flag" style="--s:32px"></i>直接開始</button>
       </div>
     </div>
     <p id="padTip" class="tip">比賽時手機橫拿比較好按</p>
@@ -66,21 +67,21 @@
 
   <section id="remoteView" class="remote" hidden>
     <header class="remote-head">
-      <button id="pickTrack" class="ghost" type="button" hidden>◀ 選地圖</button>
-      <h1 id="pickTitle"></h1>
-      <p class="tip">🖥️ 看電腦畫面上你的那一格</p>
+      <button id="pickTrack" class="ghost" type="button" hidden>選地圖</button>
+      <h1 id="pickTitle" class="px"></h1>
+      <p class="tip">看電腦畫面上你的那一格</p>
     </header>
     <div class="remote-now">
       <strong id="pickName"></strong>
       <span id="pickDesc"></span>
       <em id="pickEffect"></em>
     </div>
-    <button id="pickPrev" class="remote-arrow" type="button" data-act="prev" aria-label="上一個">◀</button>
-    <button id="pickNext" class="remote-arrow" type="button" data-act="next" aria-label="下一個">▶</button>
+    <button id="pickPrev" class="remote-arrow" type="button" data-act="prev" aria-label="上一個"><i class="ico still back" data-ico="arrow" style="--s:64px"></i></button>
+    <button id="pickNext" class="remote-arrow" type="button" data-act="next" aria-label="下一個"><i class="ico still" data-ico="arrow" style="--s:64px"></i></button>
     <div class="remote-extra">
       <button id="pickBack" class="ghost" type="button" data-act="back">上一項</button>
       <button id="pickReuse" class="ghost" type="button" data-act="reuse">沿用上次的搭配</button>
-      <button id="pickRandom" class="ghost" type="button" data-act="random">🎲 隨機</button>
+      <button id="pickRandom" class="ghost" type="button" data-act="random"><i class="ico still" data-ico="dice" style="--s:32px"></i>隨機</button>
     </div>
     <button id="pickOk" class="primary" type="button" data-act="ok"></button>
   </section>
@@ -88,27 +89,27 @@
   <section id="padView" class="pad" hidden>
     <canvas id="view3d" class="view3d-canvas"></canvas>
     <header class="pad-top">
-      <span id="rankText" class="rank">-/-</span>
-      <span id="lapText" class="lap">圈 -/-</span>
-      <span id="coinText" class="coins" aria-label="能量晶片">🔋 0</span>
+      <span id="rankText" class="rank px">-/-</span>
+      <span id="lapText" class="lap px">圈 -/-</span>
+      <span class="coins" aria-label="能量晶片"><i class="ico" data-ico="coin" style="--s:32px"></i><b id="coinText">0</b></span>
       <button id="autoGasBtn" class="toggle" type="button" aria-pressed="true">自動油門：開</button>
     </header>
     <div class="steer">
-      <div class="btn" data-key="left" aria-label="左轉">◀</div>
-      <div class="btn" data-key="right" aria-label="右轉">▶</div>
+      <div class="btn" data-key="left" aria-label="左轉"><i class="ico still back" data-ico="arrow"></i></div>
+      <div class="btn" data-key="right" aria-label="右轉"><i class="ico still" data-ico="arrow"></i></div>
     </div>
     <div class="actions">
-      <div class="btn item" data-key="item" id="itemBtn" aria-label="使用道具"><span id="itemIcon">－</span><small id="itemName">道具</small><b id="itemCount" class="item-count" hidden></b><span id="itemSpare" class="item-spare" aria-label="備用道具" hidden></span></div>
-      <div class="btn drift" data-key="drift" id="driftBtn" aria-label="甩尾">甩尾</div>
-      <div class="btn brake" data-key="brake" aria-label="煞車">煞車</div>
-      <div class="btn gas" data-key="gas" id="gasBtn" aria-label="油門" hidden>油門</div>
+      <div class="btn item" data-key="item" id="itemBtn" aria-label="使用道具"><i id="itemIcon" class="ico" data-ico=""></i><small id="itemName">道具</small><b id="itemCount" class="item-count" hidden></b><i id="itemSpare" class="item-spare ico still" data-ico="" aria-label="備用道具" hidden></i></div>
+      <div class="btn drift" data-key="drift" id="driftBtn" aria-label="甩尾"><span class="px">甩尾</span></div>
+      <div class="btn brake" data-key="brake" aria-label="煞車"><span class="px">煞車</span></div>
+      <div class="btn gas" data-key="gas" id="gasBtn" aria-label="油門" hidden><span class="px">油門</span></div>
     </div>
-    <div id="bigCount" class="big-count" hidden></div>
+    <div id="bigCount" class="big-count" hidden><span class="px"></span></div>
   </section>
 
   <section id="msgView" class="view center" hidden>
-    <div id="msgIcon" class="big-logo">⏳</div>
-    <h1 id="msgTitle"></h1>
+    <i id="msgIcon" class="ico big-logo" data-ico="hourglass" style="--s:96px"></i>
+    <h1 id="msgTitle" class="px"></h1>
     <p id="msgText" class="lobby-text"></p>
     <button id="msgBtn" class="primary" type="button" hidden></button>
   </section>

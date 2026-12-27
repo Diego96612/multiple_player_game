@@ -2,10 +2,12 @@
 // THREE 由呼叫端傳入，瀏覽器用 /vendor/three/three.module.js，測試用 node_modules 的 three
 import { rampLift, surfaceHeight } from './terrain.js';
 import { buildScenery, MOOD } from './scenery.js';
+import { createDaylight } from './daylight.js';
+import { markReflective } from './post.js';
 import { softSpot } from './textures.js';
 import { fadeNear } from './parts.js';
-import { buildKart } from './kart-models.js';
-import { createKartFx } from './kart-fx.js';
+import { animateFlame, buildKart } from './kart-models.js';
+import { BOOST_POWER, createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
 import { effectModels, flyingModels, trapModels } from './item-models.js';
 
@@ -85,37 +87,84 @@ export function setupRenderer(THREE, renderer, track) {
   renderer.shadowMap.needsUpdate = true;
 }
 
-/**
- * 依照實際速度調整解析度：跑不動就降低，有餘裕再慢慢升回來
- * @param {number} now 目前倍率
- * @param {number} ms 最近平均一幀幾毫秒
- * @param {number} max 最高倍率
- */
-export function tuneResolution(now, ms, max) {
-  if (ms > 24) return Math.max(Math.min(0.6, max), now * 0.85);
-  if (ms < 17.5 && now < max) return Math.min(max, now * 1.06);
-  return now;
+/** 這台電腦是不是沒有顯示卡（瀏覽器用 CPU 模擬），是的話全特效會慢到不能玩 */
+export function isSoftwareRenderer(renderer) {
+  const gl = renderer?.getContext?.();
+  if (!gl) return false;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
 }
 
-/** 每 1.5 秒看一次速度，需要換解析度時呼叫 apply */
-export function createResolutionTuner(max, apply) {
-  let ratio = max;
+/**
+ * 自動降級的階梯：0 全開；1 關 SSR；2 光束取樣和雲的步數減少；3 以後每一級解析度 ×0.85，最低 0.6
+ * @param {number} level 等級
+ * @param {number} max 最高解析度倍率
+ */
+export function effectLevel(level, max) {
+  const min = Math.min(0.6, max);
+  return { ssr: level < 1, rays: level < 2 ? 1 : 0.5, clouds: level < 2 ? 1 : 0.6, ratio: Math.max(min, max * 0.85 ** Math.max(0, level - 2)) };
+}
+
+/** 最多可以降到第幾級（再降解析度也不會變） */
+export function lowestLevel(max) {
+  let level = 2;
+  while (effectLevel(level, max).ratio > Math.min(0.6, max) + 1e-9) level++;
+  return level;
+}
+
+/**
+ * 依最近一段時間的速度決定等級：太慢馬上降一級（慢得離譜就一次降三級）；連續兩次都很順、而且離上次變動夠久才升一級。
+ * 剛升級沒多久又變慢，下次就要等更久才再升，避免來回跳
+ * @param {{level:number, calm:number, since:number, wait:number, rose:boolean}} s 目前狀態
+ * @param {number} ms 這段時間平均一幀幾毫秒
+ * @param {number} top 最多降到第幾級
+ * @param {number} [span] 這段時間幾秒
+ */
+export function tuneLevel(s, ms, top, span = 1.5) {
+  const next = { ...s, since: s.since + span };
+  if (ms > 24 && s.level < top) {
+    if (s.rose && next.since <= 8) next.wait = Math.min(60, s.wait * 2);
+    return { ...next, level: Math.min(top, s.level + (ms > 60 ? 3 : 1)), since: 0, calm: 0, rose: false };
+  }
+  if (ms >= 17.5) return { ...next, calm: 0 };
+  next.calm = s.calm + 1;
+  if (next.calm >= 2 && next.since >= s.wait && s.level > 0) return { ...next, level: s.level - 1, since: 0, calm: 0, rose: true };
+  return next;
+}
+
+/**
+ * 每 1.5 秒看一次速度，等級變了就呼叫 apply(解析度倍率, 特效設定)
+ * effects = false（手機）時只調解析度；true（電視後製）時先關 SSR、再降光束和雲，最後才降解析度
+ */
+export function createResolutionTuner(max, apply, { effects = false } = {}) {
+  const skip = effects ? 0 : 2;
+  const top = lowestLevel(max) - skip;
+  let state = { level: 0, calm: 0, since: 0, wait: 6, rose: false };
   let time = 0;
   let frames = 0;
+  let last = 0;
+  const now = () => effectLevel(state.level + skip, max);
   return {
     get ratio() {
-      return ratio;
+      return now().ratio;
     },
+    get level() {
+      return state.level;
+    },
+    /** dt 是真正經過的秒數（不要截斷，不然越慢反而降得越慢） */
     frame(dt) {
+      // 切換分頁回來那種單獨一次的停頓不算慢
+      const pause = dt > 0.5 && last < 0.25;
+      last = dt;
+      if (pause) return;
       time += dt;
       frames++;
       if (time < 1.5) return;
-      const next = tuneResolution(ratio, (time / frames) * 1000, max);
+      const before = state.level;
+      state = tuneLevel(state, (time / frames) * 1000, top, time);
       time = 0;
       frames = 0;
-      if (Math.abs(next - ratio) < 0.01) return;
-      ratio = next;
-      apply(ratio);
+      if (state.level !== before) apply(now().ratio, now());
     },
   };
 }
@@ -133,9 +182,16 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   const map = buildScenery(THREE, track, quality);
   const { mood } = map;
   scene.background = new THREE.Color(mood.horizon);
+  scene.environment = map.environment;
+  scene.environmentIntensity = 0.45;
   scene.fog = new THREE.Fog(mood.horizon, ...mood.fog);
   scene.add(map.sky, map.hemi, map.sunLight, map.sunLight.target, map.group);
   map.update(0);
+  // 比賽中太陽慢慢移動，天色、霧、影子跟著變
+  const daylight = createDaylight(THREE, { scene, map, deco: track.theme.deco, quality });
+  // 霓虹城市的路面是夜晚微濕的柏油：標記成會反射（只有 high 的後製看得到）
+  const road = track.theme.deco === 'neon' && scene.getObjectByName('asphalt');
+  if (road) markReflective(road.material, 0.38);
   const kartShadow = softSpot(THREE, 64, true);
   const groundAt = (x, y, z) => surfaceHeight(track, x, y, z);
   /** 沒有附高度的東西就用地面高度 */
@@ -150,9 +206,9 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   scene.add(boxGroup);
 
   // 陷阱、電球用物件池
-  const trapKinds = trapModels(THREE);
-  const flyKinds = flyingModels(THREE);
-  const fx = effectModels(THREE);
+  const trapKinds = trapModels(THREE, quality !== 'low');
+  const flyKinds = flyingModels(THREE, quality !== 'low');
+  const fx = effectModels(THREE, quality !== 'low');
   fadeNear(fx.coin.mat);
   const traps = { gum: [], frost: [] };
   const orbs = Object.fromEntries(Object.keys(flyKinds).map((kind) => [kind, []]));
@@ -193,13 +249,17 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
     karts.set(p.id, mesh);
   }
 
-  const kartFx = createKartFx(THREE, { quality, deco: track.theme.deco, players });
+  const kartFx = createKartFx(THREE, {
+    quality, deco: track.theme.deco, players, sun: map.sun, sunColor: mood.sunColor, ambient: mood.skyLight, sunPower: mood.sunPower, ambientPower: mood.ambient, groundAt,
+  });
   scene.add(kartFx.group);
   const placeOf = (id) => karts.get(id)?.position;
 
   return {
     scene,
     karts,
+    sky: map.sky,
+    daylight,
     fx: kartFx,
     groundAt,
     /** 標籤顯示在哪些 layer：分割畫面時，自己畫面裡不顯示自己的名字 */
@@ -230,6 +290,7 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
     /** 依照目前狀態更新所有物件位置 */
     update(view, time) {
       map.update(time);
+      daylight.update(time);
       if (boxMeshes.length !== view.boxes.length) {
         boxGroup.clear();
         boxMeshes.length = 0;
@@ -315,8 +376,7 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         u.shadow.position.y = 1 - (k.hop || 0);
         u.body.rotation.y = -(k.spinAngle || 0);
         u.body.position.y = k.spinAngle ? Math.abs(Math.sin(k.spinAngle * 0.5)) * 6 : 0;
-        u.flame.visible = !!k.boost;
-        if (k.boost) u.flame.scale.set(0.95 + Math.sin(time * 61) * 0.22 + Math.sin(time * 37) * 0.12, 1, 1);
+        animateFlame(mesh, !!k.boost, BOOST_POWER[k.boostKind] ?? 1, time);
         // 轉彎時車身往外傾，甩尾更明顯
         let swing = k.angle - (u.angle ?? k.angle);
         swing = Math.atan2(Math.sin(swing), Math.cos(swing)) / Math.max(1 / 240, time - (u.time ?? time - 1 / 60));
@@ -343,6 +403,7 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         u.paint.opacity = k.connected ? 1 : 0.45;
       }
 
+      kartFx.setLight(daylight.mood);
       kartFx.update(view.karts, placeOf, time);
 
       // 震波：從車子往外擴散的光圈
@@ -376,12 +437,16 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
       });
     },
     dispose() {
+      scene.environment?.dispose();
       scene.traverse((o) => {
         o.geometry?.dispose?.();
         const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         for (const m of mats) {
           m.map?.dispose?.();
           m.emissiveMap?.dispose?.();
+          m.roughnessMap?.dispose?.();
+          m.bumpMap?.dispose?.();
+          m.userData?.detail?.dispose?.();
           for (const u of Object.values(m.uniforms ?? {})) if (u.value?.isTexture) u.value.dispose();
           m.dispose?.();
         }
@@ -445,6 +510,15 @@ export function updateChaseCamera(cam, kart, dt, { dist = 100, height = 56, look
   ud.look = (ud.look ?? 0) + (wantLook - (ud.look ?? 0)) * k;
   // 不管怎麼平滑，鏡頭都不可以鑽進地底
   cam.position.set(x, Math.max(height + ud.lift, at(x, z) + 9), z);
+  // 加速時極輕微的震動（固定的波形疊加，不用亂數）
+  ud.clock = (ud.clock ?? 0) + dt;
+  const shake = ud.rush * 0.32;
+  if (shake > 0.002) {
+    const c = ud.clock;
+    cam.position.x += (Math.sin(c * 37.3) + Math.sin(c * 23.1 + 1.7) * 0.6) * shake;
+    cam.position.y += (Math.sin(c * 41.9 + 0.6) + Math.sin(c * 29.3) * 0.5) * shake * 0.7;
+    cam.position.z += Math.sin(c * 33.7 + 2.3) * shake;
+  }
   cam.lookAt(tx, 8 + ud.look, tz);
   return cam;
 }

@@ -1,88 +1,51 @@
-// 四種主題各自的地標與會動的東西
+// 各種主題的地標、建築群與會動的東西
 import { WORLD } from './tracks.js';
-import { WATER_LEVEL, barriers, groundHeight, lerp, outside, rand, scatter, smooth, trackDistance, trackInfo, waterLine } from './terrain.js';
+import { WATER_LEVEL, groundHeight, lerp, outside, rand, scatter, smooth, trackDistance, trackInfo, waterLine } from './terrain.js';
 import * as tex from './textures.js';
 import * as model from './models.js';
-import * as ornate from './ornate.js';
-import { SWAY, animate, fadeNear, glowing, instances, paint, pick, ribbon, wordTexture } from './parts.js';
-
-const TRAM = { z: 760, h: 196 };
-const SIGNS = [['旋風', '#12041f', '#ff4df0'], ['夜市', '#1d0808', '#ffb13d'], ['TURBO', '#04141f', '#3df2ff'], ['拉麵', '#1f0909', '#ff5a4d'], ['電波', '#0b0626', '#a58bff']];
+import { Kit, object, place } from './kit.js';
+import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
+import { festoonKits, gateKit } from './structures.js';
+import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
 
 /** 跨在路上的大門，車子從底下穿過去 */
 export function buildGates(ctx) {
-  const { THREE, track, group, solid, tick } = ctx;
+  const { THREE, track, q } = ctx;
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
   const foot = half + 36;
+  const kit = gateKit(THREE, deco, foot, q.crowd === 1);
+  const lit = deco === 'neon' || deco === 'lantern';
+  const text = {
+    water: ['衝浪海灘', '燈塔海岸'], trees: ['精靈樹門', '紅葉小屋'], neon: ['霓虹大道', '雲端高架', '夜市入口'], lantern: ['紅燈籠老街', '茶樓坡', '月見台', '天燈廣場'], valley: ['裂谷礦場', '河谷營地', '紅岩峽', '石橋渡口'],
+  }[deco] ?? ['入口'];
+  const style = {
+    water: [{ back: '#0f6f9a', front: '#fff6d8' }, { back: '#0f6f9a', front: '#fff6d8' }],
+    trees: [{ back: '#4a3220', front: '#ffe2a0' }],
+    neon: [{ back: '#0b0626', front: '#4df4ff', glow: true }, { back: '#0b0626', front: '#ff6df8', glow: true }, { back: '#0b0626', front: '#ffc04d', glow: true }],
+    lantern: [{ back: '#7a1d18', front: '#ffe2a0' }],
+    valley: [{ back: '#6a2f1e', front: '#ffe2b0' }],
+  }[deco] ?? [{ back: '#333333', front: '#ffffff' }];
   track.gates.forEach((seg, at) => {
     const p = track.pts[seg];
-    const gate = new THREE.Group();
-    gate.name = 'gate';
+    const gate = object(ctx, kit, 'gate', { fade: true });
     gate.position.set(p.x, p.z, p.y);
     gate.rotation.y = -p.angle;
-    group.add(gate);
-    const parts = [];
-    const bright = [];
-    const sign = (text, y, w, h, o) => {
-      const map = wordTexture(THREE, 512, Math.round((512 * h) / w), text, o);
-      for (const dir of [-1, 1]) {
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, toneMapped: false }));
-        face.position.set(dir * 7, y, 0);
-        face.rotation.y = (dir * Math.PI) / 2;
-        gate.add(face);
-      }
-    };
-    if (deco === 'water') {
-      // 衝浪板柱子加上海浪拱門
-      for (const z of [-foot, foot]) {
-        for (const [k, color] of [[-7, 0xf2b632], [0, 0xe8503a], [7, 0x2d8fc4]]) parts.push({ geo: new THREE.SphereGeometry(1, 10, 10), scale: [2.4, 46, 8], at: [k, 40, z + k * 0.5], color });
-      }
-      const wave = new THREE.TorusGeometry(foot, 5, 8, 36, Math.PI);
-      parts.push({ geo: wave, at: [0, 30, 0], rot: [0, Math.PI / 2, 0], scale: [1, 0.72, 1], color: 0x35b4d6 }, { geo: new THREE.TorusGeometry(foot - 9, 2.6, 6, 36, Math.PI), at: [0, 31, 0], rot: [0, Math.PI / 2, 0], scale: [1, 0.72, 1], color: 0xffffff });
-      sign(at ? '燈塔海岸' : '衝浪海灘', 92, 96, 22, { back: '#0f6f9a', front: '#fff6d8' });
-    } else if (deco === 'trees') {
-      // 兩棵巨木交纏成的樹門
-      for (const z of [-1, 1]) {
-        parts.push({ geo: new THREE.CylinderGeometry(9, 17, 84, 10), at: [0, 40, z * (foot + 6)], rot: [-z * 0.06, 0, 0], color: 0x6a4a30 });
-        for (let i = 0; i < 5; i++) parts.push({ geo: new THREE.ConeGeometry(6, 30, 6), at: [Math.cos(i * 1.26) * 16, 6, z * (foot + 6) + Math.sin(i * 1.26) * 13], rot: [Math.sin(i * 1.26) * 0.6, 0, -Math.cos(i * 1.26) * 0.6], color: 0x5c4028 });
-      }
-      parts.push({ geo: new THREE.TorusGeometry(foot + 4, 8, 8, 30, Math.PI), at: [0, 46, 0], rot: [0, Math.PI / 2, 0], scale: [1, 0.55, 1], color: 0x6a4a30 });
-      const crown = [];
-      for (let i = 0; i < 15; i++) {
-        const a = (i / 14) * Math.PI;
-        crown.push({ x: (rand(i, 801) - 0.5) * 26, y: -Math.cos(a) * (foot + 8), h: 58 + Math.sin(a) * (foot * 0.55), size: 24 + rand(i, 802) * 14, rot: i });
-      }
-      gate.add(instances(THREE, model.bush(THREE), new THREE.MeshLambertMaterial({ map: ctx.leafMap, vertexColors: true, side: THREE.DoubleSide }), crown, { color: (_, i) => pick([0x7f9a3c, 0xc49a35, 0xb8702c, 0x6d8c3a], rand(i, 803)) }));
-      sign(at ? '紅葉小屋' : '精靈樹門', 62, 74, 17, { back: '#5a3a20', front: '#ffe2a0' });
-    } else if (deco === 'neon') {
-      // 會旋轉的全像光圈
-      for (const z of [-foot, foot]) parts.push({ geo: new THREE.BoxGeometry(16, 96, 10), at: [0, 44, z], color: 0x34385e });
-      parts.push({ geo: new THREE.BoxGeometry(14, 10, foot * 2 + 10), at: [0, 94, 0], color: 0x34385e });
-      for (const [y, color] of [[88, 0x30f2ff], [100, 0xff3df5]]) bright.push({ geo: new THREE.BoxGeometry(15, 1.6, foot * 2 + 12), at: [0, y, 0], color });
-      sign(['霓虹大道', '雲端高架', '夜市入口'][at % 3], 114, 104, 26, { back: '#0b0626', front: ['#4df4ff', '#ff6df8', '#ffc04d'][at % 3], glow: true });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(24, 1.5, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffa63d, toneMapped: false }));
-      ring.position.y = 158;
-      gate.add(ring);
-      tick.push((t) => ring.rotation.set(0, t * 0.9 + at, Math.sin(t) * 0.3));
-    } else {
-      // 山城牌樓，屋簷下掛燈籠
-      for (const z of [-foot, foot]) {
-        parts.push({ geo: new THREE.CylinderGeometry(5, 5, 92, 10), at: [0, 44, z], color: 0xc8372a }, { geo: new THREE.BoxGeometry(18, 12, 18), at: [0, 4, z], color: 0x9a9286 });
-      }
-      for (const [y, h, color] of [[72, 7, 0xb03024], [91, 6, 0xb03024], [97, 3, 0xe8b84a]]) parts.push({ geo: new THREE.BoxGeometry(9, h, foot * 2 + 34), at: [0, y, 0], color });
-      parts.push({ geo: model.sweptRoof(THREE, foot * 2 + 66, 40, 15, 14), at: [0, 99, 0], rot: [0, Math.PI / 2, 0], color: 0x2d6b5c });
-      sign(['紅燈籠老街', '茶樓坡', '月見台', '天燈廣場'][at % 4], 82, 92, 14, { back: '#7a1d18', front: '#ffe2a0' });
-      const hang = Array.from({ length: 9 }, (_, i) => ({ x: 0, y: lerp(-foot + 12, foot - 12, i / 8), h: 59, size: 0.9 }));
-      gate.add(instances(THREE, ctx.lanternGeo, glowing(THREE), hang, { shadow: false }));
+    const w = Math.min(foot * 2 - 16, 120);
+    const h = 22;
+    const map = wordTexture(THREE, 512, Math.round((512 * h) / w), text[at % text.length], style[at % style.length]);
+    const mat = fadeNear(lit ? new THREE.MeshBasicMaterial({ map, toneMapped: false }) : new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 }));
+    for (const dir of [-1, 1]) {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      face.position.set(dir * 5.4, deco === 'lantern' ? 118 : 112, 0);
+      face.rotation.y = (dir * Math.PI) / 2;
+      gate.add(face);
     }
-    if (parts.length) {
-      const m = new THREE.Mesh(model.mergeParts(THREE, parts), solid);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      gate.add(m);
+    if (deco === 'lantern') {
+      // 梁下掛的燈籠（最低處離路面 100）
+      const hang = Array.from({ length: 9 }, (_, i) => ({ x: 0, y: lerp(-foot + 14, foot - 14, i / 8), h: 98, size: 0.8 }));
+      gate.add(instances(THREE, ctx.lanternGeo, fadeNear(glowing(THREE)), hang, { shadow: false }));
     }
-    if (bright.length) gate.add(new THREE.Mesh(model.mergeParts(THREE, bright), glowing(THREE)));
   });
 }
 
@@ -151,38 +114,74 @@ const facing = (track, p) => {
 };
 
 export function buildBay(ctx) {
-  const { THREE, track, group, put, tick } = ctx;
-  const house = trackInfo(track).landmarks.find((m) => m.type === 'lighthouse');
-  put(ornate.spiralLighthouse(THREE), house.x, house.y, 0, house.z - 1).name = 'lighthouse';
-  const castle = trackInfo(track).landmarks.find((m) => m.type === 'palace');
-  put(ornate.palace(THREE), castle.x, castle.y, castle.angle, castle.z).name = 'palace';
+  const { THREE, track, q, group, put, tick, mood } = ctx;
+  const fine = q.crowd === 1;
+  const marks = trackInfo(track).landmarks;
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
-  // 沙灘傘
-  const beach = scatter(track, { seed: 600, count: 5000, clear: 46, test: (p) => p.s > -92 && p.s < -16 }).slice(0, 70)
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6 }));
-  const kinds = [[0xe8503a, 0xfdf6e8], [0x2d8fc4, 0xfdf6e8], [0xf2b632, 0xfdf6e8]];
-  kinds.forEach(([a, b], i) => {
-    const list = beach.filter((_, k) => k % 3 === i);
-    if (list.length) group.add(instances(THREE, ornate.frillParasol(THREE, a, b), paintMat, list, { name: 'parasols' }));
-  });
+  // 燈塔：塔頂有一道淡淡的旋轉光束
+  const lightHouse = marks.find((m) => m.type === 'lighthouse');
+  const tower = object(ctx, lighthouseKit(THREE), 'lighthouse');
+  tower.position.set(lightHouse.x, lightHouse.z - 1, lightHouse.y);
+  const beams = new THREE.Group();
+  beams.position.y = 146;
+  const cone = new THREE.ConeGeometry(26, 340, 10, 1, true).translate(0, -170, 0).rotateZ(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff3c8, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  for (const turn of [0, Math.PI]) {
+    const b = new THREE.Mesh(cone, beamMat);
+    b.rotation.y = turn;
+    beams.add(b);
+  }
+  tower.add(beams);
+  tick.push((t) => { beams.rotation.y = t * 0.5; });
 
-  // 海灘商店街
-  const shops = plots(track, { seed: 630, count: 1500, clear: 58, gap: 62, max: ctx.q.crowd < 1 ? 13 : 26, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.15 }));
-  group.add(instances(THREE, ornate.shellShop(THREE), ctx.solid, shops, { color: (p) => pick([0xffd166, 0x7fd8c8, 0xff9aa2, 0x9ad0f5, 0xffffff], p.k), name: 'shops' }));
+  // 山崖上的老修道院
+  const abbey = marks.find((m) => m.type === 'palace');
+  const monastery = object(ctx, monasteryKit(THREE, { fine }), 'monastery');
+  monastery.position.set(abbey.x, abbey.z, abbey.y);
+  monastery.rotation.y = abbey.angle;
+
+  // 沙灘傘：素色布面
+  const beach = scatter(track, { seed: 600, count: 5000, clear: 46, test: (p) => p.s > -92 && p.s < -16 }).slice(0, fine ? 70 : 40)
+    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6 }));
+  const cloth = [0xe8503a, 0x2d8fc4, 0xf2b632, 0x3fa39a];
+  place(ctx, parasolKit(THREE), beach, { tint: (_, i) => cloth[i % cloth.length], accent: () => 0xf6f1e4, name: 'parasols' });
+
+  // 海灘木造商店
+  const shops = plots(track, { seed: 630, count: 1500, clear: 58, gap: 62, max: fine ? 26 : 13, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
+    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.05 }));
+  place(ctx, beachShopKit(THREE, { fine }), shops, { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' });
+
+  // 港口碼頭：木棧橋、倉庫、漁船
+  const boatGeo = model.sailboat(THREE);
+  const fishGeo = model.fishingBoat(THREE);
+  const boats = [];
+  const moor = (geo, x, z, rot, size, h = WATER_LEVEL - 1.5) => {
+    const b = put(geo, x, z, rot, h, paintMat);
+    b.scale.setScalar(size);
+    b.castShadow = false;
+    b.name = 'boat';
+    boats.push(b);
+    return b;
+  };
+  for (const [k, dock] of shoreSpots(track, { seed: 640, count: 3, gap: 420 }).entries()) {
+    const pier = object(ctx, pierKit(THREE, { fine }), 'pier');
+    pier.position.set(dock.x, WATER_LEVEL, dock.y);
+    pier.rotation.y = dock.turn;
+    const [sx, sz] = [Math.sin(dock.turn), Math.cos(dock.turn)];
+    for (const [along, side, kind] of [[58, 13, 0], [86, -13, 1], [34, -13, 0]]) {
+      const x = dock.x + sx * along + sz * side;
+      const z = dock.y + sz * along - sx * side;
+      if (waterLine(track, x, z) < 14) continue;
+      moor(kind ? boatGeo : fishGeo, x, z, dock.turn + Math.PI / 2 + (kind ? 0.1 : 0), kind ? 0.7 : 0.8);
+    }
+    if (k > 1) break;
+  }
 
   // 帆船：潟湖裡幾艘、外海幾艘，隨波搖晃
-  const boatGeo = model.sailboat(THREE);
-  const boats = [[1180, 720, 0.4, 0.9], [1960, 830, 2.4, 1], [1340, 1070, 0.2, 0.8], [1660, 480, 1.4, 0.9], [620, 1840, 0.3, 1.5], [1480, 1900, 2.8, 1.7], [2280, 1860, 0.6, 1.4], [2950, 1990, 2.2, 1.7], [160, 1960, 1.0, 1.8]]
+  [[1180, 720, 0.4, 0.9], [1960, 830, 2.4, 1], [1340, 1070, 0.2, 0.8], [1660, 480, 1.4, 0.9], [620, 1840, 0.3, 1.5], [1480, 1900, 2.8, 1.7], [2280, 1860, 0.6, 1.4], [2950, 1990, 2.2, 1.7], [160, 1960, 1.0, 1.8]]
     .filter(([x, z]) => waterLine(track, x, z) > 14 && trackDistance(track, x, z, 0).d > track.width / 2 + 40)
-    .map(([x, z, rot, size]) => {
-      const b = put(boatGeo, x, z, rot, WATER_LEVEL - 2, paintMat);
-      b.scale.setScalar(size);
-      b.castShadow = false;
-      b.name = 'boat';
-      return b;
-    });
+    .forEach(([x, z, rot, size], i) => moor(i % 3 === 2 ? fishGeo : boatGeo, x, z, rot, size, WATER_LEVEL - 2));
   const ship = put(model.liner(THREE), 1500, 2720, 0.12, WATER_LEVEL - 4);
   ship.name = 'liner';
   tick.push((t) => {
@@ -224,61 +223,155 @@ export function buildBay(ctx) {
     m.scale.y = 1 + Math.sin(t * 7 + i * 2) * 0.8;
   }));
 
-  // 山坡上的小鎮
+  // 山坡上的地中海小鎮：三種房型，牆色與瓦色各有變化
   const homes = plots(track, {
-    seed: 620, count: 2600, clear: 58, gap: 72, max: ctx.q.crowd < 1 ? 52 : 130, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
+    seed: 620, count: 2600, clear: 58, gap: 72, max: fine ? 130 : 52, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
     test: (p) => p.s < -110 && outside(p.x, p.y) < 430,
-  }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 5, rot: facing(track, p), size: 0.95 + p.k * 0.5 }));
+  }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.94 + p.k * 0.2 }));
   for (const style of [0, 1, 2]) {
     const list = homes.filter((_, i) => i % 3 === style);
-    group.add(instances(THREE, ornate.villa(THREE, style), ctx.solid, list, { color: (p) => pick([0xffffff, 0xfff0d2, 0xffe2cf, 0xe2f0f6, 0xffeabc], rand(Math.round(p.x), 3)), name: 'houses' }));
+    place(ctx, villaKit(THREE, style, { fine, night: mood.night }), list, {
+      tint: (p) => pick([0xffffff, 0xfff0d2, 0xf6e4cc, 0xe8f0f2, 0xf8ecc4], rand(Math.round(p.x), 3)),
+      accent: (p) => pick([0xffffff, 0xe6a48a, 0xd8825e, 0xf0b894], rand(Math.round(p.y), 4)),
+      name: 'houses',
+    });
   }
 
   waterfall(ctx, [1500, 250], [1600, 250], 46);
   buildBalloons(ctx, [[0xe8503a, 0xfff3dc], [0x2d8fc4, 0xf6d34a], [0x7a5fc4, 0xffe9b8]], [[900, -500, 430, 150], [2500, -520, 420, 130], [-400, 700, 390, 130], [1500, 1130, 330, 90], [3500, 900, 420, 140]]);
 }
 
-export function buildForest(ctx) {
-  const { THREE, track, group, put, tick } = ctx;
-  for (const m of trackInfo(track).landmarks) {
-    if (m.type === 'cabin') put(ornate.storyCabin(THREE), m.x, m.y, -m.angle, m.z).name = 'cabin';
-    if (m.type === 'greattree') {
-      put(ornate.greatTree(THREE, ctx.q.crowd === 1), m.x, m.y, 0, m.z).name = 'great-tree';
-      put(ornate.greatTreeLights(THREE), m.x, m.y, 0, m.z, glowing(THREE)).castShadow = false;
-    }
-    if (m.type === 'tent') put(ornate.festivalTent(THREE, m.angle > 1 ? 0x3f86a8 : 0xe2872f), m.x, m.y, -m.angle, m.z).name = 'tent';
+/** 沿岸找幾個可以蓋碼頭的地方：靠水邊、離賽道夠遠；turn 是往水裡的方向 */
+function shoreSpots(track, { seed, count, gap }) {
+  const { half } = trackInfo(track);
+  const out = [];
+  for (let i = 0; i < 6000 && out.length < count; i++) {
+    const x = lerp(500, 2700, rand(i, seed));
+    const y = lerp(400, 1300, rand(i, seed + 1));
+    const s = waterLine(track, x, y);
+    if (s < -4 || s > 4) continue;
+    if (trackDistance(track, x, y).d < half + 110) continue;
+    if (out.some((o) => Math.hypot(o.x - x, o.y - y) < gap)) continue;
+    const gx = waterLine(track, x + 8, y) - waterLine(track, x - 8, y);
+    const gy = waterLine(track, x, y + 8) - waterLine(track, x, y - 8);
+    const turn = Math.atan2(gx, gy);
+    const end = [x + Math.sin(turn) * 100, y + Math.cos(turn) * 100];
+    if (waterLine(track, ...end) < 16 || trackDistance(track, ...end).d < half + 40) continue;
+    out.push({ x, y, turn });
   }
+  return out;
+}
+
+/** 朝向最近一段路的角度 */
+const toRoad = (track, x, y) => facing(track, { x, y, index: trackDistance(track, x, y).index });
+
+/** 沿著池塘邊鋪一圈木棧道：木板、橋墩、立柱與扶手，座標直接是世界座標 */
+function boardwalk(ctx, centre, fine) {
+  const { THREE, track } = ctx;
+  const { half } = trackInfo(track);
+  const kit = new Kit(THREE);
+  const ring = [];
+  const steps = 76;
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    let [lo, hi] = [40, 320];
+    for (let k = 0; k < 14; k++) {
+      const mid = (lo + hi) / 2;
+      if (waterLine(track, centre[0] + Math.cos(a) * mid, centre[1] + Math.sin(a) * mid) > -26) lo = mid;
+      else hi = mid;
+    }
+    const x = centre[0] + Math.cos(a) * hi;
+    const y = centre[1] + Math.sin(a) * hi;
+    ring.push(trackDistance(track, x, y).d < half + 60 ? null : [x, y]);
+  }
+  for (let i = 0; i < steps; i++) {
+    const [p, q2] = [ring[i], ring[(i + 1) % steps]];
+    if (!p || !q2) continue;
+    const [dx, dz] = [q2[0] - p[0], q2[1] - p[1]];
+    const len = Math.hypot(dx, dz);
+    if (len > 40) continue;
+    const turn = Math.atan2(dx, dz);
+    const h = Math.max(groundHeight(track, p[0], p[1]), WATER_LEVEL + 1) + 3.4;
+    const mid = [(p[0] + q2[0]) / 2, (p[1] + q2[1]) / 2];
+    kit.box('wood', [10, 1.2, len + 0.4], [mid[0], h, mid[1]], 0x9a7a52, { rot: [0, turn, 0] });
+    for (const s of [-1, 1]) {
+      const post = [p[0] + Math.cos(turn) * s * 5, p[1] - Math.sin(turn) * s * 5];
+      kit.box('wood', [0.9, 6, 0.9], [post[0], h + 1.2, post[1]], 0x6a4a2c);
+      const nxt = [q2[0] + Math.cos(turn) * s * 5, q2[1] - Math.sin(turn) * s * 5];
+      kit.bar('wood', [post[0], h + 6.4, post[1]], [nxt[0], h + 6.4, nxt[1]], 0.8, 0x6a4a2c);
+      if (fine) kit.bar('wood', [post[0], h + 3.4, post[1]], [nxt[0], h + 3.4, nxt[1]], 0.6, 0x6a4a2c);
+    }
+    kit.box('wood', [1.4, h + 4, 1.4], [mid[0], -4, mid[1]], 0x6a4a2c);
+  }
+  return object(ctx, kit, 'boardwalk');
+}
+
+export function buildForest(ctx) {
+  const { THREE, track, q, group, put, tick } = ctx;
+  const fine = q.crowd === 1;
+  const { half, landmarks } = trackInfo(track);
+  const cabinKits = [0, 1, 2].map((style) => cabinKit(THREE, style, { fine }));
+  let nth = 0;
+  const tents = [];
+  for (const m of landmarks) {
+    if (m.type === 'cabin') {
+      const o = object(ctx, cabinKits[nth++ % 3], 'cabin');
+      o.position.set(m.x, m.z, m.y);
+      o.rotation.y = toRoad(track, m.x, m.y);
+    }
+    if (m.type === 'greattree') {
+      const o = object(ctx, lookoutKit(THREE, { fine }), 'lookout');
+      o.position.set(m.x, m.z, m.y);
+      o.rotation.y = 0.4;
+    }
+    if (m.type === 'tent') tents.push({ x: m.x, y: m.y, h: m.z, rot: -m.angle, size: 1, angle: m.angle });
+  }
+  place(ctx, tentKit(THREE), tents, { tint: (p) => (p.angle > 1 ? 0x3f86a8 : 0xe2872f), accent: (p) => (p.angle > 1 ? 0x2a4a5a : 0x3a3d42), name: 'tent' });
+
+  // 林間散落的小木屋與木屋群
+  const lodges = plots(track, { seed: 640, count: 900, clear: 70, gap: 150, max: fine ? 9 : 4, test: (p) => p.d < 320 })
+    .map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 2, rot: facing(track, p), size: 0.9 + p.k * 0.2, style: i % 2 ? 2 : 0 }));
+  for (const style of [0, 2]) place(ctx, cabinKits[style], lodges.filter((p) => p.style === style), { name: 'cabins' });
 
   // 吊橋下的峽谷瀑布
   waterfall(ctx, [1975, 330], [1885, 330], 60);
   waterfall(ctx, [1690, 120], [1800, 120], 44);
 
-  // 巨大蘑菇
-  const caps = plots(track, { seed: 660, count: 700, clear: 48, gap: 90, max: ctx.q.crowd < 1 ? 16 : 34 }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: p.k * 6, size: 0.5 + p.k * 0.9 }));
-  [0xff6b57, 0xffa238, 0xb070ff, 0xff7aa5].forEach((color, i) => {
-    group.add(instances(THREE, ornate.bellMushroom(THREE, color), ctx.solid, caps.filter((_, k) => k % 4 === i), { name: 'mushrooms' }));
-  });
+  // 池塘邊的木棧道
+  boardwalk(ctx, [610, 880], fine);
+
+  // 老水車磨坊：靠近水邊，水車面向水面
+  const spots = scatter(track, { seed: 680, count: 4000, clear: 100, dry: 20, test: (p) => p.s > -62 && p.s < -30 && p.d < 400 });
+  const mills = [];
+  const millKitA = millKit(THREE, { fine });
+  const wheelKit = waterWheelKit(THREE);
+  for (const p of spots) {
+    if (mills.length >= (fine ? 3 : 2)) break;
+    if (mills.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 300)) continue;
+    const gx = waterLine(track, p.x + 8, p.y) - waterLine(track, p.x - 8, p.y);
+    const gz = waterLine(track, p.x, p.y + 8) - waterLine(track, p.x, p.y - 8);
+    const turn = Math.atan2(-gz, gx);
+    const mill = object(ctx, millKitA, 'watermill');
+    mill.position.set(p.x, groundHeight(track, p.x, p.y) - 2, p.y);
+    mill.rotation.y = turn;
+    const wheel = object(ctx, wheelKit, 'waterwheel');
+    mill.add(wheel);
+    wheel.position.set(49, 22, 0);
+    mills.push({ x: p.x, y: p.y, wheel });
+  }
+  tick.push((t) => mills.forEach((m, i) => { m.wheel.rotation.z = -t * 0.7 + i; }));
 
   // 花田
-  const blooms = scatter(track, { seed: 670, count: 5200, clear: 31, test: (p) => p.d < 240 }).slice(0, ctx.q.crowd < 1 ? 500 : 1300)
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.3, size: 3 + p.k * 3, rot: p.k * 6 }));
+  const blooms = scatter(track, { seed: 670, count: 5200, clear: 31, test: (p) => p.d < 240 }).slice(0, fine ? 1300 : 500)
+    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.3, size: 1.5 + p.k * 1.3, rot: p.k * 6 }));
+  const petals = Array.from({ length: 5 }, (_, i) => ({ geo: new THREE.CircleGeometry(0.42, 4).rotateX(-Math.PI / 2 + 0.25), at: [Math.sin((i / 5) * Math.PI * 2) * 0.42, 1.95, Math.cos((i / 5) * Math.PI * 2) * 0.42], rot: [0, (i / 5) * Math.PI * 2, 0], color: 0xffffff }));
   const flower = model.mergeParts(THREE, [
-    { geo: new THREE.CylinderGeometry(0.08, 0.08, 1.2, 3), at: [0, 0.6, 0], color: 0x5a8a3a },
-    { geo: new THREE.ConeGeometry(0.75, 0.6, 6), at: [0, 1.4, 0], rot: [Math.PI, 0, 0], color: 0xffffff },
+    { geo: new THREE.CylinderGeometry(0.05, 0.06, 1.9, 3), at: [0, 0.95, 0], color: 0x5a8a3a },
+    { geo: new THREE.CircleGeometry(0.2, 5).rotateX(-Math.PI / 2), at: [0, 2, 0], color: 0xf2c230 },
+    ...petals,
   ]);
-  group.add(instances(THREE, flower, animate(new THREE.MeshLambertMaterial({ vertexColors: true }), ctx.clock, SWAY.replace('0.018', '0.12')), blooms, { color: (p) => pick([0xff7a9c, 0xffd84d, 0xb58bff, 0xffffff, 0xff9a4d], rand(p.index, 671)), shadow: false, name: 'flowers' }));
-
-  // 山坡風車
-  const mills = plots(track, { seed: 680, count: 500, clear: 66, gap: 320, max: 6, test: (p) => p.d < 260 }).map((p) => {
-    const { body, sails } = ornate.petalMill(THREE);
-    const h = groundHeight(track, p.x, p.y) - 3;
-    const turn = facing(track, p);
-    put(body, p.x, p.y, turn, h).name = 'windmill';
-    const s = put(sails, p.x + Math.sin(turn) * 28, p.y + Math.cos(turn) * 28, turn, h + 74);
-    s.castShadow = false;
-    return s;
-  });
-  tick.push((t) => mills.forEach((m, i) => { m.rotation.z = t * 0.5 + i; }));
+  const bloomMat = animate(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), ctx.clock, SWAY.replace('0.018', '0.05'));
+  group.add(instances(THREE, flower, bloomMat, blooms, { color: (p) => pick([0xff7a9c, 0xffd84d, 0xb58bff, 0xffffff, 0xff9a4d], rand(p.index, 671)), shadow: false, name: 'flowers' }));
 
   // 螢火蟲
   const count = 240;
@@ -305,7 +398,7 @@ export function buildForest(ctx) {
 function buildBalloons(ctx, colors, spots) {
   const { THREE, group, tick } = ctx;
   const list = spots.map(([x, z, h, size], i) => {
-    const m = new THREE.Mesh(model.balloon(THREE, ...colors[i % colors.length]), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const m = new THREE.Mesh(model.balloon(THREE, ...colors[i % colors.length]), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     m.scale.setScalar(size);
     m.name = 'balloon';
     group.add(m);
@@ -318,7 +411,7 @@ function buildBalloons(ctx, colors, spots) {
 }
 
 /** 一輪一輪綻放的煙火 */
-function buildFireworks({ THREE, group, tick, q }, spots) {
+export function buildFireworks({ THREE, group, tick, q }, spots) {
   const each = q.crowd < 1 ? 50 : 110;
   const dirs = Array.from({ length: each }, (_, i) => {
     const y = 1 - (2 * (i + 0.5)) / each;
@@ -353,213 +446,47 @@ function buildFireworks({ THREE, group, tick, q }, spots) {
   });
 }
 
-export function buildCity(ctx) {
-  const { THREE, track, q, group, put, tick, clock } = ctx;
-  const { half, landmarks } = trackInfo(track);
-  const { pts } = track;
-  const n = pts.length;
-
-  // 街區大樓：離賽場越遠越高，形成天際線
-  const list = [];
-  let id = 0;
-  for (let x = -1500; x <= WORLD.w + 1500; x += 128) {
-    for (let z = -1500; z <= WORLD.h + 1500; z += 128) {
-      id++;
-      const bx = x + (rand(id, 701) - 0.5) * 24;
-      const bz = z + (rand(id, 702) - 0.5) * 24;
-      const out = outside(bx, bz);
-      if (rand(id, 703) < 0.14 || (out > 700 && rand(id, 704) < 0.45)) continue;
-      if (out < 92) {
-        // 場內的街區：離路夠遠才蓋，而且矮一點，不會擋住視線
-        if (trackDistance(track, bx, bz).d < half + 92 || landmarks.some((m) => Math.hypot(m.x - bx, m.y - bz) < m.r + 74) || Math.abs(bz - TRAM.z) < 74) continue;
-        list.push({ id, x: bx, z: bz, w: 56 + rand(id, 706) * 24, d: 56 + rand(id, 707) * 24, h: 39 + Math.round(rand(id, 705) ** 1.6 * 10) * 13, color: pick([0x59608a, 0x6a5f8c, 0x4c5a78, 0x70667e], rand(id, 708)) });
-        continue;
-      }
-      const tall = rand(id, 705) ** 2.4;
-      const h = Math.round((60 + smooth(60, 900, out) * 150 + tall * lerp(110, 430, smooth(60, 800, out))) / 13) * 13;
-      list.push({ id, x: bx, z: bz, w: 66 + rand(id, 706) * 34, d: 66 + rand(id, 707) * 34, h, color: pick([0x59608a, 0x6a5f8c, 0x4c5a78, 0x70667e], rand(id, 708)) });
-      
-    }
-  }
-  // 有招牌的樓用八角塔，牌子才貼得住
-  const faces = list.filter((b) => outside(b.x, b.z) < 260 && b.h > 50).filter((_, i) => i % 3 === 0);
-  for (const b of faces) b.sign = true;
-  if (q.crowd < 1) for (const b of list) b.plain = !b.sign && outside(b.x, b.z) > 60;
-  const colors = [0xff3df5, 0x30f2ff, 0xffa63d, 0x8d6bff];
-  const skyline = ornate.towers(THREE, list, colors);
-  const facade = tex.facade(THREE, q.small);
-  const city = new THREE.Mesh(skyline.walls, new THREE.MeshLambertMaterial({ map: facade.map, emissiveMap: facade.glow, emissive: 0xffffff, emissiveIntensity: 0.95, vertexColors: true, side: THREE.DoubleSide }));
-  city.name = 'city';
-  group.add(city);
-  const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  group.add(new THREE.Mesh(skyline.trims, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide })));
-
-  // 牆面大招牌
-  const ads = SIGNS.map(([text, back, front]) => wordTexture(THREE, 512, 256, text, { back, front, glow: true, size: 150 }));
-  faces.forEach((b, i) => {
-    const toX = WORLD.w / 2 - b.x;
-    const toZ = WORLD.h / 2 - b.z;
-    const alongX = Math.abs(toX / WORLD.w) > Math.abs(toZ / WORLD.h);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(46, 23), new THREE.MeshBasicMaterial({ map: ads[i % ads.length], toneMapped: false }));
-    if (alongX) {
-      sign.position.set(b.x + Math.sign(toX) * (b.w / 2 + 2.5), b.h * 0.36, b.z);
-      sign.rotation.y = (Math.sign(toX) * Math.PI) / 2;
-    } else {
-      sign.position.set(b.x, b.h * 0.36, b.z + Math.sign(toZ) * (b.w / 2 + 2.5));
-      sign.rotation.y = toZ > 0 ? 0 : Math.PI;
-    }
-    group.add(sign);
-  });
-
-  // 護欄在路面上灑出的光暈（護欄本身在 road.js）
-  const cut = (i) => pts[i].wall && pts[(i + 1) % n].wall;
-  barriers(track).forEach((wall, at) => {
-    const side = at ? 1 : -1;
-    // 只沿橫向變化，所以貼圖的 v 固定在中間
-    const geo = ribbon(THREE, track, (i) => [[side * (wall[i] - 40), 0.8, 0], [side * wall[i], 0.8, 0.5]], { skip: cut });
-    const { uv } = geo.attributes;
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 0.5);
-    const spill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: at ? 0xff3df5 : 0x30f2ff, map: tex.softSpot(THREE, 64, true), transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-    spill.renderOrder = 2;
-    group.add(spill);
-  });
-
-  // 路燈、地上的光圈與燈頭光暈
-  const lamps = [];
-  for (let i = 0, k = 0; i < n; i += 14, k++) {
-    const side = k % 2 ? 1 : -1;
-    const p = pts[i];
-    const x = p.x + p.nx * side * (half + 33);
-    const y = p.y + p.ny * side * (half + 33);
-    if (p.tunnel || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
-    const reach = p.bridge ? half + 5 : half + 33;
-    lamps.push({ x: p.x + p.nx * side * reach, y: p.y + p.ny * side * reach, h: p.z, rot: -Math.atan2(-p.ny * side, -p.nx * side), tx: x - p.nx * side * 24, ty: y - p.ny * side * 24, color: k % 4 < 2 ? 0xffc98a : 0xaad8ff });
-  }
-  group.add(instances(THREE, ornate.scrollLamp(THREE), new THREE.MeshLambertMaterial({ vertexColors: true }), lamps, { name: 'lamps' }));
-  const spot = tex.softSpot(THREE, 64);
-  const pool = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const glow = { map: spot, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false };
-  const discs = instances(THREE, pool, new THREE.MeshBasicMaterial({ ...glow, opacity: 0.4 }), lamps.map((l) => ({ ...l, x: l.tx, y: l.ty, h: l.h + 1, size: 150 })), { color: (l) => l.color, shadow: false, name: 'pools' });
-  discs.renderOrder = 2;
-  group.add(discs);
-  const halo = new THREE.BufferGeometry();
-  halo.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.tx, l.h + 71, l.ty]), 3));
-  halo.setAttribute('color', new THREE.Float32BufferAttribute(lamps.flatMap((l) => new THREE.Color(l.color).toArray()), 3));
-  group.add(new THREE.Points(halo, new THREE.PointsMaterial({ ...glow, size: 40, vertexColors: true, sizeAttenuation: true })));
-
-  // 摩天輪
-  const wheelAt = landmarks.find((m) => m.type === 'wheel');
-  const wheel = new THREE.Group();
-  wheel.name = 'wheel';
-  const R = 92;
-  const ring = [];
-  const cabins = [];
-  for (const z of [-7, 7]) {
-    ring.push({ geo: new THREE.TorusGeometry(R, 1.4, 6, 56), at: [0, 0, z], color: 0x30f2ff });
-    ring.push({ geo: new THREE.TorusGeometry(R * 0.62, 0.9, 5, 44), at: [0, 0, z], color: 0xff3df5 });
-    for (let i = 0; i < 16; i++) ring.push({ geo: new THREE.BoxGeometry(R * 2, 0.8, 0.8), at: [0, 0, z], rot: [0, 0, (i / 16) * Math.PI], color: i % 2 ? 0x8d6bff : 0x30f2ff, shade: () => 0.55 });
-  }
-  wheel.add(new THREE.Mesh(model.mergeParts(THREE, ring), lightMat));
-  const cabinGeo = model.mergeParts(THREE, [
-    { geo: new THREE.CylinderGeometry(6, 5, 9, 10), at: [0, -8, 0], color: 0xffffff },
-    { geo: new THREE.ConeGeometry(7, 4, 10), at: [0, -1.5, 0], color: 0xffffff },
-  ]);
-  for (let i = 0; i < 16; i++) {
-    const c = new THREE.Mesh(cabinGeo, new THREE.MeshLambertMaterial({ vertexColors: true, color: pick(colors, (i % 4) / 4), emissive: pick(colors, (i % 4) / 4), emissiveIntensity: 0.35 }));
-    wheel.add(c);
-    cabins.push(c);
-  }
-  wheel.position.set(wheelAt.x, R + 24, wheelAt.y);
-  group.add(wheel);
-  const legs = [];
-  for (const z of [-16, 16]) for (const d of [-1, 1]) legs.push({ geo: new THREE.CylinderGeometry(2.4, 3.4, 128, 8), at: [d * 27, 58, z], rot: [0, 0, d * 0.45], color: 0x5a5f8a });
-  legs.push({ geo: new THREE.CylinderGeometry(5, 5, 40, 12), at: [0, R + 24, 0], rot: [Math.PI / 2, 0, 0], color: 0x5a5f8a });
-  put(model.mergeParts(THREE, legs), wheelAt.x, wheelAt.y, 0, 0);
-  tick.push((t) => {
-    wheel.rotation.z = t * 0.12;
-    cabins.forEach((c, i) => {
-      const a = (i / 16) * Math.PI * 2;
-      c.position.set(Math.cos(a) * R, Math.sin(a) * R, 0);
-      c.rotation.z = -wheel.rotation.z;
-    });
-  });
-
-  // 全像投影塔
-  const towerAt = landmarks.find((m) => m.type === 'tower');
-  put(model.mergeParts(THREE, [
-    { geo: new THREE.CylinderGeometry(34, 44, 9, 28), at: [0, 4.5, 0], color: 0x3a3d62 },
-    { geo: new THREE.CylinderGeometry(5, 9, 130, 14), at: [0, 65, 0], color: 0x55598a },
-    { geo: new THREE.SphereGeometry(13, 18, 12), at: [0, 136, 0], color: 0x7a7fc0 },
-  ]), towerAt.x, towerAt.y, 0, 0).name = 'tower';
-  const rings = [0, 1, 2, 3].map((i) => {
-    const r = new THREE.Mesh(new THREE.TorusGeometry(24 + i * 8, 1.1, 6, 48), new THREE.MeshBasicMaterial({ color: colors[i], toneMapped: false }));
-    r.position.set(towerAt.x, 136 - i * 26, towerAt.y);
-    group.add(r);
-    return r;
-  });
-  tick.push((t) => rings.forEach((r, i) => {
-    r.rotation.set(Math.PI / 2 + Math.sin(t * 0.7 + i) * 0.3, Math.cos(t * 0.6 + i * 1.3) * 0.3, 0);
-    r.position.y = 136 - i * 26 + Math.sin(t * 0.9 + i) * 5;
-  }));
-
-  // 蓮花劇院
-  const hall = landmarks.find((m) => m.type === 'opera');
-  const lotus = ornate.lotusHall(THREE);
-  put(lotus.solid, hall.x, hall.y, 0, 0).name = 'lotus-hall';
-  put(lotus.glow, hall.x, hall.y, 0, 0, lightMat).castShadow = false;
-
-  // 空中電車：橫跨整座城市，來回行駛
-  const beam = [{ geo: new THREE.BoxGeometry(5200, 7, 9), at: [WORLD.w / 2, TRAM.h, TRAM.z], color: 0x565b88 }, { geo: new THREE.BoxGeometry(5200, 1.4, 9.6), at: [WORLD.w / 2, TRAM.h - 4, TRAM.z], color: 0x30f2ff }];
-  for (let x = -880; x < WORLD.w + 900; x += 176) {
-    if (trackDistance(track, x, TRAM.z).d < half + 36) continue;
-    beam.push({ geo: new THREE.CylinderGeometry(4, 6, TRAM.h, 8), at: [x, TRAM.h / 2, TRAM.z], color: 0x4a4f78 });
-  }
-  put(model.mergeParts(THREE, beam), 0, 0, 0, 0).name = 'tram-rail';
-  const tram = new THREE.Group();
-  tram.name = 'tram';
-  const car = ornate.streamCar(THREE);
-  for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(car, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a3d66 }));
-    m.position.x = i * -70;
-    tram.add(m);
-  }
-  group.add(tram);
-  tick.push((t) => tram.position.set(((t * 190) % 5200) - 900, TRAM.h + 1, TRAM.z));
-
-  buildFireworks(ctx, [[600, -260, 420], [1700, -340, 480], [2700, -240, 430], [3560, 700, 440], [-320, 900, 430], [1500, 2120, 440]]);
-}
-
 export function buildLantern(ctx) {
-  const { THREE, track, q, group, put, tick, solid, lanternGeo } = ctx;
+  const { THREE, track, q, group, tick, lanternGeo } = ctx;
+  const fine = q.crowd === 1;
   const { half, landmarks } = trackInfo(track);
   const { pts, n } = track;
   const glow = glowing(THREE);
-  const both = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); // 屋頂從底下也看得到
   for (const m of landmarks) {
     if (m.type === 'temple') {
-      put(model.temple(THREE), m.x, m.y, m.angle, m.z, both).name = 'temple';
-      put(ornate.templeWings(THREE), m.x, m.y, m.angle, m.z, both);
+      const o = object(ctx, templeKit(THREE, { fine }), 'temple');
+      o.position.set(m.x, m.z, m.y);
+      o.rotation.y = m.angle;
+      // 前簷下一排紅燈籠
+      const [c, s] = [Math.cos(m.angle), Math.sin(m.angle)];
       const lights = [];
-      for (let i = 0; i < 3; i++) for (const x of [-1, -0.5, 0.5, 1]) for (const z of [-1, 1]) lights.push({ x: m.x + x * (72 - i * 14), y: m.y + z * (60 - i * 10), h: m.z + 40 + i * 46 });
-      group.add(instances(THREE, lanternGeo, glow, lights, { shadow: false }));
+      for (let i = 0; i < 9; i++) {
+        const lx = -50 + i * 12.5;
+        const lz = 62;
+        lights.push({ x: m.x + lx * c + lz * s, y: m.y - lx * s + lz * c, h: m.z + 36, size: 1.1 });
+      }
+      group.add(instances(THREE, lanternGeo, glow, lights, { shadow: false, name: 'temple-lanterns' }));
     }
-    if (m.type === 'pavilion') put(ornate.lotusPavilion(THREE), m.x, m.y, 0, m.z, both).name = 'pavilion';
+    if (m.type === 'pavilion') {
+      const o = object(ctx, pavilionKit(THREE, { fine }), 'pavilion');
+      o.position.set(m.x, m.z, m.y);
+    }
     if (m.type === 'pagoda') {
-      put(ornate.pagoda(THREE), m.x, m.y, m.angle, m.z, both).name = 'pagoda';
-      put(ornate.pagodaGlow(THREE), m.x, m.y, m.angle, m.z, glow).castShadow = false;
+      const o = object(ctx, pagodaKit(THREE, { fine }), 'pagoda');
+      o.position.set(m.x, m.z, m.y);
+      o.rotation.y = m.angle;
     }
   }
 
-  // 沿路的茶樓
-  const lots = plots(track, { seed: 850, count: 2600, clear: 58, gap: 78, max: q.crowd < 1 ? 42 : 110, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
-    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 3, rot: facing(track, p), size: 0.9 + p.k * 0.35 }));
-  for (const stories of [1, 2, 3]) {
-    const list = lots.filter((_, i) => (i % 3) + 1 === stories);
-    group.add(instances(THREE, ornate.curvedTeahouse(THREE, stories), both, list, { name: 'teahouses' }));
-    group.add(instances(THREE, ornate.curvedTeahouseGlow(THREE, stories), glow, list, { shadow: false, name: 'windows' }));
+  // 沿路的老街房屋：磚造民宅、半木構茶樓、騎樓街屋
+  const lots = plots(track, { seed: 850, count: 2600, clear: 58, gap: 78, max: fine ? 110 : 42, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
+    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.93 + p.k * 0.17 }));
+  const palettes = [[0x9a5440, 0x8a4a38, 0xa65e46, 0x7c4234], [0xe4d8bc, 0xd8ccae, 0xd2c6b0, 0xdcd0b6], [0xd4c9b0, 0xb4bea8, 0xc8bca2, 0xc2c2b2]];
+  for (const style of [0, 1, 2]) {
+    place(ctx, oldHouseKit(THREE, style, { fine, night: true }), lots.filter((_, i) => i % 3 === style), { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
   }
 
-  // 橫跨老街的燈籠串
+  // 橫跨老街的燈籠串：兩側木柱拉繩，燈籠最低處離路面 100 以上
   const strings = [];
   const ropes = [];
   const poles = [];
@@ -570,23 +497,19 @@ export function buildLantern(ctx) {
     const w = half + 33;
     for (const side of [-1, 1]) poles.push({ x: p.x + p.nx * side * w, y: p.y + p.ny * side * w, h: p.z - 3 });
     pool.push({ x: p.x, y: p.y, h: p.z + 1.1, rot: -p.angle, tilt: Math.atan2(pts[(i + 5) % n].z - pts[(i - 5 + n) % n].z, track.spacing * 10), size: 150 });
+    const cable = (s) => p.z + 140 - 12 * (1 - s * s);
     for (let k = 0; k <= 8; k++) {
       const s = lerp(-1, 1, k / 8);
-      const h = p.z + 90 + 14 * s * s;
-      const at = [p.x + p.nx * s * w, h, p.y + p.ny * s * w];
-      if (k > 0 && k < 8) strings.push({ x: at[0], y: at[2], h: h - 8, size: 0.75 });
+      if (k > 0 && k < 8 && (fine || k % 2)) strings.push({ x: p.x + p.nx * s * w, y: p.y + p.ny * s * w, h: cable(s) - 10, size: 0.85 });
       if (k < 8) {
         const s2 = lerp(-1, 1, (k + 1) / 8);
-        const a = new THREE.Vector3(...at);
-        const b = new THREE.Vector3(p.x + p.nx * s2 * w, p.z + 90 + 14 * s2 * s2, p.y + p.ny * s2 * w);
-        ropes.push(a, b);
+        ropes.push(new THREE.Vector3(p.x + p.nx * s * w, cable(s), p.y + p.ny * s * w), new THREE.Vector3(p.x + p.nx * s2 * w, cable(s2), p.y + p.ny * s2 * w));
       }
     }
   }
-  group.add(instances(THREE, new THREE.CylinderGeometry(1.5, 2.1, 110, 6).translate(0, 55, 0), new THREE.MeshLambertMaterial({ color: 0x7c2a22 }), poles, { name: 'poles' }));
-  group.add(instances(THREE, lanternGeo, glow, strings, { shadow: false, name: 'lanterns' }));
-  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ropes), new THREE.LineBasicMaterial({ color: 0x3a1a14 }));
-  group.add(lines);
+  place(ctx, lanternPoleKit(THREE), poles, { name: 'poles' });
+  group.add(instances(THREE, lanternGeo, fadeNear(glowing(THREE)), strings, { shadow: false, name: 'lanterns' }));
+  group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ropes), fadeNear(new THREE.LineBasicMaterial({ color: 0x3a1a14 }))));
   // 燈籠照在路上的暖光
   const pools = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), color: 0xff9a4a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
     pool, { shadow: false, name: 'pools' });
@@ -620,72 +543,21 @@ export function buildLantern(ctx) {
       const x = pts[i].x + pts[i].nx * side * (half + 38);
       const y = pts[i].y + pts[i].ny * side * (half + 38);
       if (trackDistance(track, x, y).d < half + 35 || waterLine(track, x, y) > -8) continue;
-      stones.push({ x, y, h: groundHeight(track, x, y) - 1 });
+      stones.push({ x, y, h: groundHeight(track, x, y) - 1, size: 1.1 });
     }
   }
-  group.add(instances(THREE, model.mergeParts(THREE, [
-    { geo: ornate.lathe(THREE, [[4.4, -1], [3.6, 2], [1.8, 4], [1.6, 10], [5, 13], [5, 14.4], [0, 14.4]], 6), color: 0x9a9488 },
-    { geo: ornate.lathe(THREE, [[3, 0], [3.6, 3], [3, 6]], 6), at: [0, 14.4, 0], color: 0xffc56a },
-    { geo: ornate.polyRoof(THREE, 6, 9, 6, 2.4, 0.12, 2), at: [0, 19.4, 0], color: 0x8d877c },
-  ]), both, stones, { name: 'stone-lanterns' }));
+  place(ctx, stoneLanternKit(THREE), stones, { name: 'stone-lanterns' });
 
   waterfall(ctx, [1960, 860], [1880, 760], 40);
-  buildDragon(ctx, glow);
 }
 
-/** 龍燈：沿著賽道上空蜿蜒飛行 */
-function buildDragon({ THREE, track, group, tick }, glow) {
-  const { pts, n } = track;
-  const joints = 44;
-  const { body, head } = ornate.dragon(THREE);
-  const scales = instances(THREE, body, glow, Array.from({ length: joints }, () => ({ x: 0, y: 0 })), { shadow: false, name: 'dragon' });
-  scales.frustumCulled = false;
-  const face = new THREE.Mesh(head, glow);
-  face.scale.setScalar(1.5);
-  face.name = 'dragon-head';
-  group.add(scales, face);
-  const place = (t, back, out) => {
-    const at = ((((t * 13 - back) % n) + n) % n);
-    const i = Math.floor(at);
-    const a = pts[i];
-    const b = pts[(i + 1) % n];
-    const wave = t * 1.6 - back * 0.16;
-    const side = Math.sin(wave) * 34;
-    return out.set(lerp(a.x, b.x, at - i) + a.nx * side, a.z + 176 + Math.sin(wave * 0.7) * 22, lerp(a.y, b.y, at - i) + a.ny * side);
-  };
-  const p = new THREE.Vector3();
-  const q = new THREE.Vector3();
-  const m4 = new THREE.Matrix4();
-  const turn = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const size = new THREE.Vector3();
-  const aim = () => {
-    q.sub(p);
-    return euler.set(0, -Math.atan2(q.z, q.x), Math.atan2(q.y, Math.hypot(q.x, q.z)), 'YXZ');
-  };
-  tick.push((t) => {
-    for (let i = 0; i < joints; i++) {
-      place(t, i * 1.5, p);
-      place(t, i * 1.5 - 0.8, q);
-      turn.setFromEuler(aim());
-      const k = i / joints;
-      scales.setMatrixAt(i, m4.compose(p, turn, size.set(1.15, 1.35 - k * 0.9, 1.35 - k * 0.9)));
-    }
-    scales.instanceMatrix.needsUpdate = true;
-    place(t, -2, p);
-    place(t, -3, q);
-    face.position.copy(p);
-    face.rotation.copy(aim());
-  });
-}
-
-/** 每隔一段路就有一道橫跨賽道的彩飾：旗串燈柱、花藤拱門或霓虹拱 */
+/** 每隔一段路就有一道橫跨賽道的掛旗：兩根桅桿拉纜繩，掛三角旗和燈泡串（峽谷、森林用木桿，霓虹是鋼拱） */
 export function buildFestoons(ctx) {
-  const { THREE, track, group } = ctx;
+  const { THREE, track } = ctx;
   const deco = track.theme.deco;
-  if (deco === 'lantern') return; // 山城已經有燈籠串
+  if (deco === 'lantern' || deco === 'valley') return; // 山城已經有燈籠串，峽谷保持荒野的樣子
   const { pts, n } = track;
-  const w = trackInfo(track).half + 35;
+  const w = trackInfo(track).half + 50;
   const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];
   const list = [];
   for (let i = 18; i < n - 12; i += 34) {
@@ -693,10 +565,10 @@ export function buildFestoons(ctx) {
     if (p.wall || busy.some((g) => Math.min(Math.abs(g - i), n - Math.abs(g - i)) < 9)) continue;
     // 頭頂有橋的地方、柱子會踩到別段路的地方都不放
     if (pts.some((o) => o.bridge && Math.hypot(o.x - p.x, o.y - p.y) < w + 70)) continue;
-    if ([-1, 1].some((s) => trackDistance(track, p.x + p.nx * s * w, p.y + p.ny * s * w).d < w - 8)) continue;
+    if ([-1, 1].some((s) => trackDistance(track, p.x + p.nx * s * w, p.y + p.ny * s * w).d < w - 20)) continue;
     list.push({ x: p.x, y: p.y, h: p.z, rot: -p.angle });
   }
-  const { solid, light } = ornate.festoon(THREE, deco, w, ctx.q.crowd === 1);
-  if (solid.attributes.position.count) group.add(instances(THREE, solid, fadeNear(new THREE.MeshLambertMaterial({ vertexColors: true })), list, { name: 'festoons' }));
-  group.add(instances(THREE, light, fadeNear(glowing(THREE)), list, { shadow: false, name: 'festoon-lights' }));
+  const { solid, light } = festoonKits(THREE, deco, w, ctx.q.crowd === 1);
+  place(ctx, solid, list, { name: 'festoons', fade: true });
+  place(ctx, light, list, { name: 'festoon-lights', fade: true });
 }

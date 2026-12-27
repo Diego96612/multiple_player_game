@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { buildKart, cacheSize, CACHE_LIMIT } from '../../public/games/kart/kart-models.js';
+import { animateFlame, buildKart, cacheSize, CACHE_LIMIT } from '../../public/games/kart/kart-models.js';
 import { SLOTS, DEFAULT_LOADOUT, optionsOf, randomLoadout } from '../../public/games/kart/loadout.js';
 
 const meshes = (root) => {
@@ -119,4 +119,37 @@ test('幾何快取有上限，丟掉的會 dispose，常用的留著', () => {
     assert.notEqual(geometryOf(kart({ char: 'chef' }, quality)), old);
   }
   assert.ok(CACHE_LIMIT.low >= 50, '50 台車的比賽要放得下');
+});
+
+test('精細版車漆有透明漆層、零件依頂點區分金屬和橡膠；手機維持便宜材質', () => {
+  const high = kart({}, 'high');
+  const low = kart({}, 'low');
+  assert.ok(high.userData.paint.isMeshPhysicalMaterial && high.userData.paint.clearcoat > 0.5);
+  assert.ok(low.userData.paint.isMeshLambertMaterial);
+  const detail = meshes(high).find((m) => m.name === 'kart-detail');
+  const surface = detail.geometry.attributes.surface;
+  assert.equal(surface.count, detail.geometry.attributes.position.count);
+  const rough = new Set(Array.from({ length: surface.count }, (_, i) => surface.getX(i).toFixed(2)));
+  assert.ok(rough.size >= 4, '金屬、橡膠、塑膠、布料的粗糙度不同');
+  assert.ok(!meshes(low).find((m) => m.name === 'kart-detail').geometry.attributes.surface);
+});
+
+test('噴射火焰：點火伸出來，熄火時慢慢縮回去再消失', () => {
+  const root = kart();
+  const { flame } = root.userData;
+  let time = 0;
+  const step = (boost, seconds, power = 1) => {
+    for (let i = 0; i < seconds * 60; i++) animateFlame(root, boost, power, (time += 1 / 60));
+  };
+  step(false, 0.2);
+  assert.equal(flame.visible, false);
+  step(true, 0.5);
+  assert.ok(flame.visible);
+  const full = flame.scale.x;
+  step(false, 0.1);
+  assert.ok(flame.visible && flame.scale.x < full, '縮回中還看得到');
+  step(false, 1.5);
+  assert.equal(flame.visible, false);
+  step(true, 0.5, 0.55);
+  assert.ok(flame.scale.x < full, '迷你加速比較短');
 });

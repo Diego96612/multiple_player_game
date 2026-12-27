@@ -153,3 +153,12 @@ test('手機端平滑：第一次直接貼上、之後慢慢靠近、距離太�
   out = smoothKarts([{ ...k, x: 500, angle: 2 }], shown, 0, 0.5);
   assert.ok(Math.abs(out[0].angle - 1.5) < 1e-9);
 });
+
+test('噴射剩很久是強、快結束是弱，電視和手機看到的一樣', () => {
+  const race = createRace({ track: TRACKS[0], players: [{ id: 1, name: 'A', color: '#f00' }], laps: 1 });
+  for (const [left, kind] of [[race.cfg.boostBig, 'big'], [race.cfg.boostSmall * 0.5, 'mini']]) {
+    race.karts[0].boostTime = left;
+    assert.equal(viewFromRace(race).karts[0].boostKind, kind);
+    assert.equal(decodeSnapshot(encodeSnapshot(race), TRACKS[0]).karts[0].boostKind, kind);
+  }
+});

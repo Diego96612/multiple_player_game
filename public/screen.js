@@ -9,6 +9,7 @@ import { createGearScreen } from './gear-screen.js';
 import { STEPS, STEP_NAMES, allReady, moveStep } from './flow.js';
 import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
+import { installTheme, pixelate, setIcon } from './pixel.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -89,7 +90,7 @@ function buildTrackButtons() {
   for (const t of TRACKS) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'track-btn';
+    btn.className = 'track-btn tick';
     btn.dataset.track = t.id;
     const cv = document.createElement('canvas');
     cv.width = 640;
@@ -105,9 +106,10 @@ function buildTrackButtons() {
   for (const [cc, { name, desc }] of Object.entries(CLASSES)) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'cc-card';
+    btn.className = 'cc-card tick';
     btn.dataset.cc = cc;
     const title = document.createElement('strong');
+    title.className = 'px';
     title.textContent = name;
     const text = document.createElement('span');
     text.textContent = desc;
@@ -136,7 +138,12 @@ function drawThumbnails(index = 0) {
   if (!t) return;
   setTimeout(() => {
     const cv = document.querySelector(`.track-btn[data-track="${t.id}"] canvas`);
-    cv?.getContext('2d').drawImage(drawTrackLayer(t, 0.2), 0, 0, cv.width, cv.height);
+    if (cv) {
+      // 縮圖壓成低解析再放大成方塊
+      const g = cv.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.drawImage(pixelate(drawTrackLayer(t, 0.2), 128, 72, 6), 0, 0, cv.width, cv.height);
+    }
     drawThumbnails(index + 1);
   }, 30);
 }
@@ -222,7 +229,11 @@ function renderLobby() {
     if (p.id === lead) {
       const tag = document.createElement('span');
       tag.className = 'tag';
-      tag.textContent = '隊長';
+      const crown = document.createElement('i');
+      crown.className = 'ico still';
+      crown.style.setProperty('--s', '24px');
+      setIcon(crown, 'crown');
+      tag.append(crown, '隊長');
       li.append(tag);
     }
     list.append(li);
@@ -321,10 +332,16 @@ function showResults(res) {
     const li = document.createElement('li');
     li.style.setProperty('--c', r.color);
     const place = document.createElement('span');
-    place.className = 'place';
-    place.textContent = `#${r.place}`;
+    place.className = 'place px';
+    place.textContent = String(r.place);
     const name = document.createElement('span');
-    name.textContent = (r.bot ? '🤖 ' : '') + r.name;
+    if (r.bot) {
+      const bot = document.createElement('i');
+      bot.className = 'ico';
+      setIcon(bot, 'bot');
+      name.append(bot, ' ');
+    }
+    name.append(r.name);
     const time = document.createElement('span');
     time.className = 'time';
     time.textContent = r.finished ? `${r.time.toFixed(2)} 秒` : '未完賽';
@@ -472,6 +489,7 @@ function connect() {
 
 // ---------- 啟動 ----------
 async function init() {
+  installTheme();
   buildTrackButtons();
   $('lapsSelect').addEventListener('change', (e) => updateSettings({ laps: e.target.value }));
   $('botsSelect').addEventListener('change', (e) => updateSettings({ bots: e.target.value }));
@@ -483,7 +501,8 @@ async function init() {
   $('soundBtn').addEventListener('click', () => {
     unlockAudio();
     setSoundEnabled(!isSoundEnabled());
-    $('soundBtn').textContent = isSoundEnabled() ? '🔊 音效開' : '🔇 音效關';
+    $('soundLabel').textContent = isSoundEnabled() ? '音效開' : '音效關';
+    setIcon($('soundIcon'), isSoundEnabled() ? 'speaker' : 'speakerOff');
   });
   $('fullBtn').addEventListener('click', () => {
     unlockAudio();

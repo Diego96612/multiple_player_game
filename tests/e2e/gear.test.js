@@ -147,6 +147,30 @@ test('人多人少，電腦上每一格的按鈕都放得下', async () => {
   for (const p of [phone, helper, screen]) await p.context().close();
 });
 
+test('選地圖：每張地圖的卡片在各種螢幕大小都看得完整，不用捲動', async () => {
+  const screen = await openScreen();
+  const phone = await join(screen, '選圖');
+  for (let i = 0; i < 2; i++) {
+    const now = await screen.evaluate(() => window.__party.step);
+    await phone.waitForFunction((s) => window.__pad.lobby?.step === s, now);
+    await phone.click('#nextBtn');
+    await screen.waitForFunction((s) => window.__party.step !== s, now);
+  }
+  for (const [width, height] of [[1280, 720], [1366, 768], [1600, 900], [1920, 1080]]) {
+    await screen.setViewportSize({ width, height });
+    const seen = await screen.evaluate(() => {
+      const list = document.getElementById('trackList');
+      const box = [...document.querySelectorAll('.track-btn')].map((b) => b.getBoundingClientRect());
+      const foot = document.elementFromPoint(box.at(-1).left + box.at(-1).width / 2, box.at(-1).bottom - 6);
+      const corner = document.elementFromPoint(box[2].right - 6, box[2].top + 6); // 右上角不能被 QR Code 蓋住
+      return { count: box.length, inside: list.contains(foot) && list.contains(corner), bottom: Math.max(...box.map((b) => b.bottom)) };
+    });
+    assert.ok(seen.count >= 5 && seen.inside && seen.bottom < height, `${width}x${height}：${JSON.stringify(seen)}`);
+  }
+  await screen.context().close();
+  await phone.context().close();
+});
+
 test('亂傳的配備和速度等級不會弄壞主畫面', async () => {
   const screen = await openScreen();
   const code = await screen.evaluate(() => window.__party.code);
@@ -235,10 +259,10 @@ test('手把顯示備用道具、剩餘次數和能量晶片，小手機放得�
   const sample = { kind: 'race', phase: 'race', rank: 12, total: 50, lap: 2, laps: 3, drift: -1, finished: false };
   await push({ ...sample, item: 'gum', itemName: '泡泡糖陷阱', spare: 'orb', spareName: '追蹤電球', count: 3, coins: 10 });
   await phone.waitForSelector('#padView:not([hidden])');
-  assert.equal(await phone.textContent('#itemIcon'), '🍬');
-  assert.equal(await phone.textContent('#itemSpare'), '🔮');
+  assert.equal(await phone.getAttribute('#itemIcon', 'data-ico'), 'gum');
+  assert.equal(await phone.getAttribute('#itemSpare', 'data-ico'), 'orb');
   assert.equal(await phone.textContent('#itemCount'), '×3');
-  assert.equal(await phone.textContent('#coinText'), '🔋 10');
+  assert.equal(await phone.textContent('#coinText'), '10');
   const top = await phone.locator('.pad-top').boundingBox();
   const toggle = await phone.locator('#autoGasBtn').boundingBox();
   assert.ok(toggle.x + toggle.width <= top.x + top.width + 1, '頂列不可以擠出去');
@@ -247,7 +271,7 @@ test('手把顯示備用道具、剩餘次數和能量晶片，小手機放得�
   await push({ ...sample, item: null, spare: null, count: 0, coins: 0 });
   await phone.waitForFunction(() => document.getElementById('itemSpare').hidden);
   assert.equal(await phone.isVisible('#itemCount'), false);
-  assert.equal(await phone.textContent('#coinText'), '🔋 0');
+  assert.equal(await phone.textContent('#coinText'), '0');
   await phone.context().close();
   await host.context().close();
 });

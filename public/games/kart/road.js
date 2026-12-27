@@ -1,37 +1,179 @@
-// 道路本體與跨在路上的構造物：路面、路緣、橋、隧道、加速帶、跳台
-import { barriers, groundDistance, groundHeight, lerp, fbm, naturalHeight, rand, smooth, trackDistance, trackInfo } from './terrain.js';
+// 道路本體與跨在路上的構造物：路面、路緣、護欄、橋、隧道、加速帶、跳台（電腦用 PBR，手機用 Lambert）
+import { WATER_LEVEL, barriers, fbm, groundDistance, groundHeight, lerp, naturalHeight, rand, smooth, strataColor, trackDistance, trackInfo } from './terrain.js';
 import { RAMP } from './tracks.js';
 import * as tex from './textures.js';
-import { mergeParts, sweptRoof } from './models.js';
-import { bridgeTower, lathe, scroll } from './ornate.js';
-import { glowing, instances, paint, pick, ribbon } from './parts.js';
+import { mergeParts } from './models.js';
+import { fadeNear, glowing, instances, paint, pick, ribbon } from './parts.js';
+import { chain, material } from './materials.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
   trees: { edge: [238, 234, 222], center: [240, 196, 70], tint: [1.02, 1, 0.97] },
-  neon: { edge: [120, 250, 255], center: [255, 120, 245], glow: [20, 120, 135], tint: [0.5, 0.52, 0.72] },
+  neon: { edge: [236, 238, 242], center: [240, 196, 70], glow: [6, 40, 48], tint: [0.62, 0.63, 0.7] },
   lantern: { edge: [240, 222, 186], center: [232, 178, 92], tint: [0.86, 0.8, 0.8] },
+  valley: { edge: [238, 232, 218], center: [236, 190, 84], tint: [1.04, 0.99, 0.95] },
 };
 const KERBS = {
   water: [[206, 52, 44], [244, 242, 236]], trees: [[236, 176, 52], [240, 238, 230]],
-  neon: [[255, 70, 240], [36, 38, 70]], lantern: [[196, 44, 36], [236, 214, 166]],
+  neon: [[150, 152, 160], [210, 212, 218]], lantern: [[196, 44, 36], [236, 214, 166]], valley: [[188, 66, 44], [238, 232, 222]],
 };
 
-function buildSurface({ THREE, track, q, group }) {
+const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+
+function dataTexture(THREE, data, size, aniso, srgb) {
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = aniso;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * 路面貼圖：u 橫跨整條路、v 沿著前進方向，一張圖蓋一個路寬見方。
+ * 柏油顆粒、細裂縫、灌縫膠、修補過的方塊、常走的兩條線、油漬、煞車胎痕、磨損的標線。
+ * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度
+ */
+function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr) {
+  const col = new Uint8Array(size * size * 4);
+  const dat = pbr ? new Uint8Array(size * size * 4) : null;
+  const patches = [0, 1, 2].map((k) => {
+    const u0 = 0.08 + rand(k, 501) * 0.6;
+    return { u0, u1: u0 + 0.1 + rand(k, 502) * 0.2, v0: rand(k, 503), len: 0.08 + rand(k, 504) * 0.18 };
+  });
+  const oils = [0, 1, 2, 3, 4, 5].map((k) => ({ u: pick([0.3, 0.5, 0.7], rand(k, 511)) + (rand(k, 512) - 0.5) * 0.06, v: rand(k, 513), r: 0.012 + rand(k, 514) * 0.03 }));
+  const skids = [0, 1].map((k) => ({ u: 0.25 + rand(k, 521) * 0.5, bend: (rand(k, 522) - 0.5) * 0.25, v0: rand(k, 523), len: 0.3 + rand(k, 524) * 0.4 }));
+  const wrap = (d) => d - Math.round(d);
+  for (let y = 0; y < size; y++) {
+    // 施工縫只跟前進方向有關，每一列算一次
+    const seam = 0.5 + (fbm(((y + 0.5) / size) * 8, 1.3, 3, 75, 8) - 0.5) * 0.07;
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      const v = (y + 0.5) / size;
+      const old = fbm(u * 6, v * 6, 4, 60, 6);
+      const grit = rand(y * size + x, 65);
+      let t = 72 + old * 30 + (grit - 0.5) * 30;
+      let hgt = 0.5 + (grit - 0.5) * 0.45;
+      let rough = 0.92 + (grit - 0.5) * 0.08;
+      if (grit > 0.982) {
+        // 露出來的亮色碎石
+        t += 38;
+        hgt += 0.25;
+        rough -= 0.2;
+      }
+      // 修補過的方塊：比較新、比較黑、比較平，四周一圈接縫
+      for (const p of patches) {
+        const dv = (v - p.v0 + 1) % 1;
+        if (u < p.u0 || u > p.u1 || dv > p.len) continue;
+        const rim = Math.min(u - p.u0, p.u1 - u, dv, p.len - dv);
+        t = t * 0.8 + 4;
+        hgt = 0.5 + (hgt - 0.5) * 0.5;
+        rough -= 0.05;
+        if (rim < 0.004) {
+          t -= 16;
+          hgt -= 0.3;
+        }
+      }
+      // 舊路面上的細裂縫
+      if (old > 0.5 && Math.abs(fbm(u * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
+        t -= 26;
+        hgt -= 0.45;
+      }
+      // 路中央的施工縫，灌了亮亮的黑膠
+      if (Math.abs(u - seam) < 0.0042) {
+        t -= 16;
+        rough -= 0.4;
+        hgt += 0.08;
+      }
+      // 常走的兩條線顏色比較深、被輪胎磨得比較光滑
+      const rim = Math.min(u, 1 - u);
+      const lane = Math.min(Math.abs(u - 0.3), Math.abs(u - 0.7));
+      const wear = lane < 0.11 || rim < 0.2 ? fbm(u * 40, v * 4, 2, 71, 4) : 0.5;
+      const k = smooth(0.11, 0, lane);
+      t -= k * (9 + wear * 16);
+      rough -= k * 0.16;
+      for (const o of oils) {
+        const r = Math.hypot(u - o.u, wrap(v - o.v)) / o.r;
+        if (r > 1.6) continue;
+        const k = smooth(1.2, 0.2, r + (fbm(u * 40, v * 40, 2, 515, 40) - 0.5) * 0.9) * 0.6;
+        t -= k * 30;
+        rough -= k * 0.6;
+      }
+      for (const s of skids) {
+        const dv = (v - s.v0 + 1) % 1;
+        if (dv > s.len) continue;
+        const along = dv / s.len;
+        const cu = s.u + s.bend * along * along;
+        for (const off of [-0.034, 0.034]) {
+          const k = smooth(0.007, 0.001, Math.abs(u - cu - off)) * Math.sin(along * Math.PI) * 0.75;
+          t -= k * 26;
+          rough -= k * 0.2;
+        }
+      }
+      let r = t * tint[0];
+      let g = t * tint[1];
+      let b = t * tint[2];
+      if (!glow) {
+        const dirt = smooth(0.13, 0, rim + (wear - 0.5) * 0.07) * 0.55;
+        r = lerp(r, 128, dirt);
+        g = lerp(g, 112, dirt);
+        b = lerp(b, 84, dirt);
+      } else {
+        const shine = smooth(0.24, 0, rim) ** 2 * 0.75;
+        r += glow[0] * shine;
+        g += glow[1] * shine;
+        b += glow[2] * shine;
+      }
+      // 標線：磨損的地方露出底下的柏油
+      const line = (rim > 0.022 && rim < 0.045 ? 1 : 0) || (Math.abs(u - 0.5) < 0.0095 && v < 0.42 ? 0.92 : 0);
+      if (line) {
+        const k = line * (0.62 + smooth(0.3, 0.55, fbm(u * 60, v * 60, 2, 73, 60)) * 0.34);
+        const c = rim < 0.05 ? edge : center;
+        r = lerp(r, c[0], k);
+        g = lerp(g, c[1], k);
+        b = lerp(b, c[2], k);
+        hgt += 0.12 * k;
+        rough = lerp(rough, 0.6, k);
+      }
+      const q = (y * size + x) * 4;
+      col[q] = Math.max(0, Math.min(255, r));
+      col[q + 1] = Math.max(0, Math.min(255, g));
+      col[q + 2] = Math.max(0, Math.min(255, b));
+      col[q + 3] = 255;
+      if (dat) {
+        dat[q] = Math.max(0, Math.min(1, hgt)) * 255;
+        dat[q + 1] = Math.max(0.05, Math.min(1, rough)) * 255;
+        dat[q + 3] = 255;
+      }
+    }
+  }
+  return { color: dataTexture(THREE, col, size, aniso, true), data: dat && dataTexture(THREE, dat, size, aniso, false) };
+}
+
+function buildSurface(ctx) {
+  const { THREE, track, q, group } = ctx;
   const { half, corner } = trackInfo(track);
   const deco = track.theme.deco;
+  const neon = deco === 'neon';
   const n = track.pts.length;
   const lay = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   const flat = () => [-1, -0.5, 0, 0.5, 1].map((k) => [k * half, 0.35, (k + 1) / 2]);
-  const road = new THREE.Mesh(
-    ribbon(THREE, track, flat, { repeat: Math.round(track.length / track.width) }),
-    new THREE.MeshLambertMaterial({ map: tex.roadSurface(THREE, q.tex, q.aniso, LINES[deco]), ...lay }),
-  );
+  const maps = roadMaps(THREE, q.tex, q.aniso, LINES[deco], q.pbr);
+  // 霓虹路面像剛下過雨：粗糙度低、反射強
+  // 貼圖在建好材質以後才指定（material() 會把參數轉成字串當快取的鍵）
+  const asphalt = q.pbr
+    ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.5 : 1, envMapIntensity: neon ? 1.6 : 0.8, ...lay }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
+    : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });
+  const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / track.width) }), asphalt);
   road.name = 'asphalt';
   group.add(road);
 
   // 彎道路緣：微微隆起的兩色水泥
-  const kerbMat = new THREE.MeshLambertMaterial({ map: tex.kerbStripes(THREE, ...KERBS[deco], q.aniso) });
+  const stripes = tex.kerbStripes(THREE, ...KERBS[deco], q.aniso);
+  const kerbMat = q.pbr ? Object.assign(material(ctx, 'painted', { own: true, vertexColors: false, roughness: 0.66 }), { map: stripes }) : new THREE.MeshLambertMaterial({ map: stripes });
   const grow = corner.map((c, i) => (track.pts[i].wall ? 0 : smooth(0.12, 0.45, Math.abs(c))));
   for (const side of [-1, 1]) {
     const geo = ribbon(THREE, track, (i) => {
@@ -79,7 +221,8 @@ function buildPads({ THREE, track, clock, group, neon }) {
   group.add(instances(THREE, geo, mat, list, { shadow: false, name: 'pads' }));
 }
 
-function buildJumps({ THREE, track, group, neon }) {
+function buildJumps(ctx) {
+  const { THREE, track, group, neon } = ctx;
   const stripes = neon ? [0xff3df5, 0x1c1e3a] : [0xffcf3a, 0x2b2b30];
   for (const { seg } of track.jumps) {
     const p = track.pts[seg];
@@ -93,7 +236,7 @@ function buildJumps({ THREE, track, group, neon }) {
     for (let i = 0; i < cols; i++) {
       parts.push({ geo: new THREE.ExtrudeGeometry(wedge, { depth: w / cols, bevelEnabled: false }), at: [0, 0, -w / 2 + (i * w) / cols], color: stripes[i % 2] });
     }
-    const m = new THREE.Mesh(mergeParts(THREE, parts), neon ? glowing(THREE) : new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const m = new THREE.Mesh(mergeParts(THREE, parts), neon ? glowing(THREE) : material(ctx, 'painted'));
     m.position.set(p.x, p.z + 0.4, p.y);
     m.rotation.set(0, -p.angle, slopeAt(track, seg), 'YXZ');
     m.name = 'jump';
@@ -102,33 +245,24 @@ function buildJumps({ THREE, track, group, neon }) {
   }
 }
 
-// 護欄的樣子：bands 是一條條橫向的板子 [下緣, 上緣, 兩種交錯的顏色]，wave 是上緣波浪的高度
-const BARRIERS = {
-  water: { bands: [[-8, 8, [0xfaf6ec, 0xe2604a]], [8, 9.8, [0x2f9d98, 0x2f9d98]]], wave: 2.4, post: 0xfdfaf2, top: 0xf0c765 },
-  trees: { bands: [[1.5, 4.6, [0x8a5f38, 0x7a5230]], [7, 10, [0x9c6d42, 0x8a5f38]]], wave: 1.2, post: 0x6a4527, top: 0xc98f4e },
-  neon: { bands: [[-4, 8, [0x33365a, 0x272a4c]]], wave: 0, post: 0x4a4e80, top: 0x8d6bff },
-  lantern: { bands: [[-6, 4, [0x7c2a22, 0x8c3127]], [7, 9.6, [0xd23c2c, 0xd23c2c]], [9.6, 11, [0xf0c765, 0xf0c765]]], wave: 1.6, post: 0xc8372a, top: 0xf0c765 },
-};
+/** 一般道路用鍍鋅的 W 形鋼板護欄 [往外多少, 離地多高]；霓虹高架用紐澤西型混凝土護牆 */
+const W_BEAM = [[0, 3.4], [1, 4.1], [1, 4.9], [0.35, 5.5], [1, 6.1], [1, 6.9], [0, 7.6]];
+const W_BEAM_LOW = [[0, 3.4], [1, 4.5], [0.35, 5.5], [1, 6.5], [0, 7.6]];
+const JERSEY = [[0, -2], [0, 0.8], [1.5, 2.6], [2.4, 8.6], [3.8, 8.6], [4.8, 2.6], [6.2, 0.8], [6.2, -2]];
 
 /** 整圈兩側的護欄（橋和隧道有自己的欄杆），位置和引擎的碰撞共用 barriers() */
-function buildBarriers({ THREE, track, q, group }) {
+function buildBarriers(ctx) {
+  const { THREE, track, q, group } = ctx;
   const { pts, n } = track;
-  const deco = track.theme.deco;
-  const look = BARRIERS[deco];
+  const neon = track.theme.deco === 'neon';
   const fine = q.crowd === 1;
+  const shape = neon ? JERSEY : fine ? W_BEAM : W_BEAM_LOW;
   const step = fine ? 1 : 2;
-  const posts = [];
-  const solidPos = [];
-  const solidCol = [];
+  const pos = [];
+  const idx = [];
   const glowPos = [];
-  const glowCol = [];
-  const c = new THREE.Color();
-  const quad = (a, b, y0, y1, pos, col, color) => {
-    const [p, q2, r, s] = [[a.x, a.h + y0(a), a.y], [b.x, b.h + y0(b), b.y], [b.x, b.h + y1(b), b.y], [a.x, a.h + y1(a), a.y]];
-    pos.push(...p, ...q2, ...r, ...p, ...r, ...s);
-    c.set(color);
-    for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
-  };
+  const glowIdx = [];
+  const posts = [];
   barriers(track).forEach((wall, at) => {
     const side = at ? 1 : -1;
     const spot = (i, out) => {
@@ -136,130 +270,209 @@ function buildBarriers({ THREE, track, q, group }) {
       const off = side * (wall[i % n] + out);
       const x = p.x + p.nx * off;
       const y = p.y + p.ny * off;
-      return { x, y, i, h: Math.max(p.z, Math.min(p.z + 6, groundHeight(track, x, y))) };
+      return { x, y, h: Math.max(p.z, Math.min(p.z + 6, groundHeight(track, x, y))) };
     };
-    const inner = [];
-    const outer = [];
-    for (let i = 0; i <= n; i += step) {
-      inner[i] = spot(i, 0);
-      outer[i] = spot(i, 2.4);
-    }
-    for (let i = 0; i + step <= n; i += step) {
-      const [a, b] = [pts[i], pts[(i + step) % n]];
-      if (a.wall && b.wall) continue;
-      const j = i + step;
-      look.bands.forEach(([low, high, colors], k) => {
-        // 上緣做成一波一波的弧形；疊在上面的板子整條跟著起伏
-        const bump = (s) => look.wave * Math.abs(Math.sin((s.i * Math.PI) / 8));
-        const y0 = (s) => low + (k > 0 ? bump(s) : 0);
-        const y1 = (s) => high + bump(s);
-        const color = colors[Math.floor(i / 4) % 2];
-        quad(inner[i], inner[j], y0, y1, solidPos, solidCol, color);
-        if (fine) quad(outer[j], outer[i], y0, y1, solidPos, solidCol, color);
-      });
-      if (deco === 'neon') quad(inner[i], inner[j], () => 8, () => 10.5, glowPos, glowCol, at ? 0xff3df5 : 0x30f2ff);
-      if (i % 8 === 0) posts.push({ ...spot(i, 1.2), rot: -a.angle });
+    // 一條沿著護欄的帶子：每個取樣點一排頂點，相鄰兩排之間接成四邊形
+    const strip = (profile, list, faces) => {
+      const base = list.length / 3;
+      const rows = [];
+      for (let i = 0; i <= n; i += step) {
+        rows.push(i);
+        for (const [o, y] of profile) {
+          const s = spot(i, o);
+          list.push(s.x, s.h + y, s.y);
+        }
+      }
+      const w = profile.length;
+      for (let r = 0; r + 1 < rows.length; r++) {
+        const [a, b] = [pts[rows[r] % n], pts[rows[r + 1] % n]];
+        if (a.wall && b.wall) continue;
+        for (let k = 0; k + 1 < w; k++) {
+          const v = base + r * w + k;
+          faces.push(v, v + w, v + 1, v + 1, v + w, v + w + 1);
+        }
+      }
+    };
+    strip(shape, pos, idx);
+    if (neon) strip([[2.1, 6.9], [2.16, 7.3]], glowPos, glowIdx);
+    const every = neon ? 8 : fine ? 2 : 6;
+    for (let i = 0; i < n; i += every) {
+      if (pts[i].wall) continue;
+      posts.push({ ...spot(i, neon ? 3.1 : 2), rot: -pts[i].angle + (side > 0 ? 0 : Math.PI) });
     }
   });
-  const mesh = (pos, col, mat, name) => {
+  const mesh = (p, f, mat, name) => {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    geo.setIndex(f);
     geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, mat);
     m.name = name;
     m.castShadow = name === 'barrier';
+    m.receiveShadow = true;
     group.add(m);
   };
-  mesh(solidPos, solidCol, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'barrier');
-  if (glowPos.length) mesh(glowPos, glowCol, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }), 'barrier-glow');
-  const seg = fine ? 8 : 4;
-  const post = mergeParts(THREE, [
-    { geo: lathe(THREE, fine ? [[2.6, -10], [2.6, 2], [1.7, 4], [1.7, 9], [2.8, 11]] : [[2.4, -8], [2.2, 11]], seg), color: look.post },
-    { geo: lathe(THREE, fine ? [[2.8, 11], [1.4, 12], [2.5, 14], [1.6, 16], [0, 19]] : [[2.4, 11], [2.2, 14], [0, 18]], seg), color: look.top },
-  ]);
-  group.add(instances(THREE, post, new THREE.MeshLambertMaterial({ vertexColors: true }), posts, { name: 'barrier-posts' }));
+  const steel = { color: 0xc4c9ce, side: THREE.DoubleSide, vertexColors: false, roughness: 0.42, metalness: 0.7 };
+  mesh(pos, idx, neon ? material(ctx, 'concrete', { color: 0x9a9cb0, side: THREE.DoubleSide, vertexColors: false }) : material(ctx, 'metal', steel), 'barrier');
+  if (glowPos.length) mesh(glowPos, glowIdx, new THREE.MeshBasicMaterial({ color: 0x30f2ff, side: THREE.DoubleSide, toneMapped: false }), 'barrier-glow');
+  // 立柱：H 型鋼加上隔離塊（霓虹是護牆頂上的反光標）
+  const post = neon
+    ? mergeParts(THREE, [{ geo: new THREE.BoxGeometry(1.6, 3, 1.2), at: [0, 9.8, 0], color: 0xffb13d }])
+    : mergeParts(THREE, [
+      { geo: new THREE.BoxGeometry(1.1, 11, 1.7), at: [0, 1.9, 0], color: 0xffffff },
+      ...(fine ? [{ geo: new THREE.BoxGeometry(1.6, 2.6, 1.1), at: [0, 5.5, -1.3], color: 0xe8ebee }] : []),
+    ]);
+  group.add(instances(THREE, post, neon ? glowing(THREE) : material(ctx, 'metal', { roughness: 0.5, metalness: 0.7 }), posts, { name: 'barrier-posts', shadow: !neon }));
 }
 
 const BRIDGES = {
-  water: { deck: 0xe9e4d8, rail: 0xffffff, cap: 0xd84a35, pier: 0xd6d0c2, every: 16 },
-  trees: { deck: 0x7a5030, rail: 0x8d6238, cap: 0xc49a5e, pier: 0x6a4a30, every: 0 },
-  neon: { deck: 0x4a4d72, rail: 0x3a3d62, cap: 0x30f2ff, pier: 0x54587e, every: 14 },
-  lantern: { deck: 0x7c2a22, rail: 0xc8372a, cap: 0xf0c765, pier: 0x8c3127, every: 9 },
+  water: { kind: 'suspension', deck: 0xd8d3c8, rail: 0xc8ccd0, tower: 0xb8432f, cable: 0xb8432f },
+  trees: { kind: 'suspension', deck: 0xb7b0a2, rail: 0x9ca2a6, tower: 0xa49d90, cable: 0x55595e },
+  neon: { kind: 'viaduct', deck: 0x6a6c82, rail: 0x5c5e74, cap: 0x30f2ff, pier: 0x72748c, every: 14 },
+  lantern: { kind: 'girder', deck: 0x9c9086, rail: 0xb03a2a, pier: 0x9c9086, every: 9 },
+  valley: { kind: 'stone' },
 };
 
-function buildBridges({ THREE, track, group, solid }) {
+function buildBridges(ctx) {
+  const { THREE, track, group } = ctx;
   const { half } = trackInfo(track);
-  const deco = track.theme.deco;
-  const look = BRIDGES[deco];
-  const both = new THREE.MeshLambertMaterial({ color: look.deck, side: THREE.DoubleSide });
-  const railMat = new THREE.MeshLambertMaterial({ color: look.rail, side: THREE.DoubleSide });
-  const capMat = deco === 'neon' ? new THREE.MeshBasicMaterial({ color: look.cap, side: THREE.DoubleSide, toneMapped: false }) : new THREE.MeshLambertMaterial({ color: look.cap, side: THREE.DoubleSide });
-  const e = half + 9;
-  const open = deco === 'water' || deco === 'trees' || deco === 'lantern';
+  const look = BRIDGES[track.theme.deco];
+  const add = (geo, mat, name) => {
+    const m = geo.isInstancedMesh ? geo : new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.name = name;
+    group.add(m);
+    return m;
+  };
   for (const range of track.bridges) {
-    const add = (geo, mat, name) => {
-      const m = geo.isInstancedMesh ? geo : new THREE.Mesh(geo, mat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.name = name;
-      group.add(m);
-    };
-    add(ribbon(THREE, track, () => [[-half + 2, 0.1], [-e, 0.1], [-e, -13], [-e * 0.6, -17], [e * 0.6, -17], [e, -13], [e, 0.1], [half - 2, 0.1]], { range }), both, 'bridge');
+    if (look.kind === 'stone') {
+      stoneBridge(ctx, range, add);
+      continue;
+    }
+    const e = half + 9;
+    const concrete = material(ctx, 'concrete', { color: look.deck, side: THREE.DoubleSide, vertexColors: false });
+    add(ribbon(THREE, track, () => [[-half + 2, 0.1], [-e, 0.1], [-e, -13], [-e * 0.6, -17], [e * 0.6, -17], [e, -13], [e, 0.1], [half - 2, 0.1]], { range }), concrete, 'bridge');
+    const railMat = material(ctx, 'painted', { color: look.rail, side: THREE.DoubleSide, vertexColors: false });
     for (const side of [-1, 1]) {
       const x = side * (half + 4);
-      // 欄杆：看得到風景的橋用細欄杆，高架道路用實心護牆
-      if (open) add(ribbon(THREE, track, () => [[x, 5], [x, 7]], { range }), railMat, 'rail');
-      else add(ribbon(THREE, track, () => [[x, 0], [x, 11]], { range }), railMat, 'rail');
-      add(ribbon(THREE, track, () => [[x - 1.6, 11], [x + 1.6, 12.4]], { range }), capMat, 'rail');
+      if (look.kind === 'viaduct') {
+        // 高架道路：實心護牆，頂上一條燈帶
+        add(ribbon(THREE, track, () => [[x, 0], [x, 11]], { range }), concrete, 'rail');
+        add(ribbon(THREE, track, () => [[x - 1.6, 11], [x + 1.6, 12.4]], { range }), new THREE.MeshBasicMaterial({ color: look.cap, side: THREE.DoubleSide, toneMapped: false }), 'rail');
+      } else {
+        // 看得到風景的橋：矮矮的混凝土緣石加上兩道鋼管扶手
+        add(ribbon(THREE, track, () => [[x - side * 1.5, 0], [x - side * 1.5, 3], [x + side * 1.5, 3], [x + side * 1.5, 0]], { range }), concrete, 'rail');
+        for (const y of [6.6, 10]) add(ribbon(THREE, track, () => [[x, y], [x, y + 0.9]], { range }), railMat, 'rail');
+      }
     }
     const posts = [];
     const piers = [];
     for (let i = range.from; i <= range.to; i++) {
       const p = track.pts[i % track.n];
-      if (open) for (const side of [-1, 1]) posts.push({ x: p.x + p.nx * side * (half + 4), y: p.y + p.ny * side * (half + 4), h: p.z, rot: -p.angle });
+      if (look.kind !== 'viaduct') for (const side of [-1, 1]) posts.push({ x: p.x + p.nx * side * (half + 4), y: p.y + p.ny * side * (half + 4), h: p.z + 3, rot: -p.angle });
       if (!look.every || (i - range.from) % look.every !== Math.floor(look.every / 2)) continue;
-      for (const side of deco === 'neon' ? [0] : [-0.7, 0.7]) {
+      for (const side of look.kind === 'viaduct' ? [0] : [-0.7, 0.7]) {
         const x = p.x + p.nx * side * half;
         const y = p.y + p.ny * side * half;
         const base = groundHeight(track, x, y) - 6;
         const tall = p.z - 14 - base;
         // 橋墩不能落在底下的路上
         if (tall < 14 || groundDistance(track, x, y).d < half + 38) continue;
-        piers.push({ geo: new THREE.CylinderGeometry(deco === 'neon' ? 11 : 6, deco === 'neon' ? 13 : 8, tall, 10), at: [x, base + tall / 2, y], color: look.pier });
-        if (deco === 'neon') piers.push({ geo: new THREE.BoxGeometry(26, 9, half * 1.7), at: [x, p.z - 21, y], rot: [0, -p.angle, 0], color: look.pier });
+        const big = look.kind === 'viaduct';
+        piers.push({ geo: new THREE.CylinderGeometry(big ? 11 : 6, big ? 13 : 8, tall, 12), at: [x, base + tall / 2, y], color: look.pier });
+        if (big) piers.push({ geo: new THREE.BoxGeometry(26, 9, half * 1.7), at: [x, p.z - 21, y], rot: [0, -p.angle, 0], color: look.pier });
       }
     }
-    if (posts.length) add(instances(THREE, new THREE.BoxGeometry(1.8, 12, 1.8).translate(0, 6, 0), railMat, posts), null, 'posts');
-    if (piers.length) add(mergeParts(THREE, piers), solid, 'piers');
-    if (deco === 'trees' || deco === 'water') suspension({ THREE, track, group, solid, range, half, deco });
+    if (posts.length) add(instances(THREE, new THREE.BoxGeometry(0.9, 8, 0.9).translate(0, 4, 0), railMat, posts), null, 'posts');
+    if (piers.length) add(mergeParts(THREE, piers), material(ctx, 'concrete'), 'piers');
+    if (look.kind === 'suspension') suspension(ctx, range, half, look);
   }
 }
 
+/**
+ * 峽谷的石拱橋：三個半圓拱跨過河谷，砂岩砌的拱肩牆一路接到矮護牆，橋墩前後有分水尖
+ */
+function stoneBridge(ctx, range, add) {
+  const { THREE, track } = ctx;
+  const { half } = trackInfo(track);
+  const { pts, n } = track;
+  const e = half + 10;
+  const span = range.to - range.from;
+  const arches = 3;
+  const spring = WATER_LEVEL - 3;
+  const low = Math.min(...pts.slice(range.from, range.to + 1).map((p) => p.z));
+  const rise = low - 9 - spring;
+  const intrados = (i) => {
+    const t = ((i - range.from) / span) * arches;
+    const f = t - Math.floor(t);
+    return spring + rise * Math.sqrt(Math.max(0, 1 - (2 * f - 1) ** 2));
+  };
+  const bottom = (i, side) => {
+    const p = pts[i % n];
+    const g = groundHeight(track, p.x + p.nx * side * e, p.y + p.ny * side * e);
+    return Math.max(intrados(i), Math.min(p.z - 4, g - 4)) - p.z;
+  };
+  const tone = (i, k) => sRGB(THREE, strataColor(pts[i].x, pts[i].y, k * 7 + i * 0.3)).multiplyScalar(0.85 + rand(i * 9 + k, 561) * 0.2);
+  const stone = material(ctx, 'stone', { side: THREE.DoubleSide });
+  for (const side of [-1, 1]) {
+    // 由路緣往外：矮護牆的內面、頂上的壓頂石、外面一路往下的拱肩牆
+    const o = (v) => side * v;
+    add(ribbon(THREE, track, (i) => [[o(half + 2), 0], [o(half + 2), 9], [o(half + 1.2), 9.4], [o(half + 1.2), 10.6], [o(e + 0.8), 10.6], [o(e + 0.8), 9.4], [o(e), 9], [o(e), bottom(i, side)]], { range, color: tone }), stone, 'bridge');
+  }
+  add(ribbon(THREE, track, (i) => [[-e, bottom(i, -1)], [0, (bottom(i, -1) + bottom(i, 1)) / 2 - 0.5], [e, bottom(i, 1)]], { range, color: tone }), stone, 'bridge-soffit');
+  add(ribbon(THREE, track, () => [[-half - 2, 0.1], [half + 2, 0.1]], { range, color: () => 0x8c7e70 }), stone, 'bridge-deck');
+  // 橋墩：兩拱之間，從河底到拱腳，上下游各有一個分水尖
+  const piers = [];
+  for (let k = 1; k < arches; k++) {
+    const i = Math.round(range.from + (span * k) / arches);
+    const p = pts[i % n];
+    const bed = groundHeight(track, p.x, p.y) - 6;
+    const top = spring + rise * 0.42;
+    const tall = top - bed;
+    if (tall < 4) continue;
+    const turn = [0, -p.angle, 0];
+    piers.push({ geo: new THREE.BoxGeometry(12, tall, e * 2), at: [p.x, bed + tall / 2, p.y], rot: turn, color: 0xa86a48 });
+    for (const s of [-1, 1]) {
+      piers.push({ geo: new THREE.CylinderGeometry(0.01, 8.5, tall, 4, 1).rotateY(Math.PI / 4).scale(0.85, 1, 1.25), at: [p.x + p.nx * s * e, bed + tall / 2, p.y + p.ny * s * e], rot: turn, color: 0x9c6040 });
+    }
+  }
+  if (piers.length) add(mergeParts(THREE, piers), material(ctx, 'stone'), 'piers');
+}
+
+/** 吊橋的塔：兩根往上收的塔柱，上方兩道橫樑、橋面下一道 */
+function pylon(THREE, reach, high, deep, color) {
+  const parts = [];
+  for (const s of [-1, 1]) {
+    parts.push({ geo: new THREE.CylinderGeometry(4.2, 6.8, high + deep, 4).rotateY(Math.PI / 4), at: [0, (high - deep) / 2, s * reach], scale: [1, 1, 1.3], color });
+    parts.push({ geo: new THREE.BoxGeometry(8, 3, 10), at: [0, high + 1.5, s * reach], color });
+  }
+  for (const [y, h] of [[high * 0.84, 6], [high - 4, 5], [-12, 7]]) parts.push({ geo: new THREE.BoxGeometry(5.5, h, reach * 2), at: [0, y, 0], color });
+  return parts;
+}
+
 /** 吊橋：兩端立塔，主纜用拋物線垂下來 */
-function suspension({ THREE, track, group, solid, range, half, deco }) {
+function suspension(ctx, range, half, look) {
+  const { THREE, track, group } = ctx;
   const parts = [];
   const span = range.to - range.from;
-  const red = deco === 'water';
   const towers = [0.2, 0.8].map((k) => Math.round(range.from + span * k));
-  const high = 92;
-  const top = red ? 0xd84a35 : 0x7a5030;
+  const high = 104;
   for (const i of towers) {
     const p = track.pts[i % track.n];
     const base = Math.min(...[-1, 1].map((side) => Math.min(p.z - 20, groundHeight(track, p.x + p.nx * side * (half + 14), p.y + p.ny * side * (half + 14)) - 5)));
-    for (const part of bridgeTower(THREE, half + 14, high, p.z - base, top)) parts.push({ geo: mergeParts(THREE, [part]), at: [p.x, p.z, p.y], rot: [0, -p.angle, 0] });
+    parts.push({ geo: mergeParts(THREE, pylon(THREE, half + 14, high, p.z - base, look.tower)), at: [p.x, p.z, p.y], rot: [0, -p.angle, 0] });
   }
   const sag = (i) => {
     const k = (i - towers[0]) / (towers[1] - towers[0]);
-    if (k >= 0 && k <= 1) return 20 + (high - 26) * (2 * k - 1) ** 2;
+    if (k >= 0 && k <= 1) return 18 + (high - 22) * (2 * k - 1) ** 2;
     const out = k < 0 ? (i - range.from) / Math.max(1, towers[0] - range.from) : (range.to - i) / Math.max(1, range.to - towers[1]);
-    return lerp(6, high - 6, Math.max(0, out));
+    return lerp(6, high - 4, Math.max(0, out));
   };
-  const rope = red ? 0xf4f0e6 : 0xb08a5a;
   for (const side of [-1, 1]) {
     const at = (i) => {
       const p = track.pts[i % track.n];
-      return new THREE.Vector3(p.x + p.nx * side * (half + 12), p.z + sag(i), p.y + p.ny * side * (half + 12));
+      return new THREE.Vector3(p.x + p.nx * side * (half + 14), p.z + sag(i), p.y + p.ny * side * (half + 14));
     };
     for (let i = range.from; i < range.to; i++) {
       const a = at(i);
@@ -267,15 +480,14 @@ function suspension({ THREE, track, group, solid, range, half, deco }) {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       const dir = b.clone().sub(a);
       const turn = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()));
-      parts.push({ geo: new THREE.CylinderGeometry(1.3, 1.3, dir.length() + 0.6, 5), at: mid.toArray(), rot: [turn.x, turn.y, turn.z], color: rope });
-      if (i % 2 === 0) {
-        const p = track.pts[i % track.n];
-        const h = a.y - p.z - 5;
-        if (h > 3) parts.push({ geo: new THREE.CylinderGeometry(0.45, 0.45, h, 4), at: [a.x, p.z + 5 + h / 2, a.z], color: rope });
-      }
+      parts.push({ geo: new THREE.CylinderGeometry(1.4, 1.4, dir.length() + 0.6, 6), at: mid.toArray(), rot: [turn.x, turn.y, turn.z], color: look.cable });
+      const p = track.pts[i % track.n];
+      const h = a.y - p.z - 4;
+      if (h > 3) parts.push({ geo: new THREE.CylinderGeometry(0.35, 0.35, h, 4), at: [a.x, p.z + 4 + h / 2, a.z], color: 0x3a3d40 });
     }
   }
-  const m = new THREE.Mesh(mergeParts(THREE, parts), solid);
+  // 塔頂的橫樑跨在路上，太靠近鏡頭時變透明
+  const m = new THREE.Mesh(mergeParts(THREE, parts), fadeNear(material(ctx, 'painted', { own: true })));
   m.castShadow = true;
   m.name = 'suspension';
   group.add(m);
@@ -293,39 +505,201 @@ function arch(w, wall, top, segs = 12) {
 }
 
 const HEIGHT = 84;
+/** 拱頂在某個橫向位置的高度 */
+const archTop = (w, x) => 28 + Math.sqrt(Math.max(0, 1 - (x / w) ** 2)) * (HEIGHT - 28);
 
 function hoop(THREE, w, r) {
   const curve = new THREE.CatmullRomCurve3(arch(w, 28, HEIGHT - 2).map(([z, y]) => new THREE.Vector3(0, y, z)));
   return new THREE.TubeGeometry(curve, 26, r, 5);
 }
 
-/** 洞口的裝飾：山洞堆滿嶙峋的岩塊，磚造隧道是翹簷門樓 */
-function portalTrim(THREE, track, i, { w, wide, hill, cave }) {
+/**
+ * 山洞的洞口：一片凹凸不平的岩壁，從洞口往外隆起，中間挖出拱形的洞
+ * dir 是往洞外的方向（入口 -1、出口 +1）
+ */
+function caveMouth(THREE, track, i, { w, wide, hill, dir, rock }) {
+  const p = track.pts[i];
+  const cols = 30;
+  const rows = 20;
+  const hole = w + 2;
+  const pos = [];
+  const col = [];
+  const inside = [];
+  const c = new THREE.Color();
+  const cos = Math.cos(p.angle);
+  const sin = Math.sin(p.angle);
+  for (let r = 0; r <= rows; r++) {
+    for (let k = 0; k <= cols; k++) {
+      const o = -wide + (k / cols) * wide * 2;
+      let y = lerp(-30, hill(i, o), r / rows);
+      const open = Math.abs(o) < hole && y < archTop(hole, o);
+      if (open) y = archTop(hole, o);
+      // 離洞口越遠越往外凸，洞口邊緣剛好接上洞裡的岩壁
+      const edge = Math.abs(o) < hole ? y - archTop(hole, o) : Math.abs(o) - hole;
+      const bulge = (0.25 + fbm(o / 46, y / 46, 3, 97 + i)) * 26 * smooth(0, 40, edge);
+      const x = p.x + p.nx * o + cos * bulge * dir;
+      const z = p.y + p.ny * o + sin * bulge * dir;
+      pos.push(x, p.z + y, z);
+      c.copy(rock(x, z, p.z + y)).multiplyScalar(0.8 + rand(r * 41 + k, 98 + i) * 0.3);
+      col.push(c.r, c.g, c.b);
+      inside.push(open);
+    }
+  }
+  const idx = [];
+  const w1 = cols + 1;
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const a = r * w1 + k;
+      for (const tri of [[a, a + 1, a + w1], [a + 1, a + w1 + 1, a + w1]]) if (!tri.every((v) => inside[v])) idx.push(...tri);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 洞口周圍堆著的岩塊 */
+function portalRocks(THREE, track, i, { w, wide, hill, cave, rock }) {
   const p = track.pts[i];
   const parts = [];
-  const put = (x, y, out, part) => parts.push({ ...part, geo: part.color == null ? part.geo : mergeParts(THREE, [part]), color: undefined, scale: 1, rot: [0, -p.angle, 0], at: [p.x + p.nx * x + Math.cos(p.angle) * out, p.z + y, p.y + p.ny * x + Math.sin(p.angle) * out] });
-  for (let k = 0; k < (cave ? 110 : 60); k++) {
+  for (let k = 0; k < (cave ? 90 : 60); k++) {
     const x = (rand(k, 111 + i) - 0.5) * 2 * (wide - 20);
-    const y = rand(k, 112 + i) * hill(i, x);
-    const inArch = Math.abs(x) < w + 16 && y < 28 + Math.sqrt(Math.max(0, 1 - (x / (w + 16)) ** 2)) * (HEIGHT - 12);
-    if (inArch) continue;
-    const size = 9 + rand(k, 113) * 15;
-    put(x, y, 0, { geo: new THREE.DodecahedronGeometry(size, 0), rot: [k, k * 2, k * 3], scale: [0.7, 1.15, 1], color: pick(cave ? [0x8a8580, 0x757087, 0x9a948c, 0x68647a] : [0x9a5a48, 0x86493a, 0x7a6a58, 0x5f7a48], rand(k, 114)) });
+    const y = rand(k, 112 + i) ** 1.6 * hill(i, x);
+    if (Math.abs(x) < w + 16 && y < 28 + Math.sqrt(Math.max(0, 1 - (x / (w + 16)) ** 2)) * (HEIGHT - 12)) continue;
+    const size = 6 + rand(k, 113) * 14;
+    const wx = p.x + p.nx * x;
+    const wz = p.y + p.ny * x;
+    parts.push({ geo: new THREE.DodecahedronGeometry(size, 0), rot: [k, k * 2, k * 3], scale: [1.2, 0.8, 1], at: [wx, p.z + y, wz], color: rock(wx, wz, p.z + y).getHex() });
   }
-  if (cave) return parts;
-  for (const s of [-1, 1]) {
-    for (const out of [-20, 20]) put(s * (w + 13), 0, out, { geo: lathe(THREE, [[9, -14], [7, 4], [4.6, 8], [4.4, 86], [8, 94], [8, 98]], 9), color: 0xc8372a });
-    put(s * (w + 30), 116, 0, { geo: scroll(THREE, 18, 1.8), rot: [0, (s * Math.PI) / 2, 0], color: 0xf0c765 });
-  }
-  put(0, 100, 0, { geo: sweptRoof(THREE, w * 2 + 84, 74, 24, 18), rot: [0, Math.PI / 2, 0], color: 0x2d6b5c });
-  put(0, 119, 0, { geo: sweptRoof(THREE, w * 1.1, 44, 22, 14), rot: [0, Math.PI / 2, 0], color: 0x35786a });
   return parts;
 }
 
-function buildTunnels(ctx) {
-  const { THREE, track, group, tick, solid } = ctx;
+/** 六角晶柱：柱身加上尖頭，底部在原點 */
+function crystal(THREE, r, len) {
+  const body = new THREE.CylinderGeometry(r, r * 0.9, len * 0.7, 6).translate(0, len * 0.35, 0);
+  const tip = new THREE.ConeGeometry(r, len * 0.3, 6).translate(0, len * 0.85, 0);
+  return mergeParts(THREE, [{ geo: body }, { geo: tip }]);
+}
+
+/** 依每個面朝向給不同亮度（發光材質沒有光影，靠這個看出晶體的面） */
+function facets(THREE, geo) {
+  const n = geo.attributes.normal;
+  const col = [];
+  for (let i = 0; i < n.count; i += 3) {
+    const k = 0.55 + 0.45 * Math.abs(n.getX(i) * 0.6 + n.getY(i) * 0.7 + n.getZ(i) * 0.4);
+    for (let j = 0; j < 3; j++) col.push(k, k, k);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return geo;
+}
+
+/** 長山洞裡的鐘乳石、發光礦石、從洞頂裂縫灑下來的光柱 */
+function caveInterior(ctx, range, w, add) {
+  const { THREE, track, group } = ctx;
   const { half } = trackInfo(track);
+  const { pts } = track;
+  const inner = w + 4;
+  // 鐘乳石：尖端都在鏡頭高度（56）以上，不會擋路
+  const drips = [];
+  for (let i = range.from + 3; i < range.to - 3; i++) {
+    for (let k = 0; k < 5; k++) {
+      const x = (rand(i * 5 + k, 571) - 0.5) * 2 * (inner - 6);
+      const roof = archTop(inner, x);
+      const len = Math.min(5 + rand(i * 5 + k, 572) ** 2 * 26, roof - 72);
+      if (len < 4) continue;
+      const p = pts[i];
+      drips.push({ x: p.x + p.nx * x, y: p.y + p.ny * x, h: p.z + roof + 2, rot: rand(i, 573) * 6, size: len / 10, wide: 0.6 + rand(i * 5 + k, 574) * 0.5 });
+    }
+  }
+  // ConeGeometry 尖端朝上，翻過來以後尖端朝下、底部在 y = 0
+  const cone = mergeParts(THREE, [[0, 0, 1.7, 10], [2.4, 0.8, 1, 6], [-1.8, -1, 0.8, 4.5], [0.6, -2.2, 0.6, 3]].map(([x, z, r, len]) => (
+    { geo: new THREE.ConeGeometry(r, len, 6, 2).translate(0, -len / 2, 0).rotateX(Math.PI), at: [x, -len, z], color: 0x7a5440, shade: (_, y) => 0.75 + Math.max(0, y + 10) * 0.025 }
+  )));
+  add(instances(THREE, cone, material(ctx, 'rock'), drips, { name: 'stalactites', shadow: false, color: (d, i) => pick([0xffffff, 0xe8d8c8, 0xd8c0a8], rand(i, 575)) }), null, 'stalactites');
+
+  // 牆上的發光礦脈
+  // 一小簇從岩縫長出來的六角晶柱，每個面亮度不同才看得出立體
+  const ore = mergeParts(THREE, [0, 1, 2, 3, 4].map((k) => ({
+    geo: facets(THREE, crystal(THREE, 1.3 - k * 0.15, 5.5 - k * 0.6)), at: [Math.cos(k * 2.4) * 1.8, 0, Math.sin(k * 2.4) * 1], rot: [Math.sin(k * 1.9) * 0.55, 0, Math.cos(k * 1.9) * 0.55],
+  })));
+  const veins = [];
+  const glows = [];
+  for (let i = range.from + 2; i < range.to - 2; i += 2) {
+    for (const side of [-1, 1]) {
+      const k = rand(i * 2 + (side > 0 ? 1 : 0), 581);
+      if (k > 0.55) continue;
+      const p = pts[i];
+      // 直立的牆腳或拱頂的弧面上
+      const y = 10 + rand(i, 582 + side) * 30;
+      const off = side * inner * (y > 28 ? Math.sqrt(1 - ((y - 28) / (HEIGHT + 4 - 28)) ** 2) : 1);
+      const tone = rand(i, 583);
+      veins.push({ x: p.x + p.nx * off, y: p.y + p.ny * off, h: p.z + y, rot: -p.angle, tiltX: -side * 1.1, size: 0.8 + k * 0.8, k: tone });
+      glows.push({ x: p.x + p.nx * side * (half - 4), y: p.y + p.ny * side * (half - 4), h: p.z + 1.2, size: 46, k: tone });
+    }
+  }
+  const glowTone = (g) => pick([0xffb347, 0x4fe3c1, 0xffd27a, 0x6fd6ff], g.k);
+  add(instances(THREE, ore, glowing(THREE), veins, { color: glowTone, shadow: false }), null, 'ore');
+  const spill = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), glows, { color: glowTone, shadow: false });
+  spill.renderOrder = 2;
+  spill.name = 'ore-glow';
+  group.add(spill);
+
+  // 洞頂的裂縫和灑下來的光柱（往太陽的反方向斜）
+  const sun = ctx.mood.sun;
+  const shafts = [];
+  for (let i = range.from + 9; i < range.to - 6; i += 11) {
+    const p = pts[i];
+    const x = (rand(i, 591) - 0.5) * half * 0.9;
+    shafts.push({ x: p.x + p.nx * x, y: p.y + p.ny * x, h: p.z + archTop(inner, x) + 4, rot: Math.atan2(sun[0], sun[2]), tiltX: -0.22, size: 1, wide: 0.8 + rand(i, 592) * 0.5 });
+  }
+  const tall = HEIGHT + 4;
+  const beam = new THREE.CylinderGeometry(5, 19, tall, 14, 1, true).translate(0, -tall / 2, 0);
+  const shade = [];
+  const bp = beam.attributes.position;
+  for (let k = 0; k < bp.count; k++) {
+    const t = smooth(-tall, 0, bp.getY(k));
+    shade.push(t, t * 0.93, t * 0.8);
+  }
+  beam.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
+  const beamMat = fadeNear(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  // 光柱的側邊慢慢變淡，看起來才像光而不是一根管子
+  chain(beamMat, 'soft-beam', (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vEdge;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec3 side = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * vec3(normal.x, 0.0, normal.z));
+        vEdge = pow(abs(dot(side, normalize(vec3(mvPosition.x, 0.0, mvPosition.z)))), 2.5);`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vEdge;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.a *= vEdge;');
+  });
+  const rays = add(instances(THREE, beam, beamMat, shafts, { shadow: false }), null, 'light-shafts');
+  rays.renderOrder = 3;
+  // 洞頂透光的小破口
+  const crack = mergeParts(THREE, [{ geo: new THREE.DodecahedronGeometry(4, 0), at: [0, -4, 0], scale: [1.6, 0.25, 0.8], color: 0xffe9c0 }]);
+  add(instances(THREE, crack, glowing(THREE), shafts, { shadow: false }), null, 'roof-cracks');
+  // 光斑跟著路面的坡度傾斜，才不會一半埋進柏油
+  const pools = shafts.map((s) => {
+    const { index } = trackDistance(track, s.x, s.y);
+    const [a, b] = [pts[index - 2], pts[index + 2]];
+    return { ...s, h: groundOf(track, s) + 1, rot: -pts[index].angle, tiltX: 0, tilt: Math.atan2(b.z - a.z, Math.hypot(b.x - a.x, b.y - a.y)), size: 44, wide: 1 };
+  });
+  const pool = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), color: 0xffe2b0, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), pools, { shadow: false });
+  pool.renderOrder = 2;
+  pool.name = 'light-pools';
+  group.add(pool);
+}
+
+/** 洞裡某個位置的路面高度 */
+const groundOf = (track, s) => trackDistance(track, s.x, s.y).z;
+
+function buildTunnels(ctx) {
+  const { THREE, track, group, tick } = ctx;
+  const { half } = trackInfo(track);
+  const valley = track.theme.deco === 'valley';
   const w = half + 7;
+  const longest = Math.max(...track.tunnels.map((t) => t.to - t.from));
   for (const range of track.tunnels) {
     const { kind } = range;
     const along = (every, from = 0) => {
@@ -354,16 +728,27 @@ function buildTunnels(ctx) {
     }
     if (kind === 'glass') {
       add(ribbon(THREE, track, () => arch(w, 28, HEIGHT), { range }), new THREE.MeshLambertMaterial({ color: 0xa8ecff, emissive: 0x1a6f8c, side: THREE.DoubleSide, transparent: true, opacity: 0.2, depthWrite: false }), 'tunnel').renderOrder = 4;
-      add(instances(THREE, hoop(THREE, w, 1.8), new THREE.MeshLambertMaterial({ color: 0xf2f6f8, emissive: 0x456a78 }), along(6), { shadow: false }), null, 'tunnel-ribs');
+      add(instances(THREE, hoop(THREE, w, 1.8), material(ctx, 'metal', { color: 0xe8eef2, emissive: 0x2a4a58 }), along(6), { shadow: false }), null, 'tunnel-ribs');
       continue;
     }
-    // 山洞與磚造隧道：內壁、上面的山、兩端的洞口
+    // 山洞與石砌隧道：內壁、上面的山、兩端的洞口
     const cave = kind === 'cave';
-    const bumps = (i, k) => (cave ? (rand(i * 31 + k, 91) - 0.5) * 9 : 0);
-    const inner = ribbon(THREE, track, (i) => arch(w + 4, 28, HEIGHT + 4).map(([x, y], k) => [x + (y > 0 ? bumps(i, k) : 0), y + (y > 30 ? bumps(i, k + 50) : 0)]), {
-      range, color: (i, k) => (cave ? pick([0x6d6a80, 0x5c5a72, 0x7a7590], rand(i * 17 + k, 92)) : (i + k) % 2 ? 0x9a5a48 : 0x86493a),
+    const grey = [0x6d6a80, 0x5c5a72, 0x7a7590].map((c) => new THREE.Color(c));
+    const dusk = new THREE.Color(0x2a221c);
+    /** 岩石的顏色：峽谷是一層層的砂岩，森林是灰紫色的岩洞 */
+    const rock = (x, y, h) => (valley ? sRGB(THREE, strataColor(x, y, h)) : pick(grey, rand(Math.round(x * 3 + y * 7 + h), 92)).clone());
+    // 洞壁凹凸：連續的雜訊，看起來像被水侵蝕過的岩面
+    const bumps = (i, k) => (cave ? (fbm(i / 3.2, k / 1.4, 3, 91) - 0.5) * 22 : 0);
+    const shape = arch(w + 4, 28, HEIGHT + 4, 14);
+    const inner = ribbon(THREE, track, (i) => shape.map(([x, y], k) => [x + (y > 0 ? bumps(i, k) : 0), y + (y > 30 ? bumps(i, k + 50) : 0)]), {
+      range,
+      color: (i, k) => {
+        const p = track.pts[i];
+        if (!cave) return (i + k) % 2 ? 0x9a8a7c : 0x8a7a6c;
+        return valley ? rock(p.x, p.y, p.z + shape[k][1]).lerp(dusk, 0.35).multiplyScalar(0.5 + rand(i * 17 + k, 92) * 0.12) : rock(p.x, p.y, p.z);
+      },
     });
-    add(inner, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, flatShading: cave, emissive: cave ? 0x15152a : 0x2a1008 }), 'tunnel');
+    add(inner, material(ctx, cave ? 'rock' : 'stone', { side: THREE.DoubleSide, flatShading: cave && !valley, emissive: cave ? (valley ? 0x100806 : 0x15152a) : 0x1a1410 }), 'tunnel', true);
     const wide = half + 150;
     const roof = [];
     for (let k = 0; k <= 14; k++) roof.push(-wide + (k / 14) * wide * 2);
@@ -371,13 +756,24 @@ function buildTunnels(ctx) {
       const p = track.pts[i];
       const x = p.x + p.nx * off;
       const y = p.y + p.ny * off;
-      const crest = p.z + HEIGHT + 16 + fbm(x / 60, y / 60, 3, 93) * 26;
+      // 峽谷的山洞上面就是完整的山壁
+      const crest = Math.max(p.z + HEIGHT + 16 + fbm(x / 60, y / 60, 3, 93) * 26, valley ? naturalHeight(track, x, y) - 2 : -Infinity);
       return lerp(crest, naturalHeight(track, x, y) - 2, smooth(half + 24, wide, Math.abs(off))) - p.z;
     };
-    const grass = cave ? [0x5d7a3a, 0x6f8a44, 0x7d7b75] : [0x4d7a45, 0x5f8a4c, 0x7a7a58];
-    add(ribbon(THREE, track, (i) => roof.map((o) => [o, hill(i, o)]), { range, color: (i, k) => pick(grass, rand(i * 7 + k, 94)) }), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'tunnel-hill', true);
-    for (const i of [range.from, range.to]) {
+    const grass = [0x5d7a3a, 0x6f8a44, 0x7d7b75].map((c) => new THREE.Color(c));
+    const hillTone = (i, k) => {
       const p = track.pts[i];
+      const o = roof[k];
+      return valley ? rock(p.x + p.nx * o, p.y + p.ny * o, p.z + hill(i, o)) : cave ? pick(grass, rand(i * 7 + k, 94)) : pick([0x4d7a45, 0x5f8a4c, 0x7a7a58], rand(i * 7 + k, 94));
+    };
+    add(ribbon(THREE, track, (i) => roof.map((o) => [o, hill(i, o)]), { range, color: hillTone }), material(ctx, 'rock', { side: THREE.DoubleSide }), 'tunnel-hill', true);
+    for (const [i, dir] of [[range.from, -1], [range.to, 1]]) {
+      const p = track.pts[i];
+      if (cave) {
+        add(caveMouth(THREE, track, i, { w, wide, hill, dir, rock }), material(ctx, 'rock', { side: THREE.DoubleSide }), 'portal', true);
+        continue;
+      }
+      // 石砌的洞門：整面石牆加上一圈拱石
       const face = new THREE.Shape();
       face.moveTo(-wide, -40);
       roof.forEach((o) => face.lineTo(o, hill(i, o)));
@@ -387,15 +783,19 @@ function buildTunnels(ctx) {
       arch(w + 2, 28, HEIGHT + 2).forEach(([x, y], k) => (k ? hole.lineTo(x, y) : hole.moveTo(x, y)));
       hole.closePath();
       face.holes.push(hole);
-      const wallMesh = add(new THREE.ShapeGeometry(face).rotateY(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: cave ? 0x807c78 : 0x8c5546, side: THREE.DoubleSide }), 'portal', true);
-      const rim = add(hoop(THREE, w + 5, 5), new THREE.MeshLambertMaterial({ color: cave ? 0x9a948c : 0xd9c39a }), 'portal-rim', true);
+      const ring = new THREE.Shape();
+      arch(w + 14, 28, HEIGHT + 14).forEach(([x, y], k) => (k ? ring.lineTo(x, y) : ring.moveTo(x, y)));
+      ring.holes.push(hole);
+      const wallMesh = add(new THREE.ShapeGeometry(face).rotateY(-Math.PI / 2), material(ctx, 'stone', { color: 0x9a8676, side: THREE.DoubleSide, vertexColors: false }), 'portal', true);
+      const rim = add(new THREE.ExtrudeGeometry(ring, { depth: 8, bevelEnabled: false }).translate(0, 0, -4).rotateY(-Math.PI / 2), material(ctx, 'stone', { color: 0xc8b8a0, vertexColors: false }), 'portal-rim', true);
       for (const m of [wallMesh, rim]) {
         m.position.set(p.x, p.z, p.y);
         m.rotation.y = -p.angle;
       }
     }
-    add(mergeParts(THREE, [range.from, range.to].flatMap((i) => portalTrim(THREE, track, i, { w, wide, hill, cave }))), solid, 'portal-trim', true);
-    if (cave) {
+    add(mergeParts(THREE, [range.from, range.to].flatMap((i) => portalRocks(THREE, track, i, { w, wide, hill, cave, rock }))), material(ctx, 'rock'), 'portal-trim', true);
+    if (cave && valley && range.to - range.from === longest) caveInterior(ctx, range, w, add);
+    else if (cave && !valley) {
       // 發光水晶
       const gem = mergeParts(THREE, [0, 1, 2, 3].map((k) => ({
         geo: new THREE.CylinderGeometry(0, 2.6 - k * 0.3, 20 - k * 3, 5), at: [(k - 1.5) * 3.4, 8 - k, (k % 2) * 3], rot: [k % 2 ? 0.3 : -0.2, 0, (1.5 - k) * 0.32], color: 0xffffff, shade: (x, y) => 0.55 + Math.max(0, y) / 28,
@@ -410,7 +810,7 @@ function buildTunnels(ctx) {
       const spill = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), lights, { color: (g) => pick([0x59e0ff, 0xb48bff, 0x7dffc4, 0xff8be0], g.k), shadow: false });
       spill.renderOrder = 2;
       group.add(spill);
-    } else {
+    } else if (!cave) {
       const lamps = along(4).flatMap((g) => [-1, 1].map((side) => {
         const p = track.pts[g.id];
         return { x: p.x + p.nx * side * (half + 1), y: p.y + p.ny * side * (half + 1), h: p.z + 40, size: 0.8 };
@@ -422,12 +822,13 @@ function buildTunnels(ctx) {
 }
 
 /** 海底隧道：引道擋水牆、水裡的藍色背景、珊瑚和魚群 */
-function buildUndersea({ THREE, track, q, group }, tick) {
+function buildUndersea(ctx, tick) {
+  const { THREE, track, q, group } = ctx;
   const { half } = trackInfo(track);
   const { pts, n } = track;
   const wet = pts.map((p) => !p.bridge && p.z < -1.5);
   const deep = (i) => pts[i].z < -98;
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xdcd8cc, side: THREE.DoubleSide });
+  const wallMat = material(ctx, 'concrete', { color: 0xdcd8cc, side: THREE.DoubleSide, vertexColors: false });
   for (const side of [-1, 1]) {
     const geo = ribbon(THREE, track, (i) => [[side * (half + 9), -3], [side * (half + 9), 6 - pts[i].z], [side * (half + 17), 6 - pts[i].z], [side * (half + 17), -10]], { skip: (i) => !wet[i] || deep(i) });
     const m = new THREE.Mesh(geo, wallMat);

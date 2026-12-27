@@ -18,6 +18,9 @@ function driftLevel(k, cfg) {
   return 0;
 }
 
+/** 噴射的強弱（只影響畫面）：剩下的時間越長越猛，快結束時縮小 */
+const boostKind = (k, cfg) => (k.boostTime > cfg.boostSmall ? 'big' : 'mini');
+
 /** 把比賽狀態轉成 3D 繪圖用的統一格式（主畫面直接用） */
 export function viewFromRace(race) {
   return {
@@ -33,6 +36,7 @@ export function viewFromRace(race) {
       moveAngle: k.moveAngle,
       speed: k.speed,
       boost: k.boostTime > 0,
+      boostKind: boostKind(k, race.cfg),
       shield: k.shieldTime > 0,
       finished: k.finished,
       connected: k.connected || k.bot,
@@ -71,7 +75,8 @@ export function encodeSnapshot(race) {
         (k.cloakTime > 0 ? 256 : 0) |
         (k.pilotTime > 0 ? 512 : 0) |
         (k.stormTime > 0 ? 1024 : 0) |
-        (k.offroad ? 2048 : 0);
+        (k.offroad ? 2048 : 0) |
+        (boostKind(k, race.cfg) === 'big' ? 4096 : 0);
       return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), ...(k.pull ? [k.pull.id] : [])];
     }),
     b: bitsOf(race.boxes),
@@ -91,6 +96,7 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     moveAngle: a[4],
     speed: a[5],
     boost: !!(a[6] & 1),
+    boostKind: a[6] & 4096 ? 'big' : 'mini',
     shield: !!(a[6] & 2),
     finished: !!(a[6] & 4),
     connected: !!(a[6] & 8),

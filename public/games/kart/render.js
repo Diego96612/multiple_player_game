@@ -1,6 +1,7 @@
 // 主畫面繪圖：全部用 Canvas 畫，沒有外部圖檔
 import { WORLD } from './tracks.js';
 import { ITEMS, standings } from './engine.js';
+import { drawIcon } from '../../pixel.js';
 import {
   groundColor, groundDistance, groundHeight, lerp, safeOffset, smooth, trackInfo, treePositions, waterDepth, barriers,
 } from './terrain.js';
@@ -128,7 +129,7 @@ function strokeRange(ctx, pts, { from, to }) {
   ctx.stroke();
 }
 
-const DECKS = { water: '#d84a35', trees: '#8d6238', neon: '#30f2ff', lantern: '#c8372a' };
+const DECKS = { water: '#d84a35', trees: '#8d6238', neon: '#30f2ff', lantern: '#c8372a', valley: '#a8927a' };
 const TUBES = { glass: 'rgba(120, 220, 255, 0.55)', cave: 'rgba(92, 90, 114, 0.92)', brick: 'rgba(120, 62, 48, 0.92)', light: 'rgba(150, 70, 230, 0.6)' };
 
 /** 橋（蓋在下面的路上）、隧道、加速帶、跳台 */
@@ -194,6 +195,7 @@ const LANDMARK_ART = {
   cabin: [4, 38, '#9a4632', '#b35a3c', '#3f7a6a'], tent: [12, 20, '#e2872f', '#fff3dc', '#e2872f'], greattree: [9, 100, '#c9682c', '#e8a83c', '#f5cf78'],
   wheel: [16, 62, '#30f2ff', '#1f2140', '#ff3df5'], tower: [10, 50, '#ff3df5', '#1f2140', '#30f2ff'], opera: [14, 90, '#ff3df5', '#ff9ae6', '#8d6bff'],
   temple: [4, 96, '#35786a', '#2d6b5c', '#f0c765'], pavilion: [6, 34, '#35786a', '#2d6b5c', '#f0c765'], pagoda: [8, 52, '#35786a', '#b03a2a', '#f0c765'],
+  camp: [6, 40, '#c9762f', '#efd9a8', '#ff8a2a'], arch: [5, 58, '#a85a3a', '#c98a5a', '#7a3e28'], mine: [4, 38, '#6a4a30', '#8a6a48', '#2a2420'],
 };
 
 function drawLandmark(ctx, m, neon) {
@@ -584,8 +586,9 @@ function drawStandings(ctx, order, race, x, w, h) {
     ctx.fillText(k.name, x + 50, y + rowH / 2);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#9aa3c7';
-    const status = k.finished ? '🏁' : `${k.lap}/${race.cfg.laps}`;
-    const item = k.item ? ITEMS[k.item].icon : k.rolling ? '🎲' : '';
-    ctx.fillText(`${item} ${status}`, x + w - 16, y + rowH / 2);
+    const status = k.finished ? '完賽' : `${k.lap}/${race.cfg.laps}`;
+    ctx.fillText(status, x + w - 16, y + rowH / 2);
+    const item = k.item ? ITEMS[k.item].icon : k.rolling ? 'question' : '';
+    if (item) drawIcon(ctx, item, x + w - 16 - ctx.measureText(status).width - 24, y + rowH / 2 - 8, 16);
   });
 }

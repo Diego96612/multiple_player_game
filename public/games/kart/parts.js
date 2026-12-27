@@ -1,14 +1,13 @@
 // 場景共用的小工具：帶狀網格、大量複製、會動的材質、文字看板
 import { safeOffset } from './terrain.js';
+import { chain } from './materials.js';
 
 /** 在頂點程式插入一小段動作（風吹、觀眾跳動） */
 export function animate(material, clock, code) {
-  material.onBeforeCompile = (shader) => {
+  return chain(material, code, (shader) => {
     shader.uniforms.uTime = clock;
     shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${code}`);
-  };
-  material.customProgramCacheKey = () => code;
-  return material;
+  });
 }
 
 export const SWAY = `
@@ -99,17 +98,15 @@ export function paint(THREE, w, h, at) {
   return t;
 }
 
-/** 會發光的東西：不受光線影響 */
-/** 離鏡頭太近的東西變透明，才不會擋住前面的路（每個分割畫面各自計算） */
+/** 離鏡頭太近的東西變透明，才不會擋住前面的路（每個分割畫面各自計算）；非常近就完全不畫，也不會擋住後面的煙 */
 export function fadeNear(material) {
   material.transparent = true;
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a *= mix( 0.12, 1.0, smoothstep( 100.0, 165.0, 1.0 / gl_FragCoord.w ) );');
-  };
-  material.customProgramCacheKey = () => 'fade-near';
-  return material;
+  return chain(material, 'fade-near', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  float nearFade = smoothstep( 100.0, 165.0, 1.0 / gl_FragCoord.w );\n  if ( nearFade < 0.03 ) discard;\n  gl_FragColor.a *= mix( 0.12, 1.0, nearFade );');
+  });
 }
 
+/** 會發光的東西：不受光線影響 */
 export const glowing = (THREE, o = {}) => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, ...o });
 
 /** 依照清單大量複製同一個模型 */

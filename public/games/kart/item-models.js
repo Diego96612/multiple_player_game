@@ -1,10 +1,13 @@
 // 道具的 3D 造型：陷阱、飛行道具、星幣，還有跟著車子跑的特效
 import { mergeParts } from './models.js';
 
-const lit = (THREE, extra = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, ...extra });
+/** 精細版用標準 PBR（surface 是 roughness、metalness），手機用便宜的 Lambert */
+const lit = (THREE, extra = {}, pbr = true, surface = { roughness: 0.6, metalness: 0 }) => (pbr
+  ? new THREE.MeshStandardMaterial({ vertexColors: true, ...surface, ...extra })
+  : new THREE.MeshLambertMaterial({ vertexColors: true, ...extra }));
 
 /** 地上的陷阱：一灘泡泡糖、一片長著冰晶的冰面 */
-export function trapModels(THREE) {
+export function trapModels(THREE, pbr = true) {
   const spot = (x, z, s) => ({ geo: new THREE.SphereGeometry(1, 10, 6), at: [x, 1.5, z], scale: [s, s * 0.36, s], color: 0xff6fcf });
   const ice = [{ geo: new THREE.CylinderGeometry(27, 28, 1.2, 14), at: [0, 1.4, 0], color: 0xbdf1ff }];
   for (let i = 0; i < 7; i++) {
@@ -18,13 +21,13 @@ export function trapModels(THREE) {
     });
   }
   return {
-    gum: { geo: mergeParts(THREE, [spot(0, 0, 11), spot(9, 4, 5), spot(-7, 7, 5.5), spot(-4, -9, 4.5)]), mat: lit(THREE, { emissive: 0x551133 }) },
-    frost: { geo: mergeParts(THREE, ice), mat: lit(THREE, { emissive: 0x1c4a5c, transparent: true, opacity: 0.88 }) },
+    gum: { geo: mergeParts(THREE, [spot(0, 0, 11), spot(9, 4, 5), spot(-7, 7, 5.5), spot(-4, -9, 4.5)]), mat: lit(THREE, { emissive: 0x551133 }, pbr, { roughness: 0.22, metalness: 0 }) },
+    frost: { geo: mergeParts(THREE, ice), mat: lit(THREE, { emissive: 0x1c4a5c, transparent: true, opacity: 0.88 }, pbr, { roughness: 0.12, metalness: 0 }) },
   };
 }
 
 /** 會飛的道具：電球、彈力珠、飛盤、彗星 */
-export function flyingModels(THREE) {
+export function flyingModels(THREE, pbr = true) {
   const glow = () => new THREE.MeshBasicMaterial({ vertexColors: true });
   const orb = [{ geo: new THREE.SphereGeometry(7, 12, 10), color: 0xd9b3ff }];
   for (const rot of [[0.5, 0, 0], [2, 0.6, 0]]) orb.push({ geo: new THREE.TorusGeometry(10, 0.8, 5, 16), rot, color: 0x9a4bff });
@@ -54,14 +57,14 @@ export function flyingModels(THREE) {
   ];
   return {
     orb: { geo: mergeParts(THREE, orb), mat: glow() },
-    marble: { geo: mergeParts(THREE, marble), mat: lit(THREE, { emissive: 0x141a4a }) },
-    disc: { geo: mergeParts(THREE, disc), mat: lit(THREE, { emissive: 0x4a2208 }) },
+    marble: { geo: mergeParts(THREE, marble), mat: lit(THREE, { emissive: 0x141a4a }, pbr, { roughness: 0.06, metalness: 0.1 }) },
+    disc: { geo: mergeParts(THREE, disc), mat: lit(THREE, { emissive: 0x4a2208 }, pbr, { roughness: 0.38, metalness: 0 }) },
     comet: { geo: mergeParts(THREE, comet), mat: glow() },
   };
 }
 
 /** 能量晶片，以及領航機、雨雲（跟在車子上方） */
-export function effectModels(THREE) {
+export function effectModels(THREE, pbr = true) {
   // 六角形電路晶片：深色底板、亮邊框，中間一道閃電
   const flat = [Math.PI / 2, 0, 0];
   const coin = [
@@ -89,8 +92,8 @@ export function effectModels(THREE) {
   cloud.push({ geo: new THREE.ConeGeometry(2.2, 14, 3), at: [3, -11, 0], rot: [Math.PI, 0, 0.25], color: 0xffe54a });
 
   return {
-    coin: { geo: mergeParts(THREE, coin), mat: lit(THREE, { emissive: 0x0c4a40 }) },
-    drone: { name: 'drone', geo: mergeParts(THREE, drone), mat: lit(THREE, { emissive: 0x18283c }) },
-    cloud: { name: 'cloud', geo: mergeParts(THREE, cloud), mat: lit(THREE, { emissive: 0x141a2a }) },
+    coin: { geo: mergeParts(THREE, coin), mat: lit(THREE, { emissive: 0x0c4a40 }, pbr, { roughness: 0.3, metalness: 0.55 }) },
+    drone: { name: 'drone', geo: mergeParts(THREE, drone), mat: lit(THREE, { emissive: 0x18283c }, pbr, { roughness: 0.4, metalness: 0.6 }) },
+    cloud: { name: 'cloud', geo: mergeParts(THREE, cloud), mat: lit(THREE, { emissive: 0x141a2a }, pbr, { roughness: 0.95, metalness: 0 }) },
   };
 }

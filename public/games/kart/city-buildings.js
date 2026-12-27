@@ -1,0 +1,954 @@
+// 城市建築：玻璃帷幕摩天樓、圓筒塔、石材辦公樓、飯店、住宅大樓、騎樓街屋、停車塔、工地
+// 量體用 instancing 的方塊，窗格、亮燈、窗簾與室內視差由立面著色器依世界座標算出；靠近賽道的再加上真的凹凸細部
+import { lerp, rand } from './terrain.js';
+import { FONT, paint, pick, signTexture } from './parts.js';
+import { GRID, Mesher, NIGHT, dusk, surface, toWorld } from './streets.js';
+
+const C = Math.cos(GRID.angle);
+const S = Math.sin(GRID.angle);
+/** 立面類型（著色器裡的編號） */
+const FACE = { curtain: 0, punched: 1, homes: 2, parking: 3, solid: 4, louver: 5 };
+const METAL = [0x8d959e, 0x5a544d, 0x5d6a7a, 0xb4b9bf, 0x3f4349];
+const STONE = [0xb9b0a0, 0x8d8a86, 0x6a6866, 0xa89a86, 0xc9c6bf, 0x9a8f80];
+const TILE = [0xc8bba4, 0xb5b3ae, 0xc4a49a, 0xd6d3cc, 0x8a7565, 0xa9b4ae, 0xd2c3a0, 0x9c9a94];
+const SHEET = [0x6f8fa8, 0x8aa39a, 0xb8bcbf, 0x5f7f96, 0xa9a28f];
+
+const VERT = `
+  #include <fog_vertex>
+  #ifdef USE_INSTANCING
+    vec3 facScale = vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ), length( instanceMatrix[ 2 ].xyz ) );
+    mat4 facModel = modelMatrix * instanceMatrix;
+  #else
+    vec3 facScale = vec3( 1.0 );
+    mat4 facModel = modelMatrix;
+  #endif
+  float facW = max( 1.0, dot( aFace.xyz, facScale ) );
+  vFacS = vec2( aFace.w * facW, facW );
+  vFacP = ( facModel * vec4( transformed, 1.0 ) ).xyz;
+  vFacN = normalize( mat3( facModel ) * ( objectNormal / facScale ) );
+  vFacA = aFacade;
+  vFacB = aFacade2;`;
+
+const FRAG_PARS = `
+  varying vec2 vFacS;
+  varying vec3 vFacP;
+  varying vec3 vFacN;
+  varying vec4 vFacA;
+  varying vec4 vFacB;
+  float facHash( vec3 p ) {
+    p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
+    p += dot( p, p.yxz + 33.33 );
+    return fract( ( p.x + p.y ) * p.z );
+  }
+  float facBox( vec2 f, vec4 r, vec2 w ) {
+    vec2 a = smoothstep( r.xz - w, r.xz + w, f ) * ( 1.0 - smoothstep( r.yw - w, r.yw + w, f ) );
+    return a.x * a.y;
+  }
+  vec3 facEmit;
+  float facGlass;`;
+
+// 立面：vFacA = 樓高、窗距、類型、亂數；vFacB = 亮燈比例、底層店面高、地面高度、玻璃色調
+const FRAG = `
+  #include <color_fragment>
+  facEmit = vec3( 0.0 );
+  facGlass = 0.0;
+  {
+    vec3 N = normalize( vFacN );
+    vec3 V = normalize( vFacP - cameraPosition );
+    float kind = vFacA.z;
+    if ( abs( N.y ) > 0.85 ) {
+      // 屋頂：碎石與防水層
+      float grit = facHash( floor( vFacP * 0.35 ) );
+      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.3, 0.31 ), 0.7 ) * ( 0.8 + 0.3 * grit );
+    } else {
+      float floorH = vFacA.x;
+      float y = vFacP.y - vFacB.z;
+      float nb = max( 1.0, floor( vFacS.y / vFacA.y + 0.5 ) );
+      bool shop = y < vFacB.y;
+      vec2 g = vec2( vFacS.x / vFacS.y * nb, y / floorH );
+      if ( shop ) g = vec2( vFacS.x / vFacS.y * max( 1.0, floor( nb * 0.5 + 0.5 ) ), y / vFacB.y );
+      vec2 cell = floor( g );
+      vec2 f = fract( g );
+      vec2 fw = fwidth( g );
+      float faceId = dot( floor( N.xz * 1.5 + 2.0 ), vec2( 1.0, 5.0 ) );
+      float seed = vFacA.w * 97.0 + faceId * 13.0;
+      float h1 = facHash( vec3( cell, seed ) );
+      float h2 = facHash( vec3( cell.yx, seed + 7.0 ) );
+      float h3 = facHash( vec3( cell * 1.7, seed + 19.0 ) );
+      float row = facHash( vec3( cell.y, faceId, vFacA.w * 31.0 ) );
+      vec4 win = vec4( 0.0 );
+      float lit = vFacB.x;
+      if ( shop ) { win = vec4( 0.05, 0.95, 0.0, 0.78 ); lit = 0.8; }
+      else if ( kind < 0.5 ) win = vec4( 0.03, 0.97, 0.26, 0.99 );
+      else if ( kind < 1.5 ) win = vec4( 0.2, 0.8, 0.3, 0.86 );
+      else if ( kind < 2.5 ) win = vec4( 0.12, 0.88, 0.28, 0.84 );
+      else if ( kind < 3.5 ) win = vec4( 0.04, 0.96, 0.4, 0.93 );
+      float inWin = facBox( f, win, fw * 1.2 );
+      if ( !shop && kind > 1.5 && kind < 2.5 ) inWin *= step( 0.14, h3 );
+      // 辦公室整層一起亮，住宅一戶一戶
+      float want = kind < 1.5 && !shop ? lit * ( 0.2 + 1.5 * row * row ) : lit * ( 0.55 + 0.9 * row );
+      float on = step( h1, want );
+      vec3 warm = vec3( 1.0, 0.72, 0.42 );
+      vec3 cool = vec3( 0.76, 0.87, 1.0 );
+      vec3 lc = mix( warm, cool, step( kind < 1.5 ? 0.42 : 0.78, h2 ) );
+      if ( h2 > 0.972 ) lc = h2 > 0.986 ? vec3( 0.45, 0.85, 1.0 ) : vec3( 1.0, 0.5, 0.72 );
+      float wy = clamp( ( f.y - win.z ) / max( 0.01, win.w - win.z ), 0.0, 1.0 );
+      // 窗簾或百葉拉下來的部分比較暗
+      float blind = 0.3 + 0.7 * h3;
+      float shade = mix( 1.0, kind < 1.5 ? 0.22 + 0.14 * step( 0.5, fract( wy * 16.0 ) ) : 0.42, step( blind, wy ) );
+      float power = ( 0.5 + 0.75 * h2 ) * shade;
+      #ifdef FAC_INTERIOR
+        // 室內視差：窗後假想一個房間，依視線算出看到後牆、地板、天花板或側牆
+        vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.0 ), N ) );
+        float cw = shop ? vFacS.y / max( 1.0, floor( nb * 0.5 + 0.5 ) ) : vFacS.y / nb;
+        float ch = shop ? vFacB.y : floorH;
+        vec3 d = vec3( dot( V, T ) / cw, V.y / ch, max( 0.05, -dot( V, N ) ) / ( ch * 1.4 ) );
+        vec3 tt = ( step( 0.0, d ) - vec3( f, 0.0 ) ) / d;
+        float tm = min( min( tt.x, tt.y ), tt.z );
+        vec3 hit = vec3( f, 0.0 ) + d * tm;
+        float room = tm == tt.z ? 1.0 : tm == tt.y ? ( d.y > 0.0 ? 1.3 : 0.45 ) : 0.7;
+        room *= 1.0 - hit.z * 0.4;
+        // 後牆下半部的家具剪影
+        room *= tm == tt.z ? mix( 0.55, 1.0, step( 0.42 + 0.2 * h1, hit.y ) ) : 1.0;
+        power *= room;
+      #endif
+      vec3 tint = vFacB.w < 0.5 ? vec3( 0.05, 0.1, 0.11 ) : vFacB.w < 1.5 ? vec3( 0.04, 0.06, 0.12 ) : vFacB.w < 2.5 ? vec3( 0.1, 0.075, 0.05 ) : vec3( 0.1, 0.11, 0.12 );
+      vec3 R = reflect( V, N );
+      float sky = clamp( R.y * 1.4 + 0.25, 0.0, 1.0 );
+      vec3 refl = mix( vec3( 0.07, 0.065, 0.06 ), vec3( 0.12, 0.15, 0.24 ), sky ) * ( 0.65 + 0.7 * h3 ) + tint * 0.6;
+      vec3 wall = diffuseColor.rgb * 0.7;
+      float panel = 0.0;
+      if ( kind < 0.5 && !shop ) panel = facBox( f, vec4( 0.03, 0.97, -0.1, 0.26 ), fw * 1.2 );
+      if ( kind > 4.5 ) wall *= 0.5 + 0.5 * step( 0.45, fract( y / 2.6 ) );
+      vec3 emit = inWin * ( on * lc * power * ( shop ? 0.9 : 1.3 ) + ( 1.0 - on ) * refl * 0.3 ) + panel * refl * 0.25;
+      if ( shop ) {
+        // 店面上方的招牌帶
+        float band = smoothstep( 0.8, 0.82, f.y ) * ( 1.0 - smoothstep( 0.96, 0.98, f.y ) );
+        vec3 signC = h1 < 0.25 ? vec3( 1.0, 0.3, 0.25 ) : h1 < 0.5 ? vec3( 1.0, 0.85, 0.5 ) : h1 < 0.75 ? vec3( 0.35, 0.8, 1.0 ) : vec3( 0.95, 0.95, 1.0 );
+        emit += band * signC * 0.7;
+      }
+      if ( kind > 2.5 && kind < 3.5 && !shop ) {
+        // 停車塔：開口裡是暗的，天花板一排日光燈
+        float tube = smoothstep( 0.84, 0.86, f.y ) * ( 1.0 - smoothstep( 0.9, 0.92, f.y ) );
+        emit = inWin * ( vec3( 0.02 ) + tube * vec3( 0.75, 0.88, 1.0 ) * 0.9 );
+      }
+      vec3 glassC = tint * 0.35;
+      vec3 col = mix( mix( wall, glassC, panel * 0.85 ), glassC, inWin );
+      // 太遠時窗格比一個像素還小，改用平均亮度，才不會閃爍
+      float far = smoothstep( 0.3, 0.85, max( fw.x, fw.y ) );
+      float area = ( win.y - win.x ) * ( win.w - win.z );
+      vec3 avgEmit = area * ( lit * mix( warm, cool, 0.35 ) * 0.62 + ( 1.0 - lit ) * refl * 0.5 );
+      if ( kind > 2.5 && kind < 3.5 ) avgEmit = area * vec3( 0.06, 0.07, 0.08 );
+      diffuseColor.rgb = mix( col, mix( wall, glassC, area ), far );
+      facEmit = mix( emit, avgEmit, far );
+      facGlass = mix( max( inWin, panel ), area, far );
+    }
+  }`;
+
+/** 立面材質：同一個材質畫全部的量體；high 才開室內視差 */
+function facadeMaterial(ctx) {
+  const { THREE, q } = ctx;
+  const mat = q.pbr ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
+  if (q.detail > 1) mat.defines = { FAC_INTERIOR: '' };
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = `attribute vec4 aFace;\nattribute vec4 aFacade;\nattribute vec4 aFacade2;\nvarying vec2 vFacS;\nvarying vec3 vFacP;\nvarying vec3 vFacN;\nvarying vec4 vFacA;\nvarying vec4 vFacB;\n${shader.vertexShader}`
+      .replace('#include <fog_vertex>', VERT);
+    shader.fragmentShader = `${FRAG_PARS}\n${shader.fragmentShader}`
+      .replace('#include <color_fragment>', FRAG)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += facEmit;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.1, facGlass );')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = mix( metalnessFactor, 0.35, facGlass );');
+  };
+  mat.customProgramCacheKey = () => `facade${q.detail > 1}`;
+  mat.name = 'facade';
+  return dusk(mat);
+}
+
+/** 量體的形狀：方塊、圓筒、斜頂、弧頂；aFace 記錄每面的寬度取哪個縮放軸，以及沿立面 0~1 的位置 */
+function shapeGeometry(THREE, shape) {
+  let g;
+  if (shape === 'cyl') g = new THREE.CylinderGeometry(0.5, 0.5, 1, 28, 1).translate(0, 0.5, 0);
+  else if (shape === 'vault') g = new THREE.CylinderGeometry(0.5, 0.5, 1, 14, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2).scale(1, 2, 1);
+  else {
+    g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    if (shape === 'wedge') {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9 && p.getX(i) > 0) p.setY(i, 0.18);
+      g.computeVertexNormals();
+    }
+  }
+  const n = g.attributes.normal;
+  const uv = g.attributes.uv;
+  const face = new Float32Array(n.count * 4);
+  for (let i = 0; i < n.count; i++) {
+    const nx = n.getX(i);
+    const ny = n.getY(i);
+    let span = [0, 0, 0];
+    if (shape === 'cyl' && Math.abs(ny) < 0.5) span = [Math.PI, 0, 0];
+    else if (shape === 'vault' && Math.abs(n.getZ(i)) < 0.5) span = [0, 0, 1];
+    else if (Math.abs(nx) > 0.5) span = [0, 0, 1];
+    else if (Math.abs(ny) < 0.85 || shape === 'wedge') span = [1, 0, 0];
+    face.set([...span, shape === 'vault' && span[2] ? uv.getY(i) : uv.getX(i)], i * 4);
+  }
+  g.setAttribute('aFace', new THREE.BufferAttribute(face, 4));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n.count * 3).fill(1), 3));
+  return g;
+}
+
+/** 招牌字：直式掛在牆上的、橫式貼在騎樓上方的（全部原創的店名類別） */
+const UPRIGHT = ['牙科診所', '眼鏡', '小吃', '麵包', '中藥行', '書局', '咖啡', '火鍋', '藥局', '卡拉OK', '旅館', '美髮', '鐘錶', '電器', '補習班', '診所'];
+const LONG = ['早餐店', '滷肉飯', '手搖飲', '超商 24H', '五金行', '水果行', '花店', '洗衣店', '牛肉麵', '便當', '鍋貼', '豆花', '麻辣燙', '珍珠奶茶', '日式拉麵', '健身房',
+  '瑜珈教室', '房屋仲介', '手機維修', '寵物美容', '停車場 P', '銀行 ATM', '牙醫', '烘焙坊', '冰店', '素食', '燒肉', '麵線', '滷味', '咖啡館', '書店', '雲頂酒店'];
+const SIGN_COLORS = [['#c8211b', '#fff4d6'], ['#f4f1e8', '#b01818'], ['#f2c21b', '#2a1a10'], ['#1b4fa0', '#ffffff'], ['#16794a', '#fff8e0'], ['#222222', '#ffd35a'], ['#ffffff', '#1d3f8a'], ['#e85a1b', '#ffffff']];
+
+/** 招牌圖集：上半部 16 個直式（64×512）、下半部 32 個橫式（256×64） */
+function signAtlas(THREE) {
+  return signTexture(THREE, 1024, 1024, (c) => {
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    UPRIGHT.forEach((text, i) => {
+      const [back, front] = SIGN_COLORS[i % SIGN_COLORS.length];
+      const x = i * 64;
+      c.fillStyle = back;
+      c.fillRect(x + 2, 2, 60, 508);
+      c.strokeStyle = front;
+      c.lineWidth = 3;
+      c.strokeRect(x + 6, 6, 52, 500);
+      c.fillStyle = front;
+      const chars = [...text];
+      const size = Math.min(50, 460 / chars.length);
+      c.font = `900 ${size}px ${FONT}`;
+      chars.forEach((ch, k) => c.fillText(ch, x + 32, 256 + (k - (chars.length - 1) / 2) * size * 1.05));
+    });
+    LONG.forEach((text, i) => {
+      const [back, front] = SIGN_COLORS[(i * 3 + 1) % SIGN_COLORS.length];
+      const x = (i % 4) * 256;
+      const y = 512 + Math.floor(i / 4) * 64;
+      c.fillStyle = back;
+      c.fillRect(x + 2, y + 2, 252, 60);
+      c.fillStyle = front;
+      c.font = `900 40px ${FONT}`;
+      c.fillText(text, x + 128, y + 34, 236);
+    });
+  });
+}
+
+/** 圖集裡第 i 個招牌的 uv 範圍 [u0, u1, v0, v1] */
+const uprightCell = (i) => [(i % 16) / 16 + 0.002, ((i % 16) + 1) / 16 - 0.002, 0.5, 1];
+const longCell = (i) => {
+  const k = i % 32;
+  const x = (k % 4) / 4;
+  const y = 1 - (0.5 + (Math.floor(k / 4) + 1) / 16);
+  return [x + 0.002, x + 0.25 - 0.002, y + 0.002, y + 1 / 16 - 0.002];
+};
+
+/** LED 看板的輪播內容：8 張原創廣告（2 欄 × 4 列，每張 512×256） */
+const ADS = [
+  ['旋風汽水', 'WHIRL SODA · 冰涼加倍', '#0a3d8f', '#36c6ff', '#ffffff'], ['夜光跑鞋', 'RUN THE NIGHT', '#120a24', '#ff4fa3', '#ffe14d'],
+  ['雲端銀行', 'CLOUD BANK 24H', '#062a2a', '#2fe0b0', '#ffffff'], ['城市音樂節', 'CITY BEATS 12.31', '#2a0636', '#ff7a2f', '#ffffff'],
+  ['光速網路', 'LIGHTSPEED 6G', '#03101f', '#3d8bff', '#e8f4ff'], ['綠能電車', 'GO GREEN · 搭捷運', '#0b2a12', '#7be35a', '#ffffff'],
+  ['星河百貨', '週年慶 全館 8 折', '#3a0a0a', '#ffcf40', '#ffffff'], ['極光手機', 'AURORA X', '#05051a', '#a07bff', '#ffffff'],
+];
+
+function adAtlas(THREE) {
+  const tex = signTexture(THREE, 1024, 1024, (c) => {
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    ADS.forEach(([title, sub, back, accent, text], i) => {
+      const x = (i % 2) * 512;
+      const y = Math.floor(i / 2) * 256;
+      const grad = c.createLinearGradient(x, y, x + 512, y + 256);
+      grad.addColorStop(0, back);
+      grad.addColorStop(1, accent);
+      c.fillStyle = grad;
+      c.fillRect(x, y, 512, 256);
+      c.globalAlpha = 0.25;
+      c.fillStyle = '#ffffff';
+      for (let k = 0; k < 5; k++) {
+        c.beginPath();
+        c.arc(x + 60 + k * 100, y + 220 - (k % 2) * 160, 30 + k * 9, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+      c.fillStyle = text;
+      c.font = `900 96px ${FONT}`;
+      c.fillText(title, x + 256, y + 110, 470);
+      c.fillStyle = accent;
+      c.fillRect(x + 96, y + 170, 320, 4);
+      c.fillStyle = text;
+      c.font = `700 40px ${FONT}`;
+      c.fillText(sub, x + 256, y + 208, 470);
+    });
+  });
+  if (tex) return tex;
+  // 測試環境沒有 canvas：用色塊代替
+  return paint(THREE, 16, 16, (x, y) => [40 + x * 12, 60 + y * 10, 200, 255]);
+}
+
+/** LED 看板材質：每 6 秒換一張、換場時橫向擦過去，近看有一顆顆的燈點 */
+function ledMaterial(ctx) {
+  const { THREE, clock } = ctx;
+  const mat = new THREE.MeshBasicMaterial({ map: adAtlas(THREE), toneMapped: false, color: 0xffffff });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = clock;
+    shader.vertexShader = `attribute vec2 aScreen;\nvarying vec2 vScreen;\nvarying vec2 vLed;\n${shader.vertexShader}`
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n  vScreen = aScreen;\n  vLed = uv;');
+    shader.fragmentShader = `uniform float uTime;\nvarying vec2 vScreen;\nvarying vec2 vLed;\n${shader.fragmentShader}`
+      .replace('#include <map_fragment>', `
+        float clipT = uTime * 0.16 + vScreen.x * 8.0;
+        float now = mod( floor( clipT ), 8.0 );
+        float next = mod( now + 1.0, 8.0 );
+        float wipe = step( vLed.x, smoothstep( 0.9, 1.0, fract( clipT ) ) );
+        float slide = mix( now, next, wipe );
+        vec2 at = ( vec2( mod( slide, 2.0 ), 3.0 - floor( slide / 2.0 ) ) + vLed ) / vec2( 2.0, 4.0 );
+        vec4 led = texture2D( map, at );
+        vec2 px = vLed * vec2( 96.0 * vScreen.y, 96.0 );
+        float dots = smoothstep( 0.55, 0.2, length( fract( px ) - 0.5 ) );
+        float blur = clamp( fwidth( px.x ) * 1.5 - 0.3, 0.0, 1.0 );
+        led.rgb *= mix( 0.35 + 0.95 * dots, 0.85, blur ) * ( 0.92 + 0.08 * sin( uTime * 3.0 + vLed.y * 40.0 ) );
+        diffuseColor *= led;`);
+  };
+  mat.customProgramCacheKey = () => 'led';
+  return mat;
+}
+
+/** 收集所有建築的量體與細部，最後一次做成網格 */
+export class Site {
+  constructor(ctx) {
+    const { THREE } = ctx;
+    this.ctx = ctx;
+    this.masses = [];
+    this.concrete = new Mesher(THREE, NIGHT);
+    this.metal = new Mesher(THREE, NIGHT);
+    this.dark = new Mesher(THREE, NIGHT);
+    this.paint = new Mesher(THREE, NIGHT);
+    this.glow = new Mesher(THREE);
+    this.signs = new Mesher(THREE);
+    this.screens = new Mesher(THREE);
+    this.screenIds = [];
+    this.balconies = [];
+    this.ac = [];
+    this.laundry = [];
+    this.tanks = [];
+    this.beacons = [];
+    this.pools = [];
+    this.cars = [];
+  }
+
+  /** 加一個量體：u、v 中心，du、dv 寬深，y 底部，h 高度 */
+  mass(u, v, du, dv, y, h, shape, face, { floor = 32, bay = 16, seed = 0, lit = 0.4, shop = 0, base = 0, tint = 0, color = 0xffffff } = {}) {
+    this.masses.push({ u, v, du, dv, y, h, shape, style: [floor, bay, face, seed], style2: [lit, shop, base, tint], color });
+  }
+
+  /** 路網座標上的直式或橫式招牌：中心 (u, v)、高度 y0~y1；out 是招牌面朝的方向 [du, dv] */
+  sign(u, v, y0, y1, width, out, cell, both = false) {
+    const [x, z] = toWorld(u, v);
+    const [ox, oz] = [out[0] * C - out[1] * S, out[0] * S + out[1] * C];
+    // 招牌的橫向：站在正面看過去的右手邊
+    const tx = oz;
+    const tz = -ox;
+    const hw = width / 2;
+    const p = (s, y) => [x + tx * s, y, z + tz * s];
+    const [a0, a1, b0, b1] = cell;
+    this.signs.quad(p(-hw, y0), p(hw, y0), p(hw, y1), p(-hw, y1), 0xffffff, [a0, b0, a1, b0, a1, b1, a0, b1]);
+    if (both) this.signs.quad(p(hw, y0), p(-hw, y0), p(-hw, y1), p(hw, y1), 0xffffff, [a0, b0, a1, b0, a1, b1, a0, b1]);
+  }
+
+  /** 貼在牆上的 LED 看板 */
+  screen(u, v, y0, y1, width, out, seed) {
+    const [x, z] = toWorld(u, v);
+    const [ox, oz] = [out[0] * C - out[1] * S, out[0] * S + out[1] * C];
+    const p = (s, y) => [x + oz * s, y, z - ox * s];
+    const hw = width / 2;
+    this.screens.quad(p(-hw, y0), p(hw, y0), p(hw, y1), p(-hw, y1), 0xffffff, [0, 0, 1, 0, 1, 1, 0, 1]);
+    for (let k = 0; k < 4; k++) this.screenIds.push(seed, width / (y1 - y0) / 2);
+    // 外框
+    this.dark.box(x - ox * 1.2, y0 - 2, z - oz * 1.2, width + 4, y1 - y0 + 4, 2, 0x1a1c20, -oz, ox);
+  }
+
+  /** 屋頂四角的航空障礙燈 */
+  beacon(u, v, y) {
+    const [x, z] = toWorld(u, v);
+    this.beacons.push(x, y, z);
+  }
+}
+
+/** 地塊內縮後的範圍 */
+const inset = (lot, m) => [lot.u0 + m, lot.u1 - m, lot.v0 + m, lot.v1 - m];
+const mid = (a, b) => (a + b) / 2;
+
+/** 每一面每隔 step 立一根直條（帷幕的鋁擠型、石材柱），對齊著色器的窗格 */
+function ribs(site, [u0, u1, v0, v1], y0, y1, bay, depth, width, color, every = 1) {
+  const sides = [[u1 - u0, (k, n) => [lerp(u0, u1, k / n), v0 - depth / 2, width, depth]], [u1 - u0, (k, n) => [lerp(u0, u1, k / n), v1 + depth / 2, width, depth]],
+    [v1 - v0, (k, n) => [u0 - depth / 2, lerp(v0, v1, k / n), depth, width]], [v1 - v0, (k, n) => [u1 + depth / 2, lerp(v0, v1, k / n), depth, width]]];
+  for (const [span, at] of sides) {
+    const n = Math.max(1, Math.round(span / bay));
+    for (let k = 0; k <= n; k += every) {
+      const [u, v, du, dv] = at(k, n);
+      site.metal.gbox(u, v, y0, du, dv, y1 - y0, color);
+    }
+  }
+}
+
+/** 每層樓一圈水平的樓板線或窗台 */
+function bands(site, [u0, u1, v0, v1], y0, y1, step, depth, h, color, mesh = site.concrete) {
+  for (let y = y0; y <= y1 + 0.1; y += step) mesh.gbox(mid(u0, u1), mid(v0, v1), y - h / 2, u1 - u0 + depth * 2, v1 - v0 + depth * 2, h, color, true);
+}
+
+/** 屋頂設備：機房、冷卻水塔、水塔 */
+function rooftop(site, [u0, u1, v0, v1], y, id, big = true) {
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  site.concrete.gbox(mid(u0, u1) + (rand(id, 31) - 0.5) * du * 0.3, mid(v0, v1) + (rand(id, 32) - 0.5) * dv * 0.3, y, du * 0.4, dv * 0.35, 22, 0x8a8884);
+  if (!big) return;
+  for (let k = 0; k < 2 + Math.floor(rand(id, 33) * 3); k++) {
+    const u = lerp(u0 + 14, u1 - 14, rand(id * 5 + k, 34));
+    const v = lerp(v0 + 14, v1 - 14, rand(id * 5 + k, 35));
+    const [x, z] = toWorld(u, v);
+    if (rand(id * 5 + k, 36) < 0.5) site.metal.cylinder(x, y, z, 7, 7, 10, 10, 0x9aa0a6);
+    else site.metal.gbox(u, v, y, 16, 12, 9, 0x7d8288);
+  }
+}
+
+/** 頂部的 LED 輪廓燈 */
+function crownLight(site, [u0, u1, v0, v1], y, color = 0xdde8ff) {
+  const t = 1.4;
+  site.glow.gbox(mid(u0, u1), v0 - t / 2, y, u1 - u0 + t * 2, t, t, color);
+  site.glow.gbox(mid(u0, u1), v1 + t / 2, y, u1 - u0 + t * 2, t, t, color);
+  site.glow.gbox(u0 - t / 2, mid(v0, v1), y, t, v1 - v0, t, color);
+  site.glow.gbox(u1 + t / 2, mid(v0, v1), y, t, v1 - v0, t, color);
+}
+
+function corners4(site, [u0, u1, v0, v1], y) {
+  for (const [u, v] of [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]) site.beacon(u, v, y + 2);
+}
+
+/** 直升機停機坪：深色圓台、一圈邊燈、白色 H */
+function helipad(site, u, v, y, r) {
+  const [x, z] = toWorld(u, v);
+  site.dark.cylinder(x, y, z, r, r, 2.5, 20, 0x2c3036);
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    site.glow.box(x + Math.cos(a) * (r - 2), y + 2.5, z + Math.sin(a) * (r - 2), 1.6, 1.2, 1.6, 0x9dff9a);
+  }
+  const s = r * 0.32;
+  site.glow.gbox(u - s, v, y + 2.5, 3, s * 2.2, 0.5, 0xf2f2f2);
+  site.glow.gbox(u + s, v, y + 2.5, 3, s * 2.2, 0.5, 0xf2f2f2);
+  site.glow.gbox(u, v, y + 2.5, s * 2, 3, 0.5, 0xf2f2f2);
+}
+
+/** 玻璃帷幕摩天樓：裙樓、退縮的主塔、機電層、斜切頂或弧形頂、屋頂機房、停機坪 */
+function glassTower(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 10 + rand(id, 1) * 14);
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const floor = 36;
+  const metal = pick(METAL, rand(id, 2));
+  const style = { floor, bay: 14, seed: rand(id, 3), lit: 0.3 + rand(id, 4) * 0.3, tint: Math.floor(rand(id, 5) * 4), color: metal };
+  const podium = (2 + Math.floor(rand(id, 6) * 3)) * floor;
+  site.mass(mid(u0, u1), mid(v0, v1), du, dv, 0, podium, 'box', FACE.curtain, { ...style, bay: 22, shop: 40 });
+  const k = 0.12 + rand(id, 7) * 0.12;
+  let r = [u0 + du * k, u1 - du * k, v0 + dv * k, v1 - dv * k];
+  const aspect = Math.min(r[1] - r[0], r[3] - r[2]);
+  const floors = Math.round(lerp(18, 62, lot.density) * (0.7 + rand(id, 8) * 0.5));
+  const total = Math.min(floors * floor, aspect * 7.5);
+  const tiers = 1 + Math.floor(rand(id, 9) * 3);
+  let y = podium;
+  for (let t = 0; t < tiers; t++) {
+    const h = Math.round(((total - podium) / tiers) / floor) * floor;
+    if (h < floor) break;
+    site.mass(mid(r[0], r[1]), mid(r[2], r[3]), r[1] - r[0], r[3] - r[2], y, h, 'box', FACE.curtain, style);
+    if (fine) ribs(site, r, y, y + h, style.bay * 2, 1.8, 1.2, metal);
+    y += h;
+    if (t < tiers - 1) {
+      site.mass(mid(r[0], r[1]), mid(r[2], r[3]), r[1] - r[0] - 4, r[3] - r[2] - 4, y, floor * 1.4, 'box', FACE.louver, { ...style, color: 0x6a6e74 });
+      y += floor * 1.4;
+      const s = (r[1] - r[0]) * 0.09;
+      const sv = (r[3] - r[2]) * 0.09;
+      r = [r[0] + s, r[1] - s, r[2] + sv, r[3] - sv];
+    }
+  }
+  const crown = rand(id, 10);
+  const [cu, cv] = [mid(r[0], r[1]), mid(r[2], r[3])];
+  const [ru, rv] = [r[1] - r[0], r[3] - r[2]];
+  if (crown < 0.3) {
+    site.mass(cu, cv, ru, rv, y, Math.min(ru, rv) * 0.55, 'wedge', FACE.curtain, style);
+    site.beacon(r[0], cv, y + Math.min(ru, rv) * 0.55 + 2);
+  } else if (crown < 0.5) {
+    site.mass(cu, cv, ru, rv, y, Math.min(ru, rv) * 0.3, 'vault', FACE.curtain, style);
+    site.beacon(cu, cv, y + Math.min(ru, rv) * 0.3 + 2);
+  } else {
+    if (fine) crownLight(site, r, y - 2);
+    corners4(site, r, y);
+    if (crown < 0.75 && Math.min(ru, rv) > 100) helipad(site, cu, cv, y, Math.min(ru, rv) * 0.38);
+    else {
+      rooftop(site, r, y, id, fine);
+      if (crown > 0.88) {
+        const [x, z] = toWorld(cu, cv);
+        site.metal.cylinder(x, y, z, 3, 1, 160, 8, 0xb8bcc2);
+        site.beacon(cu, cv, y + 162);
+      }
+    }
+  }
+  if (fine) {
+    // 大門雨遮
+    site.metal.gbox(mid(u0, u1), v0 - 10, 34, du * 0.4, 22, 2, metal, true);
+  }
+}
+
+/** 圓筒形玻璃塔 */
+function roundTower(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 12);
+  const d = Math.min(u1 - u0, v1 - v0) * (0.78 + rand(id, 1) * 0.15);
+  const [u, v] = [mid(u0, u1), mid(v0, v1)];
+  const style = { floor: 34, bay: 12, seed: rand(id, 3), lit: 0.3 + rand(id, 4) * 0.25, tint: Math.floor(rand(id, 5) * 4), color: pick(METAL, rand(id, 2)) };
+  site.mass(u, v, u1 - u0, v1 - v0, 0, 68, 'box', FACE.curtain, { ...style, bay: 22, shop: 40 });
+  const h = Math.min(d * 8, Math.round(lerp(26, 58, lot.density) * (0.8 + rand(id, 6) * 0.4)) * 34);
+  site.mass(u, v, d, d, 68, h, 'cyl', FACE.curtain, style);
+  site.mass(u, v, d * 0.8, d * 0.8, 68 + h, 34 * 2, 'cyl', FACE.louver, { ...style, color: 0x777b80 });
+  const [x, z] = toWorld(u, v);
+  site.glow.cylinder(x, 68 + h - 1, z, d / 2 + 0.6, d / 2 + 0.6, 1.6, 28, 0xdfeaff, false);
+  site.metal.cylinder(x, 68 + h + 68, z, 4, 0.8, 130, 8, 0xc0c4ca);
+  site.beacon(u, v, 68 + h + 200);
+}
+
+/** 石材或混凝土辦公樓：窗框凹入（柱與窗台凸出牆面），頂部簷口 */
+function office(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 10 + rand(id, 1) * 12);
+  const floor = 34;
+  const color = pick(STONE, rand(id, 2));
+  const bay = 22 + Math.floor(rand(id, 3) * 4) * 3;
+  const floors = Math.max(5, Math.round(lerp(7, 28, lot.density) * (0.7 + rand(id, 4) * 0.5)));
+  const h = Math.min(floors * floor, Math.min(u1 - u0, v1 - v0) * 5);
+  const style = { floor, bay, seed: rand(id, 5), lit: 0.35 + rand(id, 6) * 0.3, shop: 42, tint: 1 + Math.floor(rand(id, 7) * 3), color };
+  site.mass(mid(u0, u1), mid(v0, v1), u1 - u0, v1 - v0, 0, h, 'box', FACE.punched, style);
+  const r = [u0, u1, v0, v1];
+  if (rand(id, 8) < 0.5 && h > 8 * floor) {
+    const s = 18;
+    site.mass(mid(u0, u1), mid(v0, v1), u1 - u0 - s * 2, v1 - v0 - s * 2, h, floor * 2, 'box', FACE.punched, { ...style, shop: 0 });
+    rooftop(site, [u0 + s, u1 - s, v0 + s, v1 - s], h + floor * 2, id, fine);
+  } else rooftop(site, r, h, id, fine);
+  if (h > 400) corners4(site, r, h);
+  if (fine) {
+    ribs(site, r, 42, h, bay, 2.6, 4, color);
+    bands(site, r, 42 + floor, h - floor, floor, 1.6, 4, color);
+    site.concrete.gbox(mid(u0, u1), mid(v0, v1), h - 6, u1 - u0 + 8, v1 - v0 + 8, 6, color, true);
+    awnings(site, lot, r, 42, id);
+  }
+}
+
+/** 一樓店面上方的遮雨棚（條紋帆布） */
+function awnings(site, lot, [u0, u1, v0, v1], y, id) {
+  const tones = [[0x9c2a26, 0xe8e0d0], [0x1f5a3a, 0xe8e0d0], [0x253a6a, 0xd8d4c8], [0x6a4a2a, 0xe0c890]];
+  const edges = [[lot.faces?.[2], [u0, u1], v0, -1, 'u'], [lot.faces?.[3], [u0, u1], v1, 1, 'u'], [lot.faces?.[0], [v0, v1], u0, -1, 'v'], [lot.faces?.[1], [v0, v1], u1, 1, 'v']];
+  edges.forEach(([street, [a0, a1], at, dir, axis], e) => {
+    if (!street || rand(id + e, 41) < 0.4) return;
+    const [ca, cb] = pick(tones, rand(id + e, 42));
+    const n = Math.max(1, Math.round((a1 - a0) / 46));
+    for (let k = 0; k < n; k++) {
+      const s0 = lerp(a0, a1, k / n) + 3;
+      const s1 = lerp(a0, a1, (k + 1) / n) - 3;
+      const P = (s, out, yy) => {
+        const [u, v] = axis === 'u' ? [s, at + dir * out] : [at + dir * out, s];
+        const [x, z] = toWorld(u, v);
+        return [x, yy, z];
+      };
+      // 從牆上斜斜伸出去，兩面都畫
+      const quad = [P(s0, 0, y), P(s1, 0, y), P(s1, 16, y - 9), P(s0, 16, y - 9)];
+      const L = (a, b, t) => a.map((c, i) => lerp(c, b[i], t));
+      for (let t = 0; t < 6; t++) {
+        const q = [L(quad[0], quad[1], t / 6), L(quad[0], quad[1], (t + 1) / 6), L(quad[3], quad[2], (t + 1) / 6), L(quad[3], quad[2], t / 6)];
+        site.paint.quad(q[0], q[1], q[2], q[3], t % 2 ? cb : ca);
+        site.paint.quad(q[1], q[0], q[3], q[2], t % 2 ? cb : ca);
+      }
+    }
+  });
+}
+
+/** 住宅大樓：陽台、冷氣、曬衣、屋頂水塔，亮燈不規則 */
+function residential(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 10 + rand(id, 1) * 10);
+  const floor = 30;
+  const color = pick(TILE, rand(id, 2));
+  const bay = 30 + Math.floor(rand(id, 3) * 3) * 4;
+  const floors = Math.max(6, Math.round(lerp(8, 30, lot.density) * (0.7 + rand(id, 4) * 0.55)));
+  const h = Math.min(floors * floor + 6, Math.min(u1 - u0, v1 - v0) * 5.5);
+  const shop = lot.faces?.some(Boolean) && rand(id, 5) < 0.75 ? 34 : 0;
+  site.mass(mid(u0, u1), mid(v0, v1), u1 - u0, v1 - v0, 0, h, 'box', FACE.homes, { floor, bay, seed: rand(id, 6), lit: 0.45 + rand(id, 7) * 0.25, shop, base: shop ? shop - floor : 0, tint: 3, color });
+  const r = [u0, u1, v0, v1];
+  rooftop(site, r, h, id, false);
+  for (let k = 0; k < 2 + Math.floor(rand(id, 8) * 3); k++) {
+    const [x, z] = toWorld(lerp(u0 + 12, u1 - 12, rand(id * 3 + k, 9)), lerp(v0 + 12, v1 - 12, rand(id * 3 + k, 10)));
+    site.tanks.push({ x, z, y: h, rot: rand(k, 11) * 3 });
+  }
+  if (h > 400) corners4(site, r, h);
+  if (!fine) return;
+  if (shop) awnings(site, lot, r, shop, id);
+  // 陽台在臨路的兩個長面，其他窗外掛冷氣
+  const pattern = rand(id, 12);
+  const faces = [[u1 - u0, u0, (a) => [a, v0], [0, -1], lot.faces?.[2]], [u1 - u0, u0, (a) => [a, v1], [0, 1], lot.faces?.[3]], [v1 - v0, v0, (a) => [u0, a], [-1, 0], lot.faces?.[0]], [v1 - v0, v0, (a) => [u1, a], [1, 0], lot.faces?.[1]]];
+  const any = faces.some((f) => f[4]);
+  const lift = shop ? shop - floor : 0;
+  faces.forEach(([span, from, at, out, street], fi) => {
+    const front = any ? street : fi < 2;
+    const n = Math.max(1, Math.round(span / bay));
+    const w = span / n;
+    const rot = Math.atan2(out[0] * C - out[1] * S, out[0] * S + out[1] * C);
+    for (let f = 1; f < floors && lift + (f + 1) * floor < h; f++) {
+      for (let c = 0; c < n; c++) {
+        const [x, z] = toWorld(...at(from + (c + 0.5) * w));
+        const y = lift + f * floor;
+        const k = rand(id * 977 + fi * 131 + f * 17 + c, 13);
+        if (front && (pattern < 0.5 ? c % 2 === 0 : k < 0.6)) {
+          site.balconies.push({ x, z, y, rot, w: w * 0.9 });
+          if (k < 0.18) site.laundry.push({ x, z, y, rot, w: w * 0.7 });
+        } else if (k < 0.42) site.ac.push({ x, z, y: y + 2, rot, w: 1 });
+      }
+    }
+  });
+}
+
+/** 騎樓街屋：一間間 4～7 層的透天，一樓退縮成騎樓，掛直式和橫式招牌，屋頂加蓋鐵皮 */
+function shophouses(site, lot, fine) {
+  const id = lot.id;
+  const alongU = lot.u1 - lot.u0 >= lot.v1 - lot.v0;
+  const f = lot.faces ?? [];
+  // 正面朝哪一側（短軸上的哪一邊臨路）
+  const frontLo = alongU ? (f[2] && f[3] ? rand(id, 1) < 0.5 : f[2] || !f[3]) : (f[0] && f[1] ? rand(id, 1) < 0.5 : f[0] || !f[1]);
+  const [a0, a1] = alongU ? [lot.u0, lot.u1] : [lot.v0, lot.v1];
+  const [b0, b1] = alongU ? [lot.v0, lot.v1] : [lot.u0, lot.u1];
+  const front = frontLo ? b0 : b1;
+  const dir = frontLo ? -1 : 1; // 朝外的方向
+  const depth = Math.min(b1 - b0, 110);
+  const back = front - dir * depth;
+  const uv = (a, b) => (alongU ? [a, b] : [b, a]);
+  const out = alongU ? [0, dir] : [dir, 0];
+  const n = Math.max(1, Math.round((a1 - a0) / (44 + rand(id, 2) * 14)));
+  const cuts = Array.from({ length: n + 1 }, (_, k) => lerp(a0, a1, k / n));
+  const arcade = 26;
+  const ground = 36;
+  for (let k = 0; k < n; k++) {
+    const s0 = cuts[k];
+    const s1 = cuts[k + 1];
+    const w = s1 - s0;
+    const uid = id * 37 + k;
+    const floors = 3 + Math.floor(rand(uid, 3) ** 1.3 * 5);
+    const top = ground + (floors - 1) * 30;
+    const color = pick(TILE, rand(uid, 4));
+    const bm = mid(front, back);
+    const [cu, cv] = uv(mid(s0, s1), bm);
+    const [su, sv] = alongU ? [w, depth] : [depth, w];
+    // 樓上
+    site.mass(cu, cv, su, sv, ground, top - ground, 'box', FACE.homes, { floor: 30, bay: w / 2, seed: rand(uid, 5), lit: 0.4 + rand(uid, 6) * 0.35, base: ground, tint: 3, color });
+    // 一樓店面往內退成騎樓
+    const [gu, gv] = uv(mid(s0, s1), bm - (dir * arcade) / 2);
+    const [gsu, gsv] = alongU ? [w - 1, depth - arcade] : [depth - arcade, w - 1];
+    site.mass(gu, gv, gsu, gsv, 0, ground, 'box', FACE.punched, { floor: ground, bay: w / 2, seed: rand(uid, 7), lit: 0.9, shop: ground, color: 0x6a6660 });
+    if (!fine) continue;
+    // 騎樓柱與天花板燈
+    const [pu, pv] = uv(s0, front - dir * 3);
+    site.concrete.gbox(pu, pv, 0, 5, 5, ground, color);
+    if (k === n - 1) {
+      const [eu, ev] = uv(s1, front - dir * 3);
+      site.concrete.gbox(eu, ev, 0, 5, 5, ground, color);
+    }
+    const [lu, lv] = uv(mid(s0, s1), front - (dir * arcade) / 2);
+    site.glow.gbox(lu, lv, ground - 1.2, alongU ? w * 0.5 : 2, alongU ? 2 : w * 0.5, 1, 0xfff2d8, true);
+    const [px, pz] = toWorld(lu, lv);
+    site.pools.push({ x: px, z: pz, size: 60, color: 0xffd9a0 });
+    // 橫式招牌貼在騎樓上方，直式招牌垂直伸出牆面
+    const [hu, hv] = uv(mid(s0, s1), front + dir * 0.6);
+    site.sign(hu, hv, ground + 2, ground + 11, w - 6, out, longCell(Math.floor(rand(uid, 8) * 31)));
+    if (floors > 2 && rand(uid, 9) < 0.8) {
+      const [vu, vv] = uv(s0 + 5, front + dir * 6);
+      const along = alongU ? [1, 0] : [0, 1];
+      site.sign(vu, vv, ground + 8, Math.min(top - 4, ground + 8 + 48 + rand(uid, 10) * 22), 10, along, uprightCell(Math.floor(rand(uid, 11) * 16)), true);
+    }
+    // 冷氣、鐵窗外推
+    for (let fl = 1; fl < floors; fl++) {
+      if (rand(uid * 7 + fl, 12) < 0.55) {
+        const [au, av] = uv(lerp(s0, s1, 0.25 + rand(uid + fl, 13) * 0.5), front);
+        const [x, z] = toWorld(au, av);
+        site.ac.push({ x, z, y: ground + (fl - 1) * 30 + 3, rot: Math.atan2(out[0] * C - out[1] * S, out[0] * S + out[1] * C), w: 1 });
+      }
+    }
+    // 屋頂：鐵皮加蓋或水塔
+    const [ru, rv] = uv(mid(s0, s1), mid(front, back) - dir * 8);
+    if (rand(uid, 14) < 0.45) {
+      const sheet = pick(SHEET, rand(uid, 15));
+      const [du, dv] = alongU ? [w - 4, depth * 0.6] : [depth * 0.6, w - 4];
+      site.metal.gbox(ru, rv, top, du, dv, 15, sheet);
+      site.metal.gbox(ru, rv, top + 15, du + 3, dv + 3, 2, sheet, true);
+    } else {
+      const [x, z] = toWorld(ru, rv);
+      site.tanks.push({ x, z, y: top, rot: rand(uid, 16) * 3 });
+    }
+  }
+}
+
+/** 停車塔：一層層開放樓板、矮牆、柱子，裡面停著車，頂上一個 P */
+function parking(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 10);
+  const floor = 26;
+  const floors = 4 + Math.floor(rand(id, 1) * 5);
+  const h = floors * floor;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const [cu, cv] = [mid(u0, u1), mid(v0, v1)];
+  if (!fine) {
+    site.mass(cu, cv, du, dv, 0, h, 'box', FACE.parking, { floor, bay: 40, seed: rand(id, 2), color: 0x9a9893 });
+  } else {
+    for (let f = 0; f <= floors; f++) {
+      const y = f * floor;
+      site.concrete.gbox(cu, cv, y - 3, du, dv, 3, 0x8e8c88, true);
+      if (f === 0) continue;
+      // 矮牆
+      for (const [u, v, a, b] of [[cu, v0 + 1, du, 2], [cu, v1 - 1, du, 2], [u0 + 1, cv, 2, dv], [u1 - 1, cv, 2, dv]]) site.concrete.gbox(u, v, y, a, b, 9, 0xb3b0aa);
+      if (f < floors) {
+        // 天花板的燈管
+        for (let k = 1; k < 4; k++) site.glow.gbox(lerp(u0, u1, k / 4), cv, y + floor - 4.2, 2, dv * 0.8, 0.8, 0xdfeeff, true);
+      }
+    }
+    const nu = Math.max(1, Math.round(du / 55));
+    const nv = Math.max(1, Math.round(dv / 55));
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) site.concrete.gbox(lerp(u0 + 3, u1 - 3, i / nu), lerp(v0 + 3, v1 - 3, j / nv), 0, 5, 5, h, 0x9e9b95);
+    // 樓梯間
+    site.mass(u1 - 18, v1 - 18, 30, 30, 0, h + floor, 'box', FACE.solid, { floor, color: 0xa9a59d });
+    // 每層停幾台車
+    for (let f = 0; f < floors; f++) {
+      for (let c = 0; c < Math.floor(du / 22) - 1; c++) {
+        if (rand(id * 113 + f * 17 + c, 3) < 0.35) continue;
+        for (const side of [-1, 1]) {
+          const [x, z] = toWorld(u0 + 14 + c * 22, cv + side * (dv / 2 - 26));
+          site.cars.push({ x, z, y: f * floor, rot: -GRID.angle + Math.PI / 2 + (side > 0 ? Math.PI : 0), seed: id * 7 + f * 31 + c });
+        }
+      }
+    }
+  }
+  // 停車場標誌
+  site.sign(u0 - 1.5, cv, h - 22, h - 2, 20, [-1, 0], longCell(20));
+}
+
+/** 工地：蓋到一半的混凝土骨架、圍籬、塔吊 */
+function construction(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 18);
+  const floor = 32;
+  const built = 4 + Math.floor(rand(id, 1) * 12);
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const [cu, cv] = [mid(u0, u1), mid(v0, v1)];
+  const nu = Math.max(1, Math.round(du / 45));
+  const nv = Math.max(1, Math.round(dv / 45));
+  for (let f = 0; f <= built; f++) {
+    const y = f * floor;
+    if (f > 0) site.concrete.gbox(cu, cv, y - 3, du, dv, 3, 0x9d9a94, true);
+    if (f === built) break;
+    const step = fine ? 1 : Math.max(nu, nv);
+    for (let i = 0; i <= nu; i += step) for (let j = 0; j <= nv; j += step) site.concrete.gbox(lerp(u0 + 3, u1 - 3, i / nu), lerp(v0 + 3, v1 - 3, j / nv), y, 5, 5, f >= built - 1 && (i + j) % 2 ? floor * 0.5 : floor, 0xa8a59f);
+  }
+  const top = built * floor;
+  // 外牆的安全網
+  if (fine) for (const [u, v, a, b] of [[cu, v0 - 2, du + 6, 1], [u0 - 2, cv, 1, dv + 6]]) site.paint.gbox(u, v, top - floor * 3, a, b, floor * 3, 0x2c5a6a);
+  // 工地圍籬
+  const [l0, l1, m0, m1] = inset(lot, 2);
+  for (const [u, v, a, b] of [[mid(l0, l1), m0, l1 - l0, 1.5], [mid(l0, l1), m1, l1 - l0, 1.5], [l0, mid(m0, m1), 1.5, m1 - m0], [l1, mid(m0, m1), 1.5, m1 - m0]]) site.paint.gbox(u, v, 0, a, b, 20, 0xd8dcd6);
+  // 塔吊：格子桁架的塔身、吊臂、配重
+  const yellow = rand(id, 2) < 0.6 ? 0xe0b020 : 0xd84a2a;
+  const mast = top + 110 + rand(id, 3) * 80;
+  const [mu, mv] = [u1 + 6, v0 + 30];
+  const w = 9;
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) site.metal.gbox(mu + (a * w) / 2, mv + (b * w) / 2, 0, 1.2, 1.2, mast, yellow);
+  const brace = fine ? 12 : 36;
+  for (let y = brace; y < mast; y += brace) {
+    site.metal.gbox(mu, mv - w / 2, y, w, 0.8, 0.8, yellow);
+    site.metal.gbox(mu, mv + w / 2, y, w, 0.8, 0.8, yellow);
+    site.metal.gbox(mu - w / 2, mv, y, 0.8, w, 0.8, yellow);
+    site.metal.gbox(mu + w / 2, mv, y, 0.8, w, 0.8, yellow);
+  }
+  const jib = 200 + rand(id, 4) * 100;
+  const turn = rand(id, 5) * Math.PI * 2;
+  const [x, z] = toWorld(mu, mv);
+  const ax = Math.cos(turn);
+  const az = Math.sin(turn);
+  site.metal.box(x + ax * (jib / 2 - 40), mast, z + az * (jib / 2 - 40), jib + 40, 7, 7, yellow, ax, az);
+  site.metal.box(x - ax * 45, mast + 7, z - az * 45, 30, 16, 12, 0x7a7a7a, ax, az);
+  site.metal.box(x, mast + 7, z, 6, 26, 6, yellow, ax, az);
+  site.paint.box(x + ax * 6, mast - 10, z + az * 6, 10, 10, 10, 0xe8e8e8, ax, az);
+  site.dark.box(x + ax * (jib * 0.6), mast - 140, z + az * (jib * 0.6), 0.5, 140, 0.5, 0x222222, ax, az);
+  site.beacons.push(x, mast + 34, z, x + ax * (jib - 42), mast + 9, z + az * (jib - 42));
+  // 夜間施工的投光燈
+  site.glow.gbox(u0, v0, top + 4, 4, 4, 3, 0xffffff);
+  site.pools.push({ x: toWorld(cu, cv)[0], z: toWorld(cu, cv)[1], size: Math.max(du, dv) * 1.4, color: 0xfff0d0, y: top + 0.5 });
+}
+
+/** 飯店：四層玻璃裙樓加大型 LED 看板，上面是石材客房塔，屋頂掛名字 */
+function hotel(site, lot, fine) {
+  const id = lot.id;
+  const [u0, u1, v0, v1] = inset(lot, 8);
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const metal = pick(METAL, rand(id, 1));
+  const podium = 4 * 34;
+  site.mass(mid(u0, u1), mid(v0, v1), du, dv, 0, podium, 'box', FACE.curtain, { floor: 34, bay: 24, seed: rand(id, 2), lit: 0.75, shop: 44, tint: 2, color: metal });
+  const alongU = du >= dv;
+  const k = 0.28;
+  const r = alongU ? [u0 + du * 0.08, u1 - du * 0.08, v0 + dv * k, v1 - dv * k] : [u0 + du * k, u1 - du * k, v0 + dv * 0.08, v1 - dv * 0.08];
+  const floors = Math.round(lerp(14, 34, lot.density) * (0.8 + rand(id, 3) * 0.4));
+  const h = Math.min(floors * 32, Math.min(r[1] - r[0], r[3] - r[2]) * 6);
+  const color = pick([0xd8d2c4, 0xc9c2b2, 0xb9b3a6, 0xe2ddd2], rand(id, 4));
+  site.mass(mid(r[0], r[1]), mid(r[2], r[3]), r[1] - r[0], r[3] - r[2], podium, h, 'box', FACE.punched, { floor: 32, bay: 20, seed: rand(id, 5), lit: 0.55, base: podium, tint: 1, color });
+  corners4(site, r, podium + h);
+  rooftop(site, r, podium + h, id, false);
+  // 屋頂的名字面向寬的那一面
+  const out = alongU ? [0, -1] : [-1, 0];
+  const [nu, nv] = alongU ? [mid(r[0], r[1]), r[2] - 1] : [r[0] - 1, mid(r[2], r[3])];
+  site.sign(nu, nv, podium + h + 4, podium + h + 26, Math.min(r[1] - r[0], r[3] - r[2]) * 0.9, out, longCell(31));
+  // 裙樓轉角的大型 LED 看板
+  const sw = Math.min(alongU ? du : dv, 130) * 0.8;
+  const [su, sv] = alongU ? [mid(u0, u1), v0 - 1.5] : [u0 - 1.5, mid(v0, v1)];
+  site.screen(su, sv, 50, 50 + sw * 0.5, sw, out, rand(id, 6));
+  if (fine) {
+    ribs(site, r, podium, podium + h, 20, 2.4, 3, color);
+    site.metal.gbox(mid(u0, u1), v0 - 14, 38, du * 0.5, 28, 2, metal, true);
+  }
+}
+
+/** 廣場：鋪面上的樹與花台 */
+function plaza(site, lot) {
+  site.plazas = site.plazas ?? [];
+  site.plazas.push(lot);
+}
+
+const BUILD = { tower: glassTower, round: roundTower, office, residential, shops: shophouses, parking, construction, hotel, plaza };
+
+/** 小東西的模型（大量複製）：陽台、冷氣、曬衣、水塔 */
+function balconyGeo(THREE) {
+  const m = new Mesher(THREE);
+  m.box(0, 0, 6, 1, 2, 12, 0xb7b3ab, 1, 0, true);
+  m.box(0, 2, 11.5, 1, 6, 1, 0xa8a49c, 1, 0);
+  m.box(0, 8, 11.5, 1, 0.8, 1.2, 0x55585c, 1, 0);
+  for (const s of [-0.5, 0.5]) m.box(s, 2, 6, 0.04, 6.8, 11, 0xa8a49c, 1, 0);
+  return m.geometry();
+}
+function acGeo(THREE) {
+  const m = new Mesher(THREE);
+  m.box(0, 0, 3.5, 9, 6.5, 5, 0xd8d8d4, 1, 0);
+  m.box(0, -1, 3.5, 10, 1, 6, 0x6a6a6a, 1, 0);
+  return m.geometry();
+}
+function laundryGeo(THREE) {
+  const m = new Mesher(THREE);
+  const cloth = [0xe8e2d4, 0x4a6fa8, 0xc84a3c, 0xf0d070, 0x6aa070];
+  m.box(0, 14, 8, 1, 0.4, 0.4, 0x888888, 1, 0);
+  for (let k = 0; k < 5; k++) m.box(-0.4 + k * 0.2, 6 + (k % 2) * 2, 8, 0.15, 8 - (k % 2) * 2, 0.3, cloth[k], 1, 0);
+  return m.geometry();
+}
+function tankGeo(THREE) {
+  const m = new Mesher(THREE);
+  for (const [a, b] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) m.box(a, 0, b, 0.8, 6, 0.8, 0x6a6a6a, 1, 0);
+  m.cylinder(0, 6, 0, 6, 6, 9, 8, 0xc8ccd0);
+  m.cylinder(0, 15, 0, 6, 2, 2, 8, 0xc8ccd0);
+  return m.geometry();
+}
+
+/** 依清單放置：{x, z, y, rot, w}，w 是寬度縮放 */
+function scatterMesh(THREE, geo, mat, list, name, shadow = false) {
+  if (!list.length) return null;
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const m = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  const r = new THREE.Quaternion();
+  const s = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  list.forEach((o, i) => {
+    m.compose(p.set(o.x, o.y, o.z), r.setFromAxisAngle(up, o.rot), s.set(o.w ?? 1, o.h ?? 1, 1));
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.name = name;
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * 蓋整座城的建築
+ * @param {any} ctx scenery 的 ctx
+ * @param {ReturnType<import('./streets.js').cityPlan>} plan
+ * @param {(site:Site)=>void} [more] 地標也用同一批網格（量體、混凝土、金屬、燈），少畫幾次
+ * @returns {{cars:any[], pools:any[], plazas:any[]}} 停車塔裡的車、地上的光池、留給街道種樹的廣場
+ */
+export function buildBuildings(ctx, plan, more) {
+  const { THREE, q, group, tick } = ctx;
+  const site = new Site(ctx);
+  const reach = q.detail > 1 ? 720 : q.pbr ? 560 : 360;
+  for (const lot of plan.lots) BUILD[lot.kind](site, lot, lot.dist < reach);
+  more?.(site);
+
+  // 量體：每種形狀一個 InstancedMesh，共用立面材質
+  const facade = facadeMaterial(ctx);
+  const dummy = new THREE.Object3D();
+  for (const shape of ['box', 'cyl', 'wedge', 'vault']) {
+    const list = site.masses.filter((b) => b.shape === shape);
+    if (!list.length) continue;
+    const geo = shapeGeometry(THREE, shape);
+    const a = new Float32Array(list.length * 4);
+    const b = new Float32Array(list.length * 4);
+    const mesh = new THREE.InstancedMesh(geo, facade, list.length);
+    const c = new THREE.Color();
+    list.forEach((o, i) => {
+      const [x, z] = toWorld(o.u, o.v);
+      dummy.position.set(x, o.y, z);
+      dummy.rotation.set(0, -GRID.angle, 0);
+      dummy.scale.set(o.du, o.h, o.dv);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      mesh.setColorAt(i, c.set(o.color));
+      a.set(o.style, i * 4);
+      b.set(o.style2, i * 4);
+    });
+    geo.setAttribute('aFacade', new THREE.InstancedBufferAttribute(a, 4));
+    geo.setAttribute('aFacade2', new THREE.InstancedBufferAttribute(b, 4));
+    mesh.name = shape === 'box' ? 'city' : `city-${shape}`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+
+  // 細部：各一個合併網格
+  site.concrete.mesh(group, surface(ctx, 'concrete'), 'city-concrete');
+  site.metal.mesh(group, surface(ctx, 'metal'), 'city-metal');
+  site.dark.mesh(group, surface(ctx, 'smooth', { color: 0x666666 }), 'city-dark', false);
+  site.paint.mesh(group, surface(ctx, 'painted', { side: THREE.DoubleSide }), 'city-paint', false);
+  site.glow.mesh(group, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 'city-lights', false);
+  const atlas = signAtlas(THREE);
+  site.signs.mesh(group, new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, toneMapped: false, color: atlas ? 0xd8d8d8 : 0xb05a50 }), 'shop-signs', false);
+  const screens = site.screens.mesh(group, ledMaterial(ctx), 'led-screens', false);
+  if (screens) screens.geometry.setAttribute('aScreen', new THREE.Float32BufferAttribute(site.screenIds, 2));
+
+  // 陽台、冷氣、曬衣、水塔
+  const solid = surface(ctx, 'concrete');
+  for (const [geo, list, name, mat] of [[balconyGeo(THREE), site.balconies, 'balconies', solid], [acGeo(THREE), site.ac, 'aircon', surface(ctx, 'painted')], [laundryGeo(THREE), site.laundry, 'laundry', surface(ctx, 'smooth', { side: THREE.DoubleSide })], [tankGeo(THREE), site.tanks, 'water-tanks', surface(ctx, 'metal')]]) {
+    const m = scatterMesh(THREE, geo, mat, list, name, name === 'balconies');
+    if (m) group.add(m);
+  }
+
+  // 航空障礙燈：一起慢慢閃
+  if (site.beacons.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(site.beacons, 3));
+    const mat = new THREE.PointsMaterial({ color: 0xff2a1a, size: 26, map: ctx.spot, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const points = new THREE.Points(geo, mat);
+    points.name = 'beacons';
+    group.add(points);
+    tick.push((t) => {
+      mat.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(t * 2.4)) ** 3;
+    });
+  }
+  return { cars: site.cars, pools: site.pools, plazas: site.plazas ?? [] };
+}

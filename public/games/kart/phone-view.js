@@ -73,7 +73,8 @@ export async function createPhoneView({ canvas, trackId, players, myId, cc = 150
 
   function loop(now) {
     if (!running) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const elapsed = (now - last) / 1000;
+    const dt = Math.min(0.1, elapsed);
     last = now;
     if (latest) {
       const ahead = Math.min(0.12, (now - recvAt) / 1000);
@@ -84,7 +85,7 @@ export async function createPhoneView({ canvas, trackId, players, myId, cc = 150
       if (me) updateChaseCamera(cam, me, dt, { groundAt: world.groundAt, ...lens.view });
       renderer.render(world.scene, cam);
       stats.frames++;
-      tuner.frame(dt);
+      tuner.frame(elapsed);
     }
     requestAnimationFrame(loop);
   }

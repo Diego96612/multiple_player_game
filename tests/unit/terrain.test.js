@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { RAMP, TRACKS, WORLD } from '../../public/games/kart/tracks.js';
 import {
   WATER_LEVEL, cornerStrength, fbm, groundColor, groundDistance, groundHeight, noise2, outside, rampLift, rand,
-  rideHeight, roadHeight, scatter, smooth, surfaceHeight, trackDistance, trackInfo, treePositions, waterDepth, waterLine,
+  rideHeight, ridged, roadHeight, scatter, smooth, surfaceHeight, trackDistance, trackInfo, treePositions, waterDepth, waterLine,
 } from '../../public/games/kart/terrain.js';
 
-const [bay, forest, neon, lantern] = TRACKS;
+const [bay, forest, neon, lantern, valley] = TRACKS;
 
 test('亂數和雜訊固定、在 0~1 之間、可以無縫重複', () => {
   for (let i = 0; i < 500; i++) {
@@ -49,7 +49,7 @@ test('土不會從路面冒出來，路肩緊貼著路', () => {
   }
 });
 
-test('四條賽道都有高低起伏，坡度開得上去，不同層的路離得夠遠', () => {
+test('每條賽道都有高低起伏，坡度開得上去，不同層的路離得夠遠', () => {
   for (const track of TRACKS) {
     const z = track.pts.map((p) => p.z);
     assert.ok(Math.max(...z) - Math.min(...z) > 80, `${track.id} 太平`);
@@ -154,7 +154,25 @@ test('四種主題的樹種不同，霓虹沒有樹', () => {
   assert.deepEqual([...kinds(bay)].sort(), ['leaf', 'palm']);
   assert.deepEqual([...kinds(forest)].sort(), ['leaf', 'pine']);
   assert.deepEqual([...kinds(lantern)].sort(), ['cherry', 'pine']);
+  assert.deepEqual([...kinds(valley)].sort(), ['leaf', 'pine']);
   assert.deepEqual(treePositions(neon), []);
+});
+
+test('峽谷：河從石橋底下流過，兩側是高聳的山壁，舊地圖場內地形不受脊狀碎形影響', () => {
+  const bridge = valley.pts[Math.floor((valley.bridges[0].from + valley.bridges[0].to) / 2)];
+  assert.ok(waterDepth(valley, bridge.x, bridge.y) > 5, '橋下有河');
+  assert.ok(groundHeight(valley, bridge.x, bridge.y) < bridge.z - 20, '橋下是深谷');
+  assert.equal(valley.tunnels.length, 2);
+  assert.ok(valley.tunnels.every((t) => t.kind === 'cave'));
+  let wall = 0;
+  for (const p of valley.pts.filter((_, i) => i % 20 === 0)) {
+    for (const s of [-1, 1]) wall = Math.max(wall, groundHeight(valley, p.x + p.nx * s * 330, p.y + p.ny * s * 330) - p.z);
+  }
+  assert.ok(wall > 200, `山壁不夠高 ${wall}`);
+  for (let i = 0; i < 200; i++) {
+    const v = ridged(i * 0.137, i * 0.071);
+    assert.ok(v >= 0 && v <= 1);
+  }
 });
 
 test('地面顏色都是正常數值，高山是白的', () => {

@@ -9,7 +9,7 @@ import { randomLoadout } from '../../public/games/kart/loadout.js';
 import { surfaceHeight } from '../../public/games/kart/terrain.js';
 import {
   cameraFor, createKartScene, createChaseCamera, updateChaseCamera, labelScale, to3d,
-  tuneResolution, createResolutionTuner, setupRenderer,
+  tuneLevel, effectLevel, lowestLevel, isSoftwareRenderer, createResolutionTuner, setupRenderer,
 } from '../../public/games/kart/scene3d.js';
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
@@ -218,11 +218,13 @@ test('車子和鏡頭會跟著地形高低', () => {
 });
 
 test('自動解析度：太慢就降、有餘裕就升，不超過上下限', () => {
-  assert.ok(tuneResolution(1.5, 40, 1.5) < 1.5);
-  assert.equal(tuneResolution(0.6, 90, 1.5), 0.6);
-  assert.ok(tuneResolution(1, 10, 1.5) > 1);
-  assert.equal(tuneResolution(1.5, 10, 1.5), 1.5);
-  assert.equal(tuneResolution(1, 20, 1.5), 1);
+  const s0 = { level: 3, calm: 1, since: 10, wait: 6, rose: false };
+  const top = lowestLevel(1.5);
+  assert.ok(effectLevel(tuneLevel(s0, 40, top).level, 1.5).ratio < effectLevel(3, 1.5).ratio, '太慢就降');
+  assert.equal(effectLevel(tuneLevel({ ...s0, level: top }, 90, top).level, 1.5).ratio, 0.6, '最低 0.6');
+  assert.ok(effectLevel(tuneLevel(s0, 10, top).level, 1.5).ratio > effectLevel(3, 1.5).ratio, '有餘裕就升');
+  assert.equal(tuneLevel({ ...s0, level: 0 }, 10, top).level, 0, '最高不超過');
+  assert.equal(tuneLevel(s0, 20, top).level, 3, '普通速度不變');
 
   const applied = [];
   const tuner = createResolutionTuner(1.5, (r) => applied.push(r));
@@ -230,6 +232,26 @@ test('自動解析度：太慢就降、有餘裕就升，不超過上下限', ()
   assert.ok(applied.length >= 1);
   assert.equal(tuner.ratio, applied.at(-1));
   assert.ok(tuner.ratio < 1.5);
+});
+
+test('慢得離譜時很快就降級，切分頁回來的單次停頓不算', () => {
+  const top = lowestLevel(1.5);
+  assert.equal(tuneLevel({ level: 0, calm: 0, since: 0, wait: 6, rose: false }, 500, top).level, 3);
+  const slow = createResolutionTuner(1.5, () => {}, { effects: true });
+  for (let i = 0; i < 6; i++) slow.frame(2);
+  assert.equal(slow.ratio, 0.6, '每幀 2 秒，十幾秒內就要降到底');
+  const tab = createResolutionTuner(1.5, () => assert.fail('不該降級'), { effects: true });
+  for (let i = 0; i < 300; i++) tab.frame(i === 90 ? 40 : 1 / 60);
+  assert.equal(tab.level, 0);
+});
+
+test('認得出沒有顯示卡的電腦', () => {
+  const as = (name, ext = true) => ({ getContext: () => ({ RENDERER: 1, getExtension: () => (ext ? { UNMASKED_RENDERER_WEBGL: 2 } : null), getParameter: (k) => (k === (ext ? 2 : 1) ? name : '') }) });
+  assert.equal(isSoftwareRenderer(as('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))')), true);
+  assert.equal(isSoftwareRenderer(as('ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)')), true);
+  assert.equal(isSoftwareRenderer(as('llvmpipe (LLVM 15)', false)), true);
+  assert.equal(isSoftwareRenderer(as('ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11)')), false);
+  assert.equal(isSoftwareRenderer({}), false);
 });
 
 test('陰影只算一次，不會每一幀重算', () => {

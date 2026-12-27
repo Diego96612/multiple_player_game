@@ -1,4 +1,4 @@
-// 四條賽道的場景：東西有沒有齊、會不會擋路、手機跑不跑得動
+// 每條賽道的場景：東西有沒有齊、會不會擋路、手機跑不跑得動
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -22,12 +22,13 @@ const names = (world) => {
   return found;
 };
 
-test('四條賽道、三種畫質都能建出完整場景，每台車一個模型', () => {
+test('五條賽道、三種畫質都能建出完整場景，每台車一個模型', () => {
   const special = {
-    bay: ['water', 'lighthouse', 'palace', 'festoons', 'festoon-lights', 'ad-frames', 'palm-crowns', 'houses', 'parasols', 'buoys', 'shops', 'boat', 'liner', 'dolphin', 'gull', 'suspension', 'seawall', 'undersea', 'coral', 'fish', 'waterfall', 'balloon'],
-    forest: ['water', 'pine-crowns', 'cabin', 'tent', 'great-tree', 'festoons', 'festoon-lights', 'ad-frames', 'portal-trim', 'rocks', 'suspension', 'crystals', 'portal', 'tunnel-hill', 'mushrooms', 'flowers', 'windmill', 'fireflies', 'waterfall'],
-    neon: ['city', 'lotus-hall', 'festoon-lights', 'ad-frames', 'wheel', 'tower', 'lamps', 'rail', 'piers', 'tram', 'fireworks', 'tunnel-roof'],
-    lantern: ['water', 'temple', 'pavilion', 'pagoda', 'dragon', 'dragon-head', 'ad-frames', 'portal-trim', 'teahouses', 'windows', 'lanterns', 'sky-lanterns', 'cherry-crowns', 'stone-lanterns', 'portal', 'tunnel-lanterns', 'waterfall'],
+    bay: ['water', 'lighthouse', 'monastery', 'festoons', 'festoon-lights', 'ad-frames', 'palm-crowns', 'houses', 'parasols', 'buoys', 'shops', 'pier', 'boat', 'liner', 'dolphin', 'gull', 'suspension', 'seawall', 'undersea', 'coral', 'fish', 'waterfall', 'balloon'],
+    forest: ['water', 'pine-crowns', 'cabin', 'cabins', 'tent', 'lookout', 'festoons', 'festoon-lights', 'ad-frames', 'portal-trim', 'rocks', 'suspension', 'crystals', 'portal', 'tunnel-hill', 'flowers', 'watermill', 'waterwheel', 'boardwalk', 'fireflies', 'waterfall'],
+    neon: ['city', 'concert-hall', 'festoon-lights', 'ad-frames', 'wheel', 'tower', 'lamps', 'rail', 'piers', 'metro', 'metro-trains', 'streets', 'sidewalks', 'traffic', 'pedestrians', 'signals', 'street-trunks', 'street-crowns', 'led-screens', 'shop-signs', 'pond', 'fireworks', 'tunnel-roof'],
+    lantern: ['water', 'temple', 'temple-lanterns', 'pavilion', 'pagoda', 'ad-frames', 'portal-trim', 'teahouses', 'poles', 'lanterns', 'sky-lanterns', 'cherry-crowns', 'stone-lanterns', 'portal', 'tunnel-lanterns', 'waterfall'],
+    valley: ['water', 'waterfall', 'trestle', 'rails', 'ore-carts', 'footbridge', 'rock-arch', 'camp', 'campfire', 'boulders', 'eagles', 'stalactites', 'ore', 'light-shafts', 'portal', 'tunnel-hill', 'portal-trim', 'ad-frames'],
   };
   for (const track of TRACKS) {
     for (const quality of ['high', 'mid', 'low']) {
@@ -35,7 +36,7 @@ test('四條賽道、三種畫質都能建出完整場景，每台車一個模�
       const found = names(world);
       assert.equal(world.karts.size, 6);
       assert.ok(world.scene.fog);
-      for (const name of ['sky', 'terrain', 'asphalt', 'gantry', 'grandstand', 'crowd', 'chevrons', 'tyres', 'fence', 'barrier', 'barrier-posts', 'bridge', 'tunnel', 'pads', 'jump', 'gate', 'ad', ...special[track.id]]) {
+      for (const name of ['sky', 'terrain', 'asphalt', 'gantry', 'grandstand', 'crowd', 'chevrons', 'tyres', 'barrier', 'barrier-posts', 'bridge', 'tunnel', 'pads', 'jump', 'gate', 'ad', ...(['neon', 'valley'].includes(track.id) ? [] : ['fence']), ...special[track.id]]) {
         assert.ok(found.has(name), `${track.id} ${quality} 少了 ${name}`);
       }
       // 所有座標都是正常數字
@@ -82,7 +83,7 @@ test('路面朝上，而且沒有東西蓋在路面上', () => {
     assert.ok(down / up < 0.0002, `${track.id} 有 ${down} 面積翻面`);
     // 樹、岩石、輪胎牆、路燈的底部都在路面之外
     const m = new THREE.Matrix4();
-    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'rocks', 'bushes', 'tyres', 'lamps', 'chevrons', 'grass', 'parasols', 'fence', 'shops', 'houses', 'mushrooms', 'teahouses', 'poles', 'stone-lanterns', 'cherry-trunks']) {
+    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'rocks', 'bushes', 'tyres', 'lamps', 'chevrons', 'grass', 'parasols', 'fence', 'street-trunks', 'scooters', 'shops', 'houses', 'cabins', 'tent', 'teahouses', 'poles', 'stone-lanterns', 'cherry-trunks', 'ad-frames']) {
       for (const inst of found.get(name) ?? []) {
         for (let i = 0; i < inst.count; i++) {
           inst.getMatrixAt(i, m);
@@ -102,7 +103,7 @@ test('路燈、燈籠柱、輪胎牆和房子都在護欄外面', () => {
   const m = new THREE.Matrix4();
   for (const track of TRACKS) {
     const found = names(worldOf(track));
-    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'tyres', 'lamps', 'shops', 'houses', 'mushrooms', 'teahouses', 'poles', 'stone-lanterns', 'cherry-trunks', 'parasols']) {
+    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'tyres', 'lamps', 'shops', 'houses', 'cabins', 'tent', 'teahouses', 'poles', 'stone-lanterns', 'cherry-trunks', 'parasols', 'ad-frames']) {
       for (const inst of found.get(name) ?? []) {
         for (let i = 0; i < inst.count; i++) {
           inst.getMatrixAt(i, m);

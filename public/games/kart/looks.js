@@ -1,0 +1,68 @@
+// 畫質等級與每種地圖的天色光線（各模組共用的設定表）
+
+/** 畫質：電視 1～2 格用 high，3 格以上用 mid，手機用 low */
+export const QUALITY = {
+  high: { pbr: true, fine: 12.5, tex: 512, small: 256, aniso: 8, shadow: 4096, farTrees: 900, tufts: 8000, detail: 2, layers: 6, crowd: 1 },
+  mid: { pbr: true, fine: 12.5, tex: 512, small: 256, aniso: 4, shadow: 4096, farTrees: 480, tufts: 3400, detail: 1, layers: 5, crowd: 1 },
+  low: { pbr: false, fine: 20, tex: 256, small: 128, aniso: 2, shadow: 2048, farTrees: 240, tufts: 1500, detail: 1, layers: 4, crowd: 0.5 },
+};
+
+/**
+ * 每種地圖開賽時的天色與光線
+ * sun 主光方向（夜晚是月亮）、moon 月亮方向（沒寫就等於 sun）、night 0 白天～1 夜晚
+ * rays 光束強度、shade 雲影深淺、bloom 泛光門檻（HDR 線性亮度）
+ */
+export const MOOD = {
+  water: {
+    zenith: 0x1f74d6, horizon: 0xc4e0f4, fog: [1000, 5800], sun: [0.55, 0.62, -0.56], sunColor: 0xfff1d6, sunPower: 3.2,
+    skyLight: 0xbfe0ff, groundLight: 0xa8a27a, ambient: 2.7, clouds: [0.5, 0.74], exposure: 1.0, night: 0,
+    rays: 0.5, shade: 0.3, bloom: 2.4,
+  },
+  trees: {
+    zenith: 0x3f78b8, horizon: 0xe6e3d2, fog: [650, 5400], sun: [-0.62, 0.5, 0.6], sunColor: 0xffe2b0, sunPower: 3.3,
+    skyLight: 0xc4dcf2, groundLight: 0x98905e, ambient: 2.6, clouds: [0.5, 0.75], exposure: 1.0, night: 0,
+    rays: 0.65, shade: 0.3, bloom: 2.4,
+  },
+  valley: {
+    zenith: 0x3a7cc8, horizon: 0xeadcc6, fog: [900, 6000], sun: [0.5, 0.66, 0.56], sunColor: 0xfff0d0, sunPower: 3.4,
+    skyLight: 0xc6dcf0, groundLight: 0xb07a58, ambient: 2.6, clouds: [0.54, 0.78], exposure: 1.0, night: 0,
+    rays: 0.55, shade: 0.28, bloom: 2.4,
+  },
+  neon: {
+    zenith: 0x081638, horizon: 0x35405e, fog: [450, 4400], sun: [0.4, 0.62, -0.68], sunColor: 0xb8c4dc, sunPower: 1.4,
+    skyLight: 0x8a9ab4, groundLight: 0x6a5a48, ambient: 2.6, clouds: [0.52, 0.85], exposure: 1.15, night: 1,
+    rays: 0.12, shade: 0, bloom: 0.8,
+  },
+  lantern: {
+    zenith: 0x27326c, horizon: 0xd88a62, fog: [600, 4600], sun: [-0.8, 0.1, -0.6], moon: [0.62, -0.08, -0.78], sunColor: 0xffa862, sunPower: 2.4,
+    skyLight: 0xc0a8d8, groundLight: 0xb0683c, ambient: 2.9, clouds: [0.5, 0.8], exposure: 1.06, night: 0.25,
+    rays: 0.85, shade: 0.12, bloom: 1.3,
+  },
+};
+
+/**
+ * 比賽中光影變化的終點（約 4 分鐘走到，之後平順折返）；沒寫的欄位維持 MOOD 的值
+ * 白天圖：上午 → 偏金色的午後；山城：黃昏 → 夜；城市：夜景，月亮移動、雲變多
+ */
+export const MOOD_END = {
+  water: {
+    zenith: 0x3871bc, horizon: 0xf0dcc0, sun: [0.8, 0.34, -0.5], sunColor: 0xffc98e, sunPower: 3.0,
+    skyLight: 0xc8d4e8, groundLight: 0xb4946a, ambient: 2.45, exposure: 1.04, rays: 0.75, bloom: 2.2,
+  },
+  trees: {
+    zenith: 0x3c6aa8, horizon: 0xf0d6b4, sun: [-0.45, 0.32, 0.83], sunColor: 0xffc684, sunPower: 3.1,
+    skyLight: 0xcbd2e2, groundLight: 0xa48a58, ambient: 2.4, clouds: [0.47, 0.73], exposure: 1.04, rays: 0.9, bloom: 2.2,
+  },
+  valley: {
+    zenith: 0x3a6fb5, horizon: 0xf2d2ac, sun: [0.76, 0.36, 0.54], sunColor: 0xffc88a, sunPower: 3.2,
+    skyLight: 0xcdd4e4, groundLight: 0xc07a50, ambient: 2.4, exposure: 1.04, rays: 0.8, bloom: 2.2,
+  },
+  neon: {
+    zenith: 0x0b1a40, horizon: 0x4a4560, sun: [-0.32, 0.7, -0.64], sunColor: 0xbcc6dc, clouds: [0.44, 0.78], exposure: 1.12,
+  },
+  lantern: {
+    zenith: 0x0c1440, horizon: 0x6a3a62, sun: [-0.86, -0.16, -0.48], moon: [0.42, 0.55, -0.72], sunColor: 0xaab8ff, sunPower: 1.5,
+    skyLight: 0xb0a2e0, groundLight: 0x9c5a3a, ambient: 3.1, clouds: [0.5, 0.8], exposure: 1.14, night: 1,
+    rays: 0.18, shade: 0, bloom: 0.85,
+  },
+};

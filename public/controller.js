@@ -4,6 +4,7 @@ import { createPhoneView } from './games/kart/phone-view.js';
 import { STEP_NAMES } from './flow.js';
 import { CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, cleanClass, cleanLoadout, effectText, optionsOf } from './games/kart/loadout.js';
 import { LAST_PAGE } from './gear.js';
+import { installTheme, setIcon } from './pixel.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -126,7 +127,7 @@ function overlay(text) {
 }
 
 function message(icon, title, text, btn) {
-  $('msgIcon').textContent = icon;
+  setIcon($('msgIcon'), icon);
   $('msgTitle').textContent = title;
   $('msgText').textContent = text || '';
   const b = $('msgBtn');
@@ -272,7 +273,7 @@ function renderRemote({ gear, leader }) {
   $('pickTrack').hidden = !leader;
   $('pickBack').hidden = gear.at === 0;
   $('pickReuse').hidden = gear.at !== 0 || !gear.reuse;
-  $('pickOk').textContent = gear.at === LAST_PAGE ? '✓ 準備好' : '確定，下一項 ▶';
+  $('pickOk').textContent = gear.at === LAST_PAGE ? '準備好' : '確定，下一項';
 }
 
 function setupRemote() {
@@ -305,7 +306,7 @@ function renderLobby(data) {
   show('lobby');
   const cc = cleanClass(settings.cc);
   const track = data.tracks.find((t) => t.id === settings.trackId);
-  $('stepTitle').textContent = step === 'gear' ? '✓ 準備好了' : leader ? LEADER_TITLES[step] : step === 'join' ? '已加入！' : `隊長正在選${STEP_NAMES[step]}…`;
+  $('stepTitle').textContent = step === 'gear' ? '準備好了' : leader ? LEADER_TITLES[step] : step === 'join' ? '已加入！' : `隊長正在選${STEP_NAMES[step]}…`;
   $('lobbyText').textContent = step === 'gear'
     ? `${data.readyCount} / ${data.count} 人準備好了`
     : `目前 ${data.count} 位玩家${!leader && step === 'join' ? '，等待隊長開始…' : ''}`;
@@ -320,7 +321,7 @@ function renderLobby(data) {
   for (const el of document.querySelectorAll('[data-panel]')) el.hidden = el.dataset.panel !== step;
   $('backBtn').hidden = step === 'join';
   $('nextBtn').hidden = step === 'gear';
-  $('nextBtn').textContent = step === 'join' ? '到齊了，開始選 ▶' : '下一步 ▶';
+  $('nextBtn').textContent = step === 'join' ? '到齊了，開始選' : '下一步';
   $('startBtn').hidden = step !== 'gear';
   const ccBox = $('ccBtns');
   if (!ccBox.childElementCount) {
@@ -458,7 +459,7 @@ function setupPad() {
 function renderRace(d) {
   if (state.view !== 'pad') show('pad');
   if (d.finished) {
-    $('rankText').textContent = `🏁 第 ${d.place} 名`;
+    $('rankText').textContent = `完賽 第 ${d.place} 名`;
   } else {
     $('rankText').textContent = `第 ${d.rank} 名 / ${d.total}`;
   }
@@ -467,15 +468,15 @@ function renderRace(d) {
   itemBtn.classList.toggle('ready', !!d.item);
   itemBtn.classList.toggle('rolling', !!d.rolling);
   const iconOf = (id) => (id && Object.hasOwn(ITEMS, id) ? ITEMS[id].icon : '');
-  $('itemIcon').textContent = iconOf(d.item) || (d.rolling ? '🎲' : '－');
+  setIcon($('itemIcon'), iconOf(d.item) || (d.rolling ? 'question' : ''));
   $('itemName').textContent = d.item ? d.itemName : d.rolling ? '抽道具中…' : '道具';
   // 備用道具（右下角）、目前道具剩幾次（右上角）、收集到的能量晶片
-  $('itemSpare').textContent = iconOf(d.spare);
+  setIcon($('itemSpare'), iconOf(d.spare));
   $('itemSpare').hidden = !iconOf(d.spare);
   $('itemSpare').title = d.spare ? d.spareName || '' : '';
   $('itemCount').textContent = d.count > 1 ? `×${d.count}` : '';
   $('itemCount').hidden = !(d.count > 1);
-  $('coinText').textContent = `🔋 ${d.coins || 0}`;
+  $('coinText').textContent = String(d.coins || 0);
   const drift = $('driftBtn');
   drift.classList.remove('lv0', 'lv1', 'lv2');
   if (d.drift >= 0) drift.classList.add(`lv${d.drift}`);
@@ -483,7 +484,7 @@ function renderRace(d) {
 
 function bigCount(text, ms = 800) {
   const el = $('bigCount');
-  el.textContent = text;
+  el.firstElementChild.textContent = text;
   el.hidden = false;
   clearTimeout(bigCount.t);
   bigCount.t = setTimeout(() => {
@@ -523,11 +524,10 @@ function onGameMessage(d) {
       buzz(d.ms);
       break;
     case 'spectate':
-      message('👀', '比賽進行中', '看大螢幕觀戰，下一場就能上場！');
+      message('eye', '比賽進行中', '看大螢幕觀戰，下一場就能上場！');
       break;
     case 'results': {
-      const medal = ['🥇', '🥈', '🥉'][d.place - 1] || '🏁';
-      message(medal, `第 ${d.place} 名`, d.finished ? `共 ${d.total} 台車` : `沒來得及完賽，共 ${d.total} 台車`);
+      message(d.place <= 3 ? 'trophy' : 'flag', `第 ${d.place} 名`, d.finished ? `共 ${d.total} 台車` : `沒來得及完賽，共 ${d.total} 台車`);
       break;
     }
     case 'results-leader':
@@ -565,7 +565,7 @@ function connect() {
         $('meName').textContent = msg.player.name;
         overlay(msg.screenOnline ? '' : '主畫面離線中，等它回來…');
         sendLoadout();
-        if (state.view === 'join') message('⏳', '已加入！', '等待主畫面…');
+        if (state.view === 'join') message('hourglass', '已加入！', '等待主畫面…');
         break;
       case 'msg':
         onGameMessage(msg.data);
@@ -586,12 +586,12 @@ function connect() {
         state.stopped = true;
         tab.room = '';
         overlay('');
-        message('👋', '房間已關閉', '主畫面已經離開，重新掃描新的 QR Code 就能再加入');
+        message('wifi', '房間已關閉', '主畫面已經離開，重新掃描新的 QR Code 就能再加入');
         break;
       case 'replaced':
         state.stopped = true;
         overlay('');
-        message('📱', '已在其他分頁連線', '這支手機在別的分頁開了手把', { label: '改用這個分頁', onClick: () => { state.stopped = false; connect(); } });
+        message('phone', '已在其他分頁連線', '這支手機在別的分頁開了手把', { label: '改用這個分頁', onClick: () => { state.stopped = false; connect(); } });
         break;
       default:
         break;
@@ -615,6 +615,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+installTheme();
 setupJoin();
 setupLobby();
 setupRemote();

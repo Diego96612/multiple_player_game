@@ -1,0 +1,489 @@
+// 植物：樹（近景、中景、遠景三級）、灌木、草、花、石頭與倒木，依地圖種上去；風與葉子的背光都在這裡接到材質
+import { WORLD } from './tracks.js';
+import { SHOULDER, clamp01, fbm, groundColor, groundHeight, lerp, outside, rand, scatter, smooth, trackDistance, trackInfo, treePositions, waterLine } from './terrain.js';
+import * as tex from './textures.js';
+import * as plant from './plants.js';
+import { chain, material } from './materials.js';
+import { instances, pick } from './parts.js';
+
+/** 風：沿著風向的行波加上細碎的顫動；aFlex 是頂點的擺動量（枝梢最大、樹幹幾乎是 0） */
+const WIND = `
+  #ifdef USE_INSTANCING
+    vec3 wRoot = instanceMatrix[ 3 ].xyz;
+  #else
+    vec3 wRoot = vec3( 0.0 );
+  #endif
+  float wPhase = wRoot.x * 0.0118 + wRoot.z * 0.0069 - uTime * 1.55;
+  float wGust = sin( wPhase ) * 0.6 + sin( wPhase * 2.3 + 1.7 ) * 0.25 + 0.35;
+  float wFlutter = sin( uTime * 4.6 + dot( position, vec3( 0.31, 0.17, 0.27 ) ) + wRoot.x );
+  float wAmt = aFlex * uAmp;
+  transformed.xz += wAmt * ( vec2( 0.86, 0.51 ) * wGust * 1.7 + vec2( 0.4, -0.7 ) * wFlutter * 0.4 );
+  transformed.y -= wAmt * abs( wGust ) * 0.2;`;
+
+/**
+ * 讓材質會被風吹；trans > 0 時葉子有背光透光（太陽在葉子後面時整片透亮）
+ * @param {{amp?:number, trans?:number, outward?:boolean}} o outward：雙面的葉叢兩面都用往外撐的法線，不要翻面
+ */
+function windy(material3, clock, { amp = 1, trans = 0, outward = false } = {}) {
+  return chain(material3, `wind${trans ? 't' : ''}${outward ? 'o' : ''}`, (shader) => {
+    shader.uniforms.uTime = clock;
+    shader.uniforms.uAmp = { value: amp };
+    shader.uniforms.uTrans = { value: trans };
+    shader.vertexShader = `attribute float aFlex;\nuniform float uTime;\nuniform float uAmp;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\n${WIND}`);
+    let frag = `uniform float uTrans;\n${shader.fragmentShader}`;
+    if (outward) frag = frag.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize( vNormal );');
+    if (trans) {
+      frag = frag.replace('#include <opaque_fragment>', `
+        #if NUM_DIR_LIGHTS > 0
+          float back = pow( clamp( dot( directionalLights[ 0 ].direction, - normalize( vViewPosition ) ), 0.0, 1.0 ), 3.0 );
+          outgoingLight += diffuseColor.rgb * directionalLights[ 0 ].color * back * uTrans;
+        #endif
+        #include <opaque_fragment>`);
+    }
+    shader.fragmentShader = frag;
+  });
+}
+
+/** 畫質分級：0 手機、1 中、2 高 */
+const tierOf = (q) => (q.crowd < 1 ? 0 : q.detail >= 2 ? 2 : 1);
+
+/**
+ * 這張地圖的植物材料與模型（只建一次，放在 ctx.plants）
+ * @param {{THREE:any,q:any,clock:{value:number}}} ctx
+ */
+export function plantKit(ctx) {
+  if (ctx.plants) return ctx.plants;
+  const { THREE, q, clock } = ctx;
+  const tier = tierOf(q);
+  const atlas = q.small * 2;
+  const textures = {};
+  const mats = {};
+  const geos = new Map();
+  const k = {
+    tier,
+    geo: (key, make) => {
+      if (!geos.has(key)) geos.set(key, make());
+      return geos.get(key);
+    },
+    map: (name, size) => (textures[name] ??= tex[name](THREE, size ?? atlas)),
+    /** 鏤空葉片的材質：灰階貼圖乘上實例顏色，背光透光，風吹 */
+    leaf: (name, map, { trans = 0.45, amp = 1, emissive } = {}) => {
+      if (!mats[name]) {
+        const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, ...(emissive ? { emissive } : {}) });
+        mats[name] = windy(m, clock, { amp, trans, outward: true });
+      }
+      return mats[name];
+    },
+    /** 沒有貼圖、只靠頂點色的葉片（龍舌蘭） */
+    plain: (name, amp = 0.4) => (mats[name] ??= windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), clock, { amp, trans: 0.2, outward: true })),
+    bark: () => {
+      if (!mats.bark) mats.bark = windy(material(ctx, 'bark', { own: true }), clock, { amp: 1 });
+      return mats.bark;
+    },
+  };
+  ctx.plants = k;
+  return k;
+}
+
+/** 依地圖與樹種決定外觀：葉色、實際高度比例 */
+const LOOK = {
+  water: {
+    leaf: { species: 'broad', tones: [0x7ba142, 0x68933c, 0x8fae4c, 0x5c8a3e], h: 3.9 },
+    palm: { species: 'palm', tones: [0x7fa844, 0x93b04a, 0x6b9a40], h: 4.4 },
+    pine: { species: 'pine', tones: [0x5f8f4a, 0x4a7a5a, 0x7f9a48, 0x6c9a50], h: 5.4 },
+    cherry: { species: 'cherry', tones: [0xffc2d8, 0xffa8c8, 0xffd6e4], h: 3.6 },
+  },
+  trees: {
+    leaf: { species: 'broad', tones: [0x7f9a3c, 0x93a03c, 0xc49a35, 0x6d8c3a, 0xb8702c], h: 4.1 },
+    pine: { species: 'pine', tones: [0x5f8f4a, 0x4a7a5a, 0x7f9a48, 0x3f6f50, 0x6c9a50, 0x8aa04a, 0x4f7f45, 0x5a8a6a], h: 6.2 },
+    palm: { species: 'palm', tones: [0x7fa844], h: 4.4 },
+    cherry: { species: 'cherry', tones: [0xffc2d8], h: 3.6 },
+  },
+  lantern: {
+    leaf: { species: 'broad', tones: [0x7ba142, 0x68933c, 0x8fae4c], h: 3.9 },
+    pine: { species: 'pine', tones: [0x5f8f4a, 0x4a7a5a, 0x7f9a48, 0x3f6f50, 0x6c9a50, 0x578052], h: 5.6 },
+    cherry: { species: 'cherry', tones: [0xffc2d8, 0xffa8c8, 0xffd6e4, 0xf78fb4], h: 3.7 },
+    palm: { species: 'palm', tones: [0x7fa844], h: 4.4 },
+  },
+  valley: {
+    leaf: { species: 'scrub', tones: [0x9aa86a, 0x8a9a5c, 0xa3a870], h: 3.3 },
+    pine: { species: 'scrub', tones: [0x8a9a5c, 0x7c9054, 0x95a266], h: 3.2, alt: { species: 'pine', tones: [0x56713f, 0x4b6a3c, 0x62793f], h: 4.6, odds: 0.4 } },
+    palm: { species: 'palm', tones: [0x7fa844], h: 4.4 },
+    cherry: { species: 'scrub', tones: [0x7d8a52], h: 3.3 },
+  },
+};
+/** 沒有登記的地圖用海灣的設定 */
+const looks = (deco) => LOOK[deco] ?? LOOK.water;
+
+/** 各樹種（模型高 100 時）樹冠的最大半徑 */
+const CROWN = { pine: 38, broad: 52, cherry: 52, street: 34, palm: 42, scrub: 26, dead: 36 };
+
+function buildTrees(ctx, inner, far) {
+  const { THREE, track, q, group } = ctx;
+  const k = plantKit(ctx);
+  const { tier } = k;
+  const { half } = trackInfo(track);
+  const look = looks(track.theme.deco);
+  const near = [70, 70, 118][tier];
+  const edge = (t) => trackDistance(track, t.x, t.y).d - half;
+  const place = (t, i, outer) => {
+    const r = rand(i, outer ? 401 : 402);
+    return {
+      x: t.x, y: t.y, h: groundHeight(track, t.x, t.y) - 1, rot: r * 6.28, k: r, id: i, kind: t.kind, r: t.r, outer,
+      wide: 0.9 + rand(i, 403) * 0.28, tilt: (rand(i, 405) - 0.5) * 0.05, tiltX: (rand(i, 406) - 0.5) * 0.05, edge: outer ? 1e4 : edge(t),
+    };
+  };
+  const all = [...inner.map((t, i) => place(t, i, false)), ...far.map((t, i) => place(t, i + 5000, true))];
+  const groups = new Map();
+  for (const t of all) {
+    let spec = look[t.kind] ?? look.leaf;
+    if (spec.alt && rand(t.id, 407) < spec.alt.odds) spec = spec.alt;
+    const lod = t.outer ? (spec.species === 'palm' ? 1 : 2) : t.edge < near ? 0 : 1;
+    const variant = Math.floor(rand(t.id, 404) * 3) % (lod === 0 ? 3 : 2);
+    const key = `${t.kind}|${spec.species}|${lod}|${variant}`;
+    if (!groups.has(key)) groups.set(key, { kind: t.kind, spec, lod, variant, list: [] });
+    // 近景的針葉樹縮小，樹冠半徑不超過「樹到護欄」的距離，枝條才不會伸進護欄內
+    const conifer = spec.species === 'pine';
+    const size = (t.r * spec.h * (conifer && !t.outer && t.edge < 170 ? 0.8 : 1)) / 100;
+    const reach = t.outer ? 1e4 : t.edge - SHOULDER - 3;
+    const wide = Math.max(0.45, Math.min(t.wide, reach / (CROWN[spec.species] * size)));
+    groups.get(key).list.push({ ...t, size, wide, tint: rand(t.id, 408) });
+  }
+  const leafMat = (species) => {
+    if (species === 'pine' || species === 'scrub') return k.leaf('needles', k.map('needles', q.small), { trans: 0.35 });
+    if (species === 'palm') return k.leaf('frond', k.map('frond', q.small), { trans: 0.3, amp: 1.6 });
+    if (species === 'cherry') return k.leaf('blossom', k.map('blossoms'), { trans: 0.45, emissive: track.theme.deco === 'lantern' ? 0x4a1c30 : undefined });
+    return k.leaf('leaves', k.map('leaves'), { trans: 0.5 });
+  };
+  for (const g of groups.values()) {
+    const { kind, spec, lod, variant, list } = g;
+    const tone = (t) => pick(spec.tones, t.tint);
+    if (lod === 2) {
+      const mat = k.leaf('far', k.map('treeShapes', q.small), { trans: 0.2, amp: 0.8 });
+      const conifer = spec.species === 'pine' || spec.species === 'scrub';
+      const geo = k.geo(`far|${conifer}`, () => plant.farTree(THREE, conifer ? 'pine' : 'broad'));
+      group.add(instances(THREE, geo, mat, list, { color: tone, shadow: false, name: `${kind}-far` }));
+      continue;
+    }
+    const model = k.geo(`${spec.species}|${variant}|${lod}`, () => plant.tree(THREE, spec.species, variant, lod, tier));
+    if (model.wood) group.add(instances(THREE, model.wood, k.bark(), list, { name: `${kind}-trunks`, color: spec.species === 'palm' || spec.species === 'dead' ? undefined : (t) => pick([0xffffff, 0xe8e2da, 0xf2ece4], t.k) }));
+    if (model.leaf) group.add(instances(THREE, model.leaf, leafMat(spec.species), list, { color: tone, name: `${kind}-crowns` }));
+  }
+}
+
+/** 稀疏的枯樹與倒下的樹（不佔 2D 物理，純裝飾） */
+function buildSnags(ctx, count) {
+  const { THREE, track, q, group } = ctx;
+  const k = plantKit(ctx);
+  const spots = scatter(track, { seed: 600, count: Math.round(count * q.crowd * 4), clear: 60, box: [-200, -200, WORLD.w + 200, WORLD.h + 200] }).slice(0, Math.round(count * q.crowd));
+  const list = spots.map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: p.k * 6.28, size: (0.4 + rand(i, 601) * 0.4) * 0.9, wide: 0.9 + rand(i, 602) * 0.3 }));
+  for (let v = 0; v < 2; v++) {
+    const model = k.geo(`dead|${v}`, () => plant.tree(THREE, 'dead', v, 0, k.tier));
+    group.add(instances(THREE, model.wood, k.bark(), list.filter((_, i) => i % 2 === v), { name: 'dead-trunks', color: () => 0xffffff }));
+  }
+}
+
+/** 峽谷的峭壁上長不住草木：兩側 7 單位內高低差太大就不種 */
+function tooSteep(track, x, y) {
+  if (track.theme.deco !== 'valley') return false;
+  return Math.hypot(groundHeight(track, x + 7, y) - groundHeight(track, x - 7, y), groundHeight(track, x, y + 7) - groundHeight(track, x, y - 7)) > 12;
+}
+
+/** 一個個在固定位置的散布點，附上地形高度 */
+function sites(ctx, seed, count, { clear = 40, test, dry } = {}) {
+  const { track, q } = ctx;
+  return scatter(track, { seed, count: Math.round(count * q.crowd), clear, dry, test, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
+    .filter((p) => !tooSteep(track, p.x, p.y))
+    .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6.28 }));
+}
+
+function buildUndergrowth(ctx) {
+  const { THREE, track, q, clock, group } = ctx;
+  const k = plantKit(ctx);
+  const { tier } = k;
+  const deco = track.theme.deco;
+  const { half, corner } = trackInfo(track);
+  const n = track.pts.length;
+  const color = new THREE.Color();
+  const straw = deco === 'valley' ? [0.62, 0.52, 0.32] : [0.78, 0.66, 0.4];
+  /** 草的顏色：跟著地面的顏色走，乾的地方偏稻草色 */
+  const grassTone = (p) => {
+    const [r, g, b] = groundColor(track, p.x, p.y, p.h + 1, { d: p.d, index: p.index });
+    const v = 0.95 + p.k * 0.4;
+    const dry = p.dry ?? 0;
+    return color.setRGB(clamp01(lerp((r / 255) * v, straw[0] * v, dry * 0.8)), clamp01(lerp((g / 255) * v, straw[1] * v, dry * 0.8)), clamp01(lerp((b / 255) * v, straw[2] * v, dry * 0.8)), THREE.SRGBColorSpace).getHex();
+  };
+  const dryness = (x, y) => (deco === 'valley' ? 0.95 : smooth(0.56, 0.72, fbm(x / 240, y / 240, 3, 610)) * (deco === 'trees' ? 0.4 : 1));
+
+  // 草：路邊最密（護欄外側），往外一片一片地分布，不是平均撒
+  const cells = [[], [], [], []];
+  const flowers = [[], [], [], []];
+  const total = Math.round(q.tufts * (deco === 'valley' ? 0.45 : 1.3) * [1, 0.3, 5][tier]);
+  for (let i = 0; i < total; i++) {
+    const at = Math.floor(rand(i, 501) * n);
+    const p = track.pts[at];
+    if (p.wall) continue;
+    const side = rand(i, 502) < 0.5 ? -1 : 1;
+    const off = half + 6 + rand(i, 503) ** 1.5 * 170;
+    if (side === -Math.sign(corner[at]) && Math.abs(corner[at]) > 0.35 && off < half + 88) continue;
+    const x = p.x + p.nx * off * side + (rand(i, 504) - 0.5) * 14;
+    const y = p.y + p.ny * off * side + (rand(i, 505) - 0.5) * 14;
+    const near = trackDistance(track, x, y);
+    if (near.d < half + 6 || waterLine(track, x, y) > -14 || near.index !== undefined && track.pts[near.index].wall) continue;
+    // 成片：雜訊高的地方長得密，護欄外側保底比較密；護欄裡面（路緣到欄杆）只有零星幾叢
+    const patch = fbm(x / 130, y / 130, 3, 530);
+    const rail = near.d - half;
+    const keep = rail < SHOULDER ? 0.22 : lerp(0.2, 1, smooth(0.38, 0.62, patch)) * lerp(1, 0.45, smooth(SHOULDER + 40, SHOULDER + 170, rail));
+    if (rand(i, 509) > keep || tooSteep(track, x, y)) continue;
+    const h = groundHeight(track, x, y) - 0.3;
+    const s = waterLine(track, x, y);
+    const base = { x, y, h, d: near.d, index: near.index, k: rand(i, 506), rot: rand(i, 507) * 6.28, dry: dryness(x, y), tilt: (rand(i, 510) - 0.5) * 0.25, tiltX: (rand(i, 511) - 0.5) * 0.25 };
+    const r = rand(i, 512);
+    // 海邊的高草叢、成片的野花
+    const wild = fbm(x / 110, y / 110, 3, 531);
+    if (wild > 0.64 && r < 0.45 && deco !== 'valley') {
+      flowers[Math.floor(rand(i, 513) * 4)].push({ ...base, size: 7 + base.k * 7 });
+      continue;
+    }
+    let cell = r < 0.5 ? 0 : r < 0.75 ? 1 : r < 0.92 ? 2 : deco === 'lantern' || deco === 'valley' ? 3 : 0;
+    if (deco === 'water' && s > -120) cell = r < 0.7 ? 2 : 3;
+    cells[cell].push({ ...base, size: (cell === 3 ? 22 : cell === 2 ? 14 : cell === 1 ? 8 : 11) * (0.75 + base.k * 0.6) });
+  }
+  const grassMat = k.leaf('grass', k.map('grassBlades'), { trans: 0.25, amp: 0.2 });
+  cells.forEach((list, cell) => {
+    if (!list.length) return;
+    const mesh = instances(THREE, k.geo(`tuft${cell}`, () => plant.tuft(THREE, cell)), grassMat, list, { color: grassTone, shadow: false, name: 'grass' });
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  });
+  const flowerMat = k.leaf('flowers', k.map('wildflowers'), { trans: 0.15, amp: 0.2 });
+  flowers.forEach((list, cell) => {
+    if (list.length) group.add(instances(THREE, k.geo(`flower${cell}`, () => plant.flowerTuft(THREE, cell)), flowerMat, list, { color: () => 0xffffff, shadow: false, name: 'wildflowers' }));
+  });
+
+  // 灌木、蕨、乾灌木與其他叢生植物
+  const bush = (species, variant) => k.geo(`${species}|${variant}`, () => plant.shrub(THREE, species, variant, tier));
+  const putShrub = (species, list, { leafMat, bloomMat, tone, shadow = true, name }) => {
+    for (let v = 0; v < 3; v++) {
+      const part = list.filter((_, i) => i % 3 === v);
+      if (!part.length) continue;
+      const model = bush(species, v);
+      if (model.wood) group.add(instances(THREE, model.wood, k.bark(), part, { name: `${name}-stems`, shadow, color: () => 0xffffff }));
+      if (model.leaf) group.add(instances(THREE, model.leaf, leafMat, part, { color: tone, shadow, name }));
+      if (model.bloom) group.add(instances(THREE, model.bloom, bloomMat, part, { color: () => 0xe8408f, shadow: false, name: `${name}-bloom` }));
+    }
+  };
+  const green = {
+    water: [0x86ad4e, 0x74a047, 0x9ab85a], trees: [0x7d9a48, 0x97a04a, 0x6a8a44], lantern: [0x6d9a46, 0x7fa84e, 0x5d8a40], valley: [0x7a8a56, 0x8b8f5c],
+  }[deco] ?? [0x86ad4e];
+  const leafMat = k.leaf('leaves', k.map('leaves'), { trans: 0.5 });
+  const plantMat = k.leaf('plants', k.map('plantCards'), { trans: 0.3, amp: 1.5 });
+  const count = { water: 240, trees: 360, lantern: 260, valley: 50 }[deco] ?? 240;
+  const bushes = sites(ctx, 520, count, { clear: 40 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.9, h: p.h - 0.5 }));
+  putShrub('round', bushes, { leafMat, tone: (p) => pick(green, p.k), name: 'bushes' });
+
+  if (deco === 'trees') {
+    putShrub('fern', sites(ctx, 540, 300, { clear: 34 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.7, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'ferns', shadow: false });
+    buildFloor(ctx);
+  } else if (deco === 'water') {
+    putShrub('bougainvillea', sites(ctx, 550, 42, { clear: 52, test: (p) => p.d < half + 240 }).map((p) => ({ ...p, size: 1 + p.k * 0.8, h: p.h - 0.3 })), { leafMat, bloomMat: k.leaf('bloom', k.map('blossoms'), { trans: 0.5 }), tone: () => 0x6f9a44, name: 'bougainvillea' });
+    putShrub('agave', sites(ctx, 560, 64, { clear: 40, test: (p) => p.s > -170 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: k.plain('agave'), tone: (p) => pick([0xffffff, 0xe9f2ec], p.k), name: 'agave', shadow: true });
+  } else if (deco === 'lantern') {
+    putShrub('bamboo', sites(ctx, 570, 40, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo' });
+    buildPetals(ctx);
+  } else if (deco === 'valley') {
+    putShrub('sage', sites(ctx, 580, 130, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'sage', shadow: false });
+    putShrub('dry', sites(ctx, 590, 150, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.9, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xd9c9a0, 0xc2ad7d, 0xe0d2ad], p.k), name: 'dry-shrubs', shadow: false });
+  }
+  if (deco === 'trees' || deco === 'valley') buildSnags(ctx, deco === 'valley' ? 40 : 24);
+  buildRocks(ctx);
+}
+
+/** 石頭：脊狀雜訊雕出稜角的大石頭，周圍散著幾顆小的，半埋在土裡 */
+function buildRocks(ctx) {
+  const { THREE, track, group } = ctx;
+  const k = plantKit(ctx);
+  const deco = track.theme.deco;
+  const count = { water: 70, trees: 130, lantern: 100, valley: 230 }[deco] ?? 90;
+  const spots = sites(ctx, 700, count, { clear: 40 });
+  const list = [];
+  spots.forEach((p, i) => {
+    const big = 0.45 + p.k ** 2.2 * 1.7;
+    const sink = (s) => p.h - 3.5 * s;
+    const tilt = () => ({ tilt: (rand(i, 702) - 0.5) * 0.6, tiltX: (rand(i, 703) - 0.5) * 0.6 });
+    list.push({ ...p, size: big, h: sink(big), ...tilt(), wide: 1 + rand(i, 701) * 0.3 });
+    for (let s = 0; s < 2; s++) {
+      if (rand(i, 710 + s) < 0.7) {
+        const a = rand(i, 712 + s) * 6.28;
+        const o = (11 + rand(i, 714 + s) * 9) * big;
+        const sz = big * (0.22 + rand(i, 716 + s) * 0.28);
+        const x = p.x + Math.cos(a) * o;
+        const y = p.y + Math.sin(a) * o;
+        list.push({ x, y, h: groundHeight(track, x, y) - 3.2 * sz, rot: rand(i, 718 + s) * 6.28, k: rand(i, 720 + s), size: sz, wide: 1, ...tilt() });
+      }
+    }
+  });
+  const tones = deco === 'valley' ? [0xc98a64, 0xb87654, 0xd49a70, 0xa8694a] : deco === 'water' ? [0xb2ada0, 0x9d988c, 0xc4bdad] : deco === 'lantern' ? [0x9a958a, 0x8a867c, 0xa9a396] : [0x9a958a, 0x847f76, 0xaaa496];
+  const mat = material(ctx, 'rock');
+  for (let v = 0; v < 3; v++) {
+    const part = list.filter((_, i) => i % 3 === v);
+    group.add(instances(THREE, k.geo(`rock${v}`, () => plant.rockModel(THREE, v, k.tier)), mat, part, { color: (p) => pick(tones, p.k), name: 'rocks' }));
+  }
+}
+
+/** 森林地面：倒木、樹樁和小蘑菇 */
+function buildFloor(ctx) {
+  const { THREE, track, group } = ctx;
+  const k = plantKit(ctx);
+  const bark = k.bark();
+  const logs = sites(ctx, 730, 16, { clear: 56 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.7, h: p.h + 0.4 }));
+  group.add(instances(THREE, k.geo('log', () => plant.logModel(THREE, k.tier)), bark, logs, { name: 'logs', color: () => 0xffffff }));
+  const stumps = sites(ctx, 740, 26, { clear: 44 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.9, h: p.h - 0.6 }));
+  group.add(instances(THREE, k.geo('stump', () => plant.stumpModel(THREE, k.tier)), bark, stumps, { name: 'stumps', color: () => 0xffffff }));
+  // 小蘑菇三五成叢
+  const caps = [[], [], []];
+  sites(ctx, 750, 44, { clear: 36 }).forEach((p, i) => {
+    const kind = i % 3;
+    const m = 3 + Math.floor(rand(i, 751) * 4);
+    for (let j = 0; j < m; j++) {
+      const a = rand(i * 9 + j, 752) * 6.28;
+      const o = 1 + rand(i * 9 + j, 753) * 5;
+      const x = p.x + Math.cos(a) * o;
+      const y = p.y + Math.sin(a) * o;
+      caps[kind].push({ x, y, h: groundHeight(track, x, y) - 0.1, rot: rand(i * 9 + j, 754) * 6.28, size: 0.7 + rand(i * 9 + j, 755) * 0.8, tilt: (rand(i * 9 + j, 756) - 0.5) * 0.3, tiltX: (rand(i * 9 + j, 757) - 0.5) * 0.3 });
+    }
+  });
+  const mat = windy(new THREE.MeshLambertMaterial({ vertexColors: true }), ctx.clock, { amp: 0.3 });
+  caps.forEach((list, v) => {
+    if (list.length) group.add(instances(THREE, k.geo(`mush${v}`, () => plant.mushroomModel(THREE, v)), mat, list, { name: 'toadstools', color: () => 0xffffff, shadow: false }));
+  });
+}
+
+/** 櫻花落瓣：一小群粉白的點，從高處慢慢飄下來（輕量粒子） */
+function buildPetals(ctx) {
+  const { THREE, track, q, clock, group } = ctx;
+  const trees = treePositions(track).filter((t) => t.kind === 'cherry');
+  if (!trees.length) return;
+  const per = q.crowd === 1 ? (q.detail >= 2 ? 14 : 8) : 5;
+  const pos = [];
+  const picks = trees.filter((_, i) => i % 3 === 0);
+  picks.forEach((t, i) => {
+    for (let j = 0; j < per; j++) {
+      const a = rand(i * 31 + j, 800) * 6.28;
+      const o = 6 + rand(i * 31 + j, 801) * t.r * 1.8;
+      const x = t.x + Math.cos(a) * o;
+      const y = t.y + Math.sin(a) * o;
+      pos.push(x, groundHeight(track, x, y) + rand(i * 31 + j, 802) * 70, y);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const size = 16;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size - 0.5;
+      const v = (y + 0.5) / size - 0.5;
+      const a = clamp01(1 - (u * u * 4.2 + v * v * 11) * 3.2);
+      data.set([255, 232, 240, a * 255], (y * size + x) * 4);
+    }
+  }
+  const map = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+  const mat = new THREE.PointsMaterial({ map, size: 2.6, sizeAttenuation: true, alphaTest: 0.35, depthWrite: true });
+  chain(mat, 'petals', (shader) => {
+    shader.uniforms.uTime = clock;
+    shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float sp = 5.0 + fract( position.x * 0.37 ) * 4.0;
+      transformed.y = mod( position.y - uTime * sp, 70.0 ) + ( position.y - mod( position.y, 70.0 ) );
+      transformed.x += sin( uTime * 0.7 + position.z * 0.3 ) * 7.0 + uTime * 2.4;
+      transformed.z += cos( uTime * 0.6 + position.x * 0.2 ) * 6.0;
+      transformed.x = mod( transformed.x - position.x, 60.0 ) - 30.0 + position.x;`);
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.name = 'petals';
+  pts.frustumCulled = false;
+  group.add(pts);
+}
+
+/** 把整張地圖的植物種上去 */
+export function buildFoliage(ctx) {
+  const { track, q, neon } = ctx;
+  if (neon) return;
+  const { deco } = track.theme;
+  const wild = deco === 'trees';
+  const far = scatter(track, {
+    seed: 410, count: q.farTrees * 5, clear: 60, box: [-1100, -1100, WORLD.w + 1100, WORLD.h + 1100],
+    test: (p) => {
+      const out = outside(p.x, p.y);
+      return out > 24 && out < 1100 && p.s < -60 && !tooSteep(track, p.x, p.y) && (wild || deco === 'valley' || fbm(p.x / 200, p.y / 200, 2, 8) > 0.5);
+    },
+  }).slice(0, wild || deco === 'valley' ? q.farTrees : Math.round(q.farTrees * 0.6)).map((p, i) => {
+    const k = rand(i, 411);
+    const kind = wild ? (k < 0.78 ? 'pine' : 'leaf') : deco === 'lantern' ? (k < 0.6 ? 'pine' : 'cherry') : deco === 'valley' ? 'pine' : p.s > -190 && p.y > 500 ? 'palm' : 'leaf';
+    return { x: p.x, y: p.y, r: 15 + p.k * 13, kind };
+  });
+  const inner = treePositions(track).filter((_, i) => q.crowd === 1 || i % 2 === 0);
+  if (inner.length || far.length) buildTrees(ctx, inner, far);
+  buildUndergrowth(ctx);
+}
+
+// ---------------------------------------------------------------- 給城市用
+
+/**
+ * 行道樹
+ * @param {any} ctx buildScenery 的 ctx
+ * @param {Array<{x:number,y:number,h:number,size:number}>} list x、y 是 2D 座標，h 是地面高度，size 是樹高（世界單位，一層樓約 30）
+ */
+export function streetTrees(ctx, list) {
+  const { THREE, group } = ctx;
+  const k = plantKit(ctx);
+  const out = [];
+  const tones = [0x6fa23f, 0x5f9a3a, 0x7fae46];
+  // 賽道邊的用完整模型，遠一點的用簡化模型
+  const near = (t) => k.tier > 1 && trackDistance(ctx.track, t.x, t.y).d < 300;
+  for (let v = 0; v < 6; v++) {
+    const lod = v < 3 ? 0 : 1;
+    const part = list.filter((t, i) => i % 3 === v % 3 && near(t) === !lod).map((t, i) => ({ ...t, rot: rand(i + v * 99, 900) * 6.28, size: (t.size ?? 50) / 100, k: rand(i + v * 99, 901) }));
+    if (!part.length) continue;
+    const model = k.geo(`street|${v}`, () => plant.tree(THREE, 'street', v % 3, lod, k.tier));
+    out.push(instances(THREE, model.wood, k.bark(), part, { name: 'street-trunks', color: () => 0xffffff }));
+    out.push(instances(THREE, model.leaf, k.leaf('leaves', k.map('leaves'), { trans: 0.5 }), part, { name: 'street-crowns', color: (t) => pick(tones, t.k) }));
+  }
+  for (const m of out) group.add(m);
+  return out;
+}
+
+/**
+ * 樹籬（長約 24、高約 9 的綠牆，size 是倍率）
+ * @param {Array<{x:number,y:number,h:number,rot?:number,size?:number}>} list
+ */
+export function hedges(ctx, list) {
+  const { THREE, group } = ctx;
+  const k = plantKit(ctx);
+  const model = k.geo('hedge', () => plant.hedgeModel(THREE, k.tier));
+  const solid = windy(new THREE.MeshLambertMaterial({ vertexColors: true }), ctx.clock, { amp: 0.2 });
+  const out = [
+    instances(THREE, model.wood, solid, list, { name: 'hedges', color: () => 0xffffff }),
+    instances(THREE, model.leaf, k.leaf('leaves', k.map('leaves'), { trans: 0.5 }), list, { name: 'hedge-leaves', color: (t, i) => pick([0x6f9a3e, 0x5e8c38, 0x7aa545], rand(i, 910)) }),
+  ];
+  for (const m of out) group.add(m);
+  return out;
+}
+
+/**
+ * 植栽箱（箱子長 16、寬 6、高 6，上面一排小灌木）
+ * @param {Array<{x:number,y:number,h:number,rot?:number,size?:number}>} list
+ */
+export function planters(ctx, list) {
+  const { THREE, group } = ctx;
+  const k = plantKit(ctx);
+  const model = k.geo('planter', () => plant.planterModel(THREE, k.tier));
+  const out = [
+    instances(THREE, model.box, material(ctx, 'concrete'), list, { name: 'planters' }),
+    instances(THREE, model.leaf, k.leaf('leaves', k.map('leaves'), { trans: 0.5 }), list, { name: 'planter-leaves', color: (t, i) => pick([0x6f9a3e, 0x7fae46, 0x5e8c38], rand(i, 911)) }),
+  ];
+  for (const m of out) group.add(m);
+  return out;
+}
