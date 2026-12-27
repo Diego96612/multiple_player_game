@@ -1,4 +1,4 @@
-// Blender 建好的場景模型：海灣的八個模型、五條賽道的大門／龍門架／看板架與立體字都載得到，尺寸合理；高畫質場景會用到立體字，低畫質仍用畫布字
+// Blender 建好的場景模型：海灣的八個模型、天燈山城的八個模型（老街房屋、廟、塔、涼亭、石燈籠、燈籠柱）、五條賽道的大門／龍門架／看板架與立體字都載得到，尺寸合理；高畫質場景會用到立體字，低畫質仍用畫布字
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -87,4 +87,32 @@ test('高、中畫質場景的大門用立體字，低畫質（手機）仍用�
     assert.equal(letters, gates, quality);
   }
   assert.equal(count('low').letters, 0);
+});
+
+test('天燈山城的八個模型都載得到，老街房屋面數有節制', async () => {
+  await loadSceneryModels();
+  for (const name of ['oldhouse0', 'oldhouse1', 'oldhouse2', 'temple', 'pagoda', 'pavilion', 'stone-lantern', 'lantern-pole']) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+    }
+    if (name.startsWith('oldhouse')) {
+      assert.ok(triangles > 1500, `${name} 太少：${triangles}`);
+      assert.ok(triangles < 14000, `${name} 會大量複製，太多：${triangles}`);
+    }
+  }
+});
+
+test('天燈山城用高畫質建場景不丟錯，廟、塔、涼亭、老街房屋、石燈籠、燈籠柱都在', async () => {
+  await loadSceneryModels();
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const track = TRACKS.find((t) => t.theme.deco === 'lantern');
+  assert.ok(track);
+  const { scene } = createKartScene(THREE, { track, players: P, quality: 'high' });
+  const names = new Set();
+  scene.traverse((o) => names.add(o.name));
+  for (const name of ['temple', 'pagoda', 'pavilion', 'teahouses', 'stone-lanterns', 'poles']) assert.ok(names.has(name), `場景裡少了 ${name}`);
 });

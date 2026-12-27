@@ -127,13 +127,17 @@ const facing = (track, p) => {
   return Math.atan2(q.x - p.x, q.y - p.y);
 };
 
+/** 電視用 Blender 建好的模型，手機（fine 為 false）或模型沒載到時，沿用面數少的程式拼裝版 */
+function builtKit(THREE, fine, name, make) {
+  return (fine && sceneryKit(THREE, name)) || make();
+}
+
 export function buildBay(ctx) {
   const { THREE, track, q, group, put, tick, mood } = ctx;
   const fine = q.crowd === 1;
   const marks = trackInfo(track).landmarks;
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  // 電視用 Blender 建好的模型，手機（fine 為 false）沿用面數少的程式拼裝版
-  const built = (name, make) => (fine && sceneryKit(THREE, name)) || make();
+  const built = (name, make) => builtKit(THREE, fine, name, make);
 
   // 燈塔：塔頂有一道淡淡的旋轉光束
   const lightHouse = marks.find((m) => m.type === 'lighthouse');
@@ -470,30 +474,33 @@ export function buildFireworks({ THREE, group, tick, q }, spots) {
 export function buildLantern(ctx) {
   const { THREE, track, q, group, tick, lanternGeo } = ctx;
   const fine = q.crowd === 1;
+  const built = (name, make) => builtKit(THREE, fine, name, make);
   const { half, landmarks } = trackInfo(track);
   const { pts, n } = track;
   const glow = glowing(THREE);
   for (const m of landmarks) {
     if (m.type === 'temple') {
-      const o = object(ctx, templeKit(THREE, { fine }), 'temple');
+      const o = object(ctx, built('temple', () => templeKit(THREE, { fine })), 'temple');
       o.position.set(m.x, m.z, m.y);
       o.rotation.y = m.angle;
-      // 前簷下一排紅燈籠
+      // 前簷下一排紅燈籠（Blender 版的屋簷比較高也比較淺）
+      const solid = fine && sceneryKit(THREE, 'temple') !== null;
       const [c, s] = [Math.cos(m.angle), Math.sin(m.angle)];
       const lights = [];
       for (let i = 0; i < 9; i++) {
+        if (solid && i === 4) continue; // 正中間留給匾額
         const lx = -50 + i * 12.5;
-        const lz = 62;
-        lights.push({ x: m.x + lx * c + lz * s, y: m.y - lx * s + lz * c, h: m.z + 36, size: 1.1 });
+        const lz = solid ? 51 : 62;
+        lights.push({ x: m.x + lx * c + lz * s, y: m.y - lx * s + lz * c, h: m.z + (solid ? 44 : 36), size: solid ? 0.9 : 1.1 });
       }
       group.add(instances(THREE, lanternGeo, glow, lights, { shadow: false, name: 'temple-lanterns' }));
     }
     if (m.type === 'pavilion') {
-      const o = object(ctx, pavilionKit(THREE, { fine }), 'pavilion');
+      const o = object(ctx, built('pavilion', () => pavilionKit(THREE, { fine })), 'pavilion');
       o.position.set(m.x, m.z, m.y);
     }
     if (m.type === 'pagoda') {
-      const o = object(ctx, pagodaKit(THREE, { fine }), 'pagoda');
+      const o = object(ctx, built('pagoda', () => pagodaKit(THREE, { fine })), 'pagoda');
       o.position.set(m.x, m.z, m.y);
       o.rotation.y = m.angle;
     }
@@ -503,8 +510,20 @@ export function buildLantern(ctx) {
   const lots = plots(track, { seed: 850, count: 2600, clear: 58, gap: 78, max: fine ? 110 : 42, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.93 + p.k * 0.17 }));
   const palettes = [[0x9a5440, 0x8a4a38, 0xa65e46, 0x7c4234], [0xe4d8bc, 0xd8ccae, 0xd2c6b0, 0xdcd0b6], [0xd4c9b0, 0xb4bea8, 0xc8bca2, 0xc2c2b2]];
+  // Blender 版的主色：第二種換成深色木頭，第三種是紅磚色系
+  const modelPalettes = [palettes[0], [0x6a4630, 0x5a3a28, 0x74503a, 0x4e3324], [0xa65a42, 0x9a4e3a, 0xb0664a, 0x8e4836]];
   for (const style of [0, 1, 2]) {
-    place(ctx, oldHouseKit(THREE, style, { fine, night: true }), lots.filter((_, i) => i % 3 === style), { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
+    const list = lots.filter((_, i) => i % 3 === style);
+    const plain = () => oldHouseKit(THREE, style, { fine, night: true });
+    // 中畫質（多人分割）只有路邊看得清楚的房子用精緻模型，遠處沿用面數少的版本
+    const close = (p) => q.detail > 1 || p.d < 200;
+    const model = builtKit(THREE, fine, `oldhouse${style}`, () => null);
+    if (model) {
+      place(ctx, model, list.filter(close), { tint: (p) => pick(modelPalettes[style], p.k), name: 'teahouses' });
+      place(ctx, plain(), list.filter((p) => !close(p)), { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
+    } else {
+      place(ctx, plain(), list, { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
+    }
   }
 
   // 橫跨老街的燈籠串：兩側木柱拉繩，燈籠最低處離路面 100 以上
@@ -528,7 +547,7 @@ export function buildLantern(ctx) {
       }
     }
   }
-  place(ctx, lanternPoleKit(THREE), poles, { name: 'poles' });
+  place(ctx, built('lantern-pole', () => lanternPoleKit(THREE)), poles, { name: 'poles' });
   group.add(instances(THREE, lanternGeo, fadeNear(glowing(THREE)), strings, { shadow: false, name: 'lanterns' }));
   group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ropes), fadeNear(new THREE.LineBasicMaterial({ color: 0x3a1a14 }))));
   // 燈籠照在路上的暖光
@@ -567,7 +586,7 @@ export function buildLantern(ctx) {
       stones.push({ x, y, h: groundHeight(track, x, y) - 1, size: 1.1 });
     }
   }
-  place(ctx, stoneLanternKit(THREE), stones, { name: 'stone-lanterns' });
+  place(ctx, built('stone-lantern', () => stoneLanternKit(THREE)), stones, { name: 'stone-lanterns' });
 
   waterfall(ctx, [1960, 860], [1880, 760], 40);
 }

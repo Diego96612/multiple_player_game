@@ -312,7 +312,7 @@ def monastery():
         n = round(max(w, d) / 9)
         for i in range(n + 1):
             k = -0.5 + i / n
-            box("stone", 0xd2c7b0, (4.4 if w > d else d, 5, d if w > d else 4.4), (x + (k * w if w > d else 0), 26.4, z + (0 if w > d else k * d)), None, 0.6)
+            box("stone", 0xd2c7b0, (4.4 if w > d else w, 5, d if w > d else 4.4), (x + (k * w if w > d else 0), 26.4, z + (0 if w > d else k * d)), None, 0.6)
     for x, z in [(-74, -56), (74, -56), (74, 56), (-74, 56)]:
         lathe("stone", warm, [(12, 0), (10.4, 6), (9.4, 34), (11.6, 37), (11.6, 42), (0.1, 42)], (x, 4, z), 16, 0.4)
         lathe("stone", 0xf0e8d6, [(9.9, 0), (10.3, 0.8), (9.9, 1.6)], (x, 24, z), 16)

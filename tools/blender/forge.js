@@ -29,11 +29,14 @@ function findBlender() {
   return 'blender';
 }
 
-const only = process.argv.slice(2); // 只建指定車身（試做用），模型檔裡就只有這幾台
+// --scene=lantern,signs 只重建這幾個場景模型，不動車子；其他參數是車身名稱（試做用，模型檔裡就只有這幾台）
+const sceneArg = process.argv.find((a) => a.startsWith('--scene='));
+const scenes = sceneArg ? sceneArg.slice(8).split(',') : SCENES;
+for (const s of scenes) if (!SCENES.includes(s)) throw new Error(`沒有「${s}」這個場景，可用的有：${SCENES.join('、')}`);
+const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'kart-forge-'));
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
 
-run(process.execPath, [path.join(HERE, 'dump.js'), work]);
 const blender = findBlender();
 // 場景模型：有文字的大門、龍門架、看板架（尺寸依各賽道算），和各賽道的建築
 const sizes = {};
@@ -44,11 +47,12 @@ for (const t of TRACKS) {
 }
 const sizeFile = path.join(work, 'sizes.json');
 fs.writeFileSync(sizeFile, JSON.stringify(sizes));
-for (const name of SCENES) {
+for (const name of scenes) {
   run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, `${name}.py`), '--', path.join(work, `${name}.scene.json`), sizeFile]);
 }
 
-for (const script of ['cars.py', 'parts.py']) {
+if (!sceneArg) run(process.execPath, [path.join(HERE, 'dump.js'), work]);
+for (const script of sceneArg ? [] : ['cars.py', 'parts.py']) {
   run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, script), '--', work, work, ...(script === 'cars.py' ? only : [])]);
 }
 
@@ -59,7 +63,7 @@ const typed = (m) => ({
 });
 
 fs.mkdirSync(OUT, { recursive: true });
-for (const tier of ['high', 'low']) {
+for (const tier of sceneArg ? [] : ['high', 'low']) {
   const meshes = {};
   for (const f of fs.readdirSync(work).filter((n) => n.endsWith(`-${tier}.mesh.json`))) {
     for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(work, f), 'utf8')))) meshes[name] = typed(m);
@@ -68,7 +72,7 @@ for (const tier of ['high', 'low']) {
   console.log(`${FORGE_FILES[tier]}：${(size / 1024).toFixed(0)} KB`);
 }
 // 顏色直接存進「材質／遮蔽／磨損」那三格
-for (const scene of SCENES) {
+for (const scene of scenes) {
   const meshes = {};
   for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(work, `${scene}.scene.json`), 'utf8')))) {
     const channel = (k) => Uint8Array.from({ length: m.pos.length / 3 }, (_, i) => m.col[i * 3 + k]);

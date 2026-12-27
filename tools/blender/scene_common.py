@@ -7,6 +7,7 @@ import os
 import random
 import sys
 
+import bmesh
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -21,15 +22,14 @@ LITE = False  # 房子會大量複製：省掉倒角、瓦壟和拱石做疏一�
 
 def add(key, color, ob, bevel=0.0):
     if bevel and not LITE:
-        view = bpy.context.view_layer
-        view.objects.active = ob
-        mod = ob.modifiers.new("bevel", "BEVEL")
-        mod.width = bevel
-        mod.segments = 1
-        mod.limit_method = "ANGLE"
-        mod.angle_limit = math.radians(50)
-        mod.use_clamp_overlap = True
-        bpy.ops.object.modifier_apply(modifier=mod.name)
+        # 直接用 bmesh 倒角：零件有幾千個，用 bpy.ops 會每次更新整個場景，非常慢
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bm.normal_update()
+        edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(50)]
+        bmesh.ops.bevel(bm, geom=edges, offset=bevel, offset_type="OFFSET", segments=1, profile=0.5, affect="EDGES", clamp_overlap=True, material=-1)
+        bm.to_mesh(ob.data)
+        bm.free()
     parts.append((key, color, ob))
     return ob
 
@@ -238,35 +238,31 @@ def bake():
     out = {}
     for key, color, ob in parts:
         bm_key = out.setdefault(key, {"pos": [], "nor": [], "col": [], "index": [], "seen": {}})
-        view = bpy.context.view_layer
-        view.objects.active = ob
         me = ob.data
         for p in me.polygons:
             p.use_smooth = True
         me.set_sharp_from_angle(angle=math.radians(38))
-        mod = ob.modifiers.new("tri", "TRIANGULATE")
-        mod.keep_custom_normals = True
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-        me = ob.data
+        me.calc_loop_triangles()
         normals = me.corner_normals
         rgb = ((color >> 16) & 255, (color >> 8) & 255, color & 255)
-        for poly in me.polygons:
-            for li in poly.loop_indices:
+        flat = key == "glow" or ob.name.startswith("glyphs")  # 發光的東西和字不烘陰影
+        for tri in me.loop_triangles:
+            center = me.polygons[tri.polygon_index].center
+            for li in tri.loops:
                 vi = me.loops[li].vertex_index
                 co = me.vertices[vi].co
                 n = Vector(normals[li].vector)
-                # 從面的內側一點取樣：大面牆只有角落有頂點，直接在角上取樣會整面發灰
-                toward = poly.center - co
-                probe = co + toward.normalized() * min(3.0, toward.length * 0.5) if toward.length > 0.01 else co
-                k = 1.0 if key == "glow" or ob.name.startswith("glyphs") else occlusion(probe, n)  # 字不烘陰影，省時間也比較清楚
-                shaded = tuple(int(v * k) for v in rgb)
                 sk = (ob.name, vi, round(n.x, 2), round(n.y, 2), round(n.z, 2))
                 i = bm_key["seen"].get(sk)
                 if i is None:
+                    # 從面的內側一點取樣：大面牆只有角落有頂點，直接在角上取樣會整面發灰
+                    toward = center - co
+                    probe = co + toward.normalized() * min(3.0, toward.length * 0.5) if toward.length > 0.01 else co
+                    k = 1.0 if flat else occlusion(probe, n)
                     i = bm_key["seen"][sk] = len(bm_key["pos"]) // 3
                     bm_key["pos"].extend(round(v, 3) for v in co)
                     bm_key["nor"].extend(round(v, 4) for v in n)
-                    bm_key["col"].extend(shaded)
+                    bm_key["col"].extend(int(v * k) for v in rgb)
                 bm_key["index"].append(i)
     for v in out.values():
         del v["seen"]
@@ -277,7 +273,10 @@ def run(models, lite=lambda name: False):
     """逐一建模、烘焙，寫到命令列 -- 後面第一個參數指定的檔案。"""
     global LITE
     meshes = {}
+    only = [n for n in os.environ.get("KART_ONLY", "").split(",") if n]  # 試做時只建這幾個，例如 KART_ONLY=temple,pagoda
     for name, build in models.items():
+        if only and name not in only:
+            continue
         c.reset()
         parts.clear()
         LITE = lite(name)

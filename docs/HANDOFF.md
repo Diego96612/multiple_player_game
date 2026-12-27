@@ -18,7 +18,7 @@
 npm install
 npm start                 # http://localhost:8080
 npm test                  # 單元＋功能＋瀏覽器（要先有 Playwright 的 Chromium，或設 BROWSER_CHANNEL=msedge）
-npm run forge             # 改車子造型後才需要，要有 Blender 5.2 以上
+npm run forge             # 改造型或招牌文字後才需要，要有 Blender 5.2 以上（加 -- --scene=lantern 只重建一個場景）
 npm run coverage
 node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差，目標 ≤ 1%
 ```
@@ -31,21 +31,62 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 - **配備改成四項**：角色 10、車身 5（超跑）、引擎 6、輪胎輪圈 6，滑翔翼整個拿掉（資料在 `public/games/kart/loadout.js`）
 - **五台超跑中繼版**：比例、腰線、車燈、玻璃、會滾動和轉向的輪子、選車畫面取景都好了，車對車碰撞照車長算，起跑格也拉開
 - **金屬車身、輪圈、引擎**：改用 Blender 建模（`tools/blender/`，取代原本的距離場鑄造工具）。車身是一片放樣曲面，燈有燈殼和燈條、鈑件縫變細；六種輪圈一體鍛造、六種引擎鑄鐵鑄鋁
-- **海灣環道的建築**也改用 Blender 建模（`tools/blender/bay.py` → `models/bay.bin`）：房子三款、小店、陽傘、碼頭、燈塔、修道院。手機版和中畫質的遠處房子仍用舊版；實際幀率還沒量過。其他四條賽道還沒改
+- **海灣環道的建築**也改用 Blender 建模（`tools/blender/bay.py` → `models/bay.bin`）：房子三款、小店、陽傘、碼頭、燈塔、修道院。手機版和中畫質的遠處房子仍用舊版
 - **招牌大門**改用 Blender 建模：五條賽道的大門、龍門架（含橫幅字）、看板架和字牌（`tools/blender/signs.py`、`lettering.py`、`strokes.py`）。招牌文字不使用字型檔，筆畫自己定義，文字來源是 `public/games/kart/sign-text.js`。只有高、中畫質用 Blender 版，手機和模型載入失敗時用畫布字
+- **天燈山城的建築**改用 Blender 建模（`tools/blender/lantern.py` → `models/lantern.bin`）：老街房屋三款（磚屋、三層茶樓、紅磚騎樓）、寺廟、七層寶塔、六角涼亭、石燈籠、燈籠柱。在 Intel 內建顯示晶片、1920×1080、不含車子和後製的情況下，每格 23.0 毫秒（程式拼的舊版 20.6 毫秒）
 - 模型載入失敗時：選車畫面、電視、手機都會寫出原因，比賽照常能開
-- 測試：單元 224、功能 10、瀏覽器 19 全數通過，覆蓋率約 97%，配備平衡最大差距 0.89%
+- 測試：單元 226、功能 10、瀏覽器 19 全數通過，覆蓋率約 97%，配備平衡最大差距 0.89%
 
 ## 還可以做的事
 
 - 需求方還沒看過金屬版的畫面，看完再依意見調整
 - 手機版車身只有約 1,000 面，比較方正，燈和後視鏡很小；想更圓滑要放寬面數上限
-- 天燈山城、森林S彎、裂谷峭壁、霓虹高架的建築還沒改成 Blender 版；霓虹的商店招牌、LED 看板、音樂廳與車站的字也還是畫布字
+- **下一步：用 Blender 重做剩下三張地圖**，見下一節
 - 霓虹賽道遠處有幾塊過亮的白色方塊，看起來是場景布景，跟車子無關，還沒查
+
+## 下一步：用 Blender 重做剩下三張地圖
+
+需求方的原話重點：「有文字的地方去網路上找圖片，照著圖片用 Blender 建」、「不要自己用模型加加減減，很醜」、「字體是重點」、「不要用字體寫這些文字，用 Blender 畫」、「其他地圖也用 Blender 重新建造，直接推上 main」。大門、龍門架、看板五張地圖都做完了，海灣和天燈山城的建築也做完了。
+
+### 還沒做的（建議順序）
+
+| 地圖 | `deco` | 要重做的東西 | 現在的程式在哪裡 |
+|---|---|---|---|
+| 森林S彎 | `trees` | 小木屋三款、瞭望樹屋、帳篷、水車磨坊與水車、木棧道、吊橋 | `themes.js` 的 `buildForest`、`boardwalk`；`buildings.js` 的 `cabinKit`、`lookoutKit`、`tentKit`、`millKit`、`waterWheelKit` |
+| 裂谷峭壁 | `valley` | 礦場、營地、吊橋、石拱（岩石地形可以不動） | `valley.js` 的 `buildMine`、`buildCamp`、`buildFootbridge`、`buildArch` |
+| 霓虹高架 | `neon` | 音樂廳、電視塔、捷運站、摩天輪、街屋與大樓；**還有字**：直式招牌 16 個、橫式招牌 32 個、LED 廣告 8 則、音樂廳與車站名稱 | `city.js` 的 `buildHall`、`buildTower`、`buildMetro`、`buildWheel`；`city-buildings.js`（字在 `UPRIGHT`、`LONG`、`ADS`） |
+
+霓虹最大也最複雜：大樓外牆是用著色器畫的，建議先做有字的招牌和四個地標，大樓本體最後再評估。五條賽道共用的看台、輪胎牆、圍欄（`structures.js`）也還是程式拼的。
+
+### 每張地圖的做法（照 `lantern.py` 和 `buildLantern` 抄）
+
+1. 用瀏覽器搜圖看實景照片，只看比例和做法。不要下載、不要放進專案、不要照抄別人的店名或商標。
+2. 新增 `tools/blender/<場景>.py`，開頭的匯入和結尾的 `MODELS`、`sc.run(...)` 照 `lantern.py`。**原點、方位、大小要和原本的程式版一樣**（y 向上，正面朝 +z），這樣位置和碰撞都不用改。
+3. 共用零件：`scene_common.py` 有牆、窗、屋頂、煙囪；`lantern.py` 有 `tube`、`curved_roof`、`lattice`、`greenery`、`hanging_sign`，要共用就搬進 `scene_common.py`。
+4. 在 `scenery-models.js` 的 `SCENES` 加上名稱，`forge.js` 就會自動建。
+5. 遊戲端用 `builtKit(THREE, fine, 名稱, () => 原本的程式版)` 取模型。**程式版一定要留著**，手機、低畫質、載入失敗時會用到。
+6. 看圖：先用 `preview-scene.js` 看單棟，再用 `shot-track.js` 看遊戲內實景。一定要看過圖再推。
+7. 在 `tests/unit/scenery-models.test.js` 加測試，三種測試全過、更新 `README.md` 和這份文件，再推 `main`。一張地圖推一次。
+
+### 寫字
+
+- 字的筆畫在 `strokes.py`，座標是 20×20 的格子，由部件組成。`lettering.py` 的 `text(字, 筆法, 寬, 高, 位置, 朝向, 顏色)` 把它做成立體：筆法有 `kai`（毛筆）、`song`（刻字）、`hei`（圓頭），`tube` 大於 0 是霓虹燈管。
+- 用到新字要先補筆畫，沒補會直接報錯並說缺哪個字。霓虹地圖還缺很多字，補完一定要把每個字放大檢查，筆畫多的字最容易寫錯。
+- 大門、廣告、橫幅的文字內容只改 `sign-text.js`。
+
+### 容易踩到的坑
+
+- 材質鍵結尾的 `*` 會吃主色、`^` 吃輔色，例如 `brick*`；可用的材質看 `kit.js`。發光的用 `glow`。
+- 會大量複製的房子要開省面模式（`sc.run` 第二個參數），每棟控制在 14,000 面以內。中畫質只有路邊 200 以內的用精緻版。
+- 跨在路上的東西，路中間（|z| < 90）高度 80 以下不能有任何零件，有測試在檢查。
+- 建模不要用 `bpy.ops`，零件一多會慢幾十倍；倒角和三角化都已經改成直接算網格。
+- 發光面和牆面不要貼在同一個平面，會閃爍；圓形窗用平圓片，不要用膠囊，會鼓成球。
+- 有些檔案是 CRLF 換行，用程式改檔時要先統一換行再比對。
+- Windows 上跑瀏覽器測試要設 `BROWSER_CHANNEL=msedge`。
 
 ## 一直沒辦法在這裡驗證的事
 
 - 實體手機上的操作與流暢度
-- RTX 4060 上的實際幀數（開發環境沒有顯示卡，只有軟體算圖）
+- RTX 4060 上的實際幀數（瀏覽器截圖工具只會用到內建顯示晶片）
 - 完整的 Docker 映像建置
 - 配備平衡只用電腦玩家計時驗證，集氣和重量要真人試玩再微調
