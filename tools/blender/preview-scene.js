@@ -23,7 +23,7 @@ function read() {
 
 const app = createApp({ port: 0, host: '127.0.0.1' });
 const port = await app.start();
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : undefined), args: process.platform === 'win32' ? ['--use-angle=d3d11', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const cols = Math.min(3, specs.length);
 const rows = Math.ceil(specs.length / cols);
 const cw = 640;

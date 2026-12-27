@@ -24,31 +24,6 @@ STONE, WARM = 0xB0AA9C, 0xFFC56A
 
 
 # ---------- 共用零件 ----------
-def tube(key, color, pts, r, seg=6, taper=None):
-    """沿折線走的圓管，一整條是一個物件；taper 是末端粗細倍率。"""
-    pts = [Vector(p) for p in pts]
-    rings = []
-    ref = None
-    for i, p in enumerate(pts):
-        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
-        if ref is None:
-            ref = d.orthogonal().normalized()
-        u = (ref - d * ref.dot(d)).normalized()
-        ref = u
-        v = d.cross(u)
-        k = r * (1 if taper is None else 1 + (taper - 1) * i / (len(pts) - 1))
-        rings.append([p + (u * math.cos(j / seg * TAU) + v * math.sin(j / seg * TAU)) * k for j in range(seg)])
-    return add(key, color, c.loft_rings("tube", rings, 0))
-
-
-def beam(key, color, a, b, h, w):
-    """水平的方樑，a、b 是底面中線兩端。"""
-    a, b = Vector(a), Vector(b)
-    d = b - a
-    mid = (a + b) / 2
-    return box(key, color, (w, h, d.length), tuple(mid), (0, math.atan2(d.x, d.z), 0), 0.25)
-
-
 def red_lantern(x, y, z, s=1.0, color=0xE8401F):
     """紅燈籠：鼓形燈身、上下金圈、流蘇；(x, y, z) 是燈身中心。"""
     seg = 6 if sc.LITE else 12
@@ -174,25 +149,6 @@ def dougong(x, y, z, turn, s=1.0, color=RED):
         box("painted", GOLD, (2.2 * s, 1.1 * s, 3.4 * s), (x + math.cos(turn) * 6 * s * k, y + 5.6 * s, z - math.sin(turn) * 6 * s * k), (0, turn, 0))
 
 
-def lattice(face, x, y, w, h, cols, rows, wood=DARK_WOOD, depth=0.0, warm=WARM):
-    """一扇亮著燈的格子窗：外框、直橫木條，後面是暖光。"""
-    box("glow", warm, (w, h, 0.4), face.at(x, y, depth - 0.5), face.rot)
-    for k in (-1, 1):
-        box("wood", wood, (0.9, h, 1.3), face.at(x + k * (w / 2 - 0.3), y, depth), face.rot)
-    for yy in (0, h - 0.9):
-        box("wood", wood, (w, 0.9, 1.3), face.at(x, y + yy, depth), face.rot)
-    for i in range(1, cols):
-        box("wood", wood, (0.42, h, 0.6), face.at(x - w / 2 + i * w / cols, y, depth - 0.2), face.rot)
-    for j in range(1, rows):
-        box("wood", wood, (w, 0.42, 0.6), face.at(x, y + j * h / rows - 0.2, depth - 0.2), face.rot)
-
-
-def disc(key, color, face, x, y, r, depth, thick, seg=20):
-    """貼在牆面上的平圓片。"""
-    seg = 10 if sc.LITE else seg
-    return slab(key, color, [(math.cos(i / seg * TAU) * r, math.sin(i / seg * TAU) * r) for i in range(seg)], thick, face.at(x, y, depth), face.rot)
-
-
 def double_door(face, x, y, w, h, color=0xA02A1C, studs=True):
     """對開的紅木門：門板、金色門釘與門環。"""
     box("wood", DARK_WOOD, (w + 2.4, h + 1.4, 1.2), face.at(x, y, 0), face.rot, 0.2)
@@ -203,20 +159,6 @@ def double_door(face, x, y, w, h, color=0xA02A1C, studs=True):
                 for j in range(3 if sc.LITE else 5):
                     px, py = x + s * (w / 4 + (i - (0.5 if sc.LITE else 1)) * w * 0.13), y + h * (0.2 + j * (0.3 if sc.LITE else 0.16))
                     add("painted", GOLD, c.capsule("stud", face.at(px, py, 1.0), face.at(px, py, 1.5), w * 0.022 + 0.1, 0, 4 if sc.LITE else 6))
-
-
-def greenery(face, x, y, w, seed, depth=2.4):
-    """窗台外的花槽，垂下來的綠葉夾幾朵花。"""
-    rnd = random.Random(seed)
-    box("wood", WOOD, (w, 1.6, 2.6), face.at(x, y, depth - 0.6), face.rot)
-    n = int(w / (3.4 if sc.LITE else 1.5))
-    for i in range(n):
-        px = x - w / 2 + (i + rnd.uniform(0.2, 0.8)) * w / n
-        flower = rnd.random() < 0.18
-        color = rnd.choice((0xD9486A, 0xE86A8A, 0xF2B632)) if flower else rnd.choice((0x4F7A36, 0x5C8A3C, 0x3F6A30, 0x6C9444, 0x456F32))
-        r = rnd.uniform(0.7, 1.0) if flower else rnd.uniform(1.2, 2.1)
-        at = Vector(face.at(px, y + rnd.uniform(0.2, 2.2), depth + rnd.uniform(-0.4, 0.9) + (0.7 if flower else 0)))
-        add("smooth", color, c.capsule("leaf", at, at + Vector((rnd.uniform(-1, 1), rnd.uniform(-0.9, 0.3), rnd.uniform(-0.3, 0.3))) * r, r, 0, 5 if sc.LITE else 7))
 
 
 def hanging_sign(words, x, y, z, w, back=0x9A241A, front=0xFFE2A0):

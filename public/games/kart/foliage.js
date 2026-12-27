@@ -5,6 +5,7 @@ import * as tex from './textures.js';
 import * as plant from './plants.js';
 import { chain, material } from './materials.js';
 import { instances, pick } from './parts.js';
+import { valleyKeepOut } from './valley.js';
 
 /** 風：沿著風向的行波加上細碎的顫動；aFlex 是頂點的擺動量（枝梢最大、樹幹幾乎是 0） */
 const WIND = `
@@ -133,7 +134,7 @@ function buildTrees(ctx, inner, far) {
       wide: 0.9 + rand(i, 403) * 0.28, tilt: (rand(i, 405) - 0.5) * 0.05, tiltX: (rand(i, 406) - 0.5) * 0.05, edge: outer ? 1e4 : edge(t),
     };
   };
-  const all = [...inner.map((t, i) => place(t, i, false)), ...far.map((t, i) => place(t, i + 5000, true))];
+  const all = [...inner.map((t, i) => place(t, i, false)), ...far.map((t, i) => place(t, i + 5000, true))].filter((t) => !valleyKeepOut(track, t.x, t.y));
   const groups = new Map();
   for (const t of all) {
     let spec = look[t.kind] ?? look.leaf;
@@ -175,7 +176,7 @@ function buildTrees(ctx, inner, far) {
 function buildSnags(ctx, count) {
   const { THREE, track, q, group } = ctx;
   const k = plantKit(ctx);
-  const spots = scatter(track, { seed: 600, count: Math.round(count * q.crowd * 4), clear: 60, box: [-200, -200, WORLD.w + 200, WORLD.h + 200] }).slice(0, Math.round(count * q.crowd));
+  const spots = scatter(track, { seed: 600, count: Math.round(count * q.crowd * 4), clear: 60, box: [-200, -200, WORLD.w + 200, WORLD.h + 200] }).filter((p) => !valleyKeepOut(track, p.x, p.y)).slice(0, Math.round(count * q.crowd));
   const list = spots.map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: p.k * 6.28, size: (0.4 + rand(i, 601) * 0.4) * 0.9, wide: 0.9 + rand(i, 602) * 0.3 }));
   for (let v = 0; v < 2; v++) {
     const model = k.geo(`dead|${v}`, () => plant.tree(THREE, 'dead', v, 0, k.tier));
@@ -193,7 +194,7 @@ function tooSteep(track, x, y) {
 function sites(ctx, seed, count, { clear = 40, test, dry } = {}) {
   const { track, q } = ctx;
   return scatter(track, { seed, count: Math.round(count * q.crowd), clear, dry, test, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
-    .filter((p) => !tooSteep(track, p.x, p.y))
+    .filter((p) => !tooSteep(track, p.x, p.y) && !valleyKeepOut(track, p.x, p.y))
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6.28 }));
 }
 
@@ -234,7 +235,8 @@ function buildUndergrowth(ctx) {
     const patch = fbm(x / 130, y / 130, 3, 530);
     const rail = near.d - half;
     const keep = rail < SHOULDER ? 0.22 : lerp(0.2, 1, smooth(0.38, 0.62, patch)) * lerp(1, 0.45, smooth(SHOULDER + 40, SHOULDER + 170, rail));
-    if (rand(i, 509) > keep || tooSteep(track, x, y)) continue;
+    // 裂谷峭壁的鐵軌、平台、營地、吊橋頭空出來（其他賽道 valleyKeepOut 一律是 false）
+    if (rand(i, 509) > keep || tooSteep(track, x, y) || valleyKeepOut(track, x, y)) continue;
     const h = groundHeight(track, x, y) - 0.3;
     const s = waterLine(track, x, y);
     const base = { x, y, h, d: near.d, index: near.index, k: rand(i, 506), rot: rand(i, 507) * 6.28, dry: dryness(x, y), tilt: (rand(i, 510) - 0.5) * 0.25, tiltX: (rand(i, 511) - 0.5) * 0.25 };

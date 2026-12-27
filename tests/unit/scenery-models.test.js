@@ -116,3 +116,60 @@ test('天燈山城用高畫質建場景不丟錯，廟、塔、涼亭、老街�
   scene.traverse((o) => names.add(o.name));
   for (const name of ['temple', 'pagoda', 'pavilion', 'teahouses', 'stone-lanterns', 'poles']) assert.ok(names.has(name), `場景裡少了 ${name}`);
 });
+
+test('裂谷峭壁的模組都載得到，沿路複製的模組面數有節制，石拱不超過地標上限', async () => {
+  await loadSceneryModels();
+  const repeated = ['track-span', 'trestle-top', 'trestle-bay', 'footbridge-plank0', 'footbridge-plank1', 'footbridge-plank2'];
+  const all = [...repeated, 'mine-portal', 'tipple', 'headframe', 'ore-cart', 'ore-cart-full', 'camp-tent', 'campfire-ring', 'log-bench', 'canoe', 'camp-gear', 'footbridge-tower', 'rock-arch'];
+  for (const name of all) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+    }
+    assert.ok(triangles > 90, `${name} 太少：${triangles}`);
+    assert.ok(triangles < (repeated.includes(name) ? 14000 : 90000), `${name} 太多：${triangles}`);
+  }
+  // 帳篷布吃主色、獨木舟船身吃主色
+  assert.ok(Object.keys(sceneryKit(THREE, 'camp-tent').geometries()).some((k) => k.endsWith('*')));
+  assert.ok(Object.keys(sceneryKit(THREE, 'canoe').geometries()).some((k) => k.endsWith('*')));
+  // 木架每節高 12、從頂面往下長，才能一節節疊起來不變形
+  for (const g of Object.values(sceneryKit(THREE, 'trestle-bay').geometries())) {
+    g.computeBoundingBox();
+    assert.ok(g.boundingBox.max.y <= 0.5 && g.boundingBox.min.y >= -12.5, `木架一節的高度不對：${g.boundingBox.min.y}～${g.boundingBox.max.y}`);
+  }
+});
+
+test('裂谷峭壁高畫質用 Blender 模組，低畫質仍用程式版，兩種都不丟錯', async () => {
+  await loadSceneryModels();
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  assert.ok(track);
+  const names = (quality) => {
+    const { scene } = createKartScene(THREE, { track, players: P, quality });
+    const out = new Set();
+    scene.traverse((o) => out.add(o.name));
+    return out;
+  };
+  const high = names('high');
+  for (const name of ['mine-portal', 'tipple', 'headframe', 'rails', 'trestle', 'ore-carts', 'camp', 'canoes', 'campfire', 'footbridge', 'footbridge-planks', 'footbridge-ropes', 'rock-arch', 'waterfall', 'eagles']) assert.ok(high.has(name), `高畫質少了 ${name}`);
+  const low = names('low');
+  assert.ok(!low.has('mine-portal') && !low.has('headframe'));
+  for (const name of ['trestle', 'rails', 'camp', 'footbridge', 'rock-arch', 'campfire']) assert.ok(low.has(name), `低畫質少了 ${name}`);
+});
+
+test('裂谷峭壁的草木避讓：鐵軌、營火、吊橋頭在範圍內，其他賽道一律不避讓', async () => {
+  const { valleyKeepOut } = await import('../../public/games/kart/valley.js');
+  const { trackInfo } = await import('../../public/games/kart/terrain.js');
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  const marks = trackInfo(track).landmarks;
+  const mine = marks.find((m) => m.type === 'mine');
+  const camp = marks.find((m) => m.type === 'camp');
+  assert.ok(valleyKeepOut(track, mine.x + 130, mine.y + 24), '鐵軌上應該空出來');
+  assert.ok(valleyKeepOut(track, camp.x + 2, camp.y + 10), '營火應該空出來');
+  assert.ok(valleyKeepOut(track, 1900, 1100), '吊橋頭應該空出來');
+  assert.ok(!valleyKeepOut(track, mine.x + 130, mine.y + 200), '離鐵軌遠的地方照常長草');
+  for (const other of TRACKS.filter((t) => t.theme.deco !== 'valley')) assert.ok(!valleyKeepOut(other, mine.x + 130, mine.y + 24));
+});

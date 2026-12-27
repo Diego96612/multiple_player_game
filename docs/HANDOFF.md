@@ -35,25 +35,25 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 - **招牌大門**改用 Blender 建模：五條賽道的大門、龍門架（含橫幅字）、看板架和字牌（`tools/blender/signs.py`、`lettering.py`、`strokes.py`）。招牌文字不使用字型檔，筆畫自己定義，文字來源是 `public/games/kart/sign-text.js`。只有高、中畫質用 Blender 版，手機和模型載入失敗時用畫布字
 - **天燈山城的建築**改用 Blender 建模（`tools/blender/lantern.py` → `models/lantern.bin`）：老街房屋三款（磚屋、三層茶樓、紅磚騎樓）、寺廟、七層寶塔、六角涼亭、石燈籠、燈籠柱。在 Intel 內建顯示晶片、1920×1080、不含車子和後製的情況下，每格 23.0 毫秒（程式拼的舊版 20.6 毫秒）
 - 模型載入失敗時：選車畫面、電視、手機都會寫出原因，比賽照常能開
-- 測試：單元 226、功能 10、瀏覽器 19 全數通過，覆蓋率約 97%，配備平衡最大差距 0.89%
+- **裂谷峭壁的建築**改用 Blender 建模（`tools/blender/valley.py` → `models/valley.bin`）：礦坑口、木棧台與鐵軌、井架、卸礦平台、鉚釘礦車、帆布帳營地、獨木舟、繩索吊橋、天然石拱。多半是模組，位置依地形高度算；草木會避開這些範圍（`valleyKeepOut`）
+- 測試：單元 229、功能 10、瀏覽器 19 全數通過，覆蓋率約 97%，配備平衡最大差距 0.89%
 
 ## 還可以做的事
 
-- 需求方還沒看過金屬版的畫面，看完再依意見調整
+- **車子和配件第二輪精修**（已排入，接在地圖後面）：紅色引擎蓋的磨損成了一塊塊白斑、輪胎和輪圈外緣看得出多邊形、部分輪圈輻條破碎、越野胎胎紋像貼上去的方塊、車身邊緣白色刮痕太碎
 - 手機版車身只有約 1,000 面，比較方正，燈和後視鏡很小；想更圓滑要放寬面數上限
-- **下一步：用 Blender 重做剩下三張地圖**，見下一節
+- **下一步：用 Blender 重做剩下的地圖**，見下一節
 - 霓虹賽道遠處有幾塊過亮的白色方塊，看起來是場景布景，跟車子無關，還沒查
 
-## 下一步：用 Blender 重做剩下三張地圖
+## 下一步：用 Blender 重做剩下的地圖
 
-需求方的原話重點：「有文字的地方去網路上找圖片，照著圖片用 Blender 建」、「不要自己用模型加加減減，很醜」、「字體是重點」、「不要用字體寫這些文字，用 Blender 畫」、「其他地圖也用 Blender 重新建造，直接推上 main」。大門、龍門架、看板五張地圖都做完了，海灣和天燈山城的建築也做完了。
+需求方的原話重點：「有文字的地方去網路上找圖片，照著圖片用 Blender 建」、「不要自己用模型加加減減，很醜」、「字體是重點」、「不要用字體寫這些文字，用 Blender 畫」、「其他地圖也用 Blender 重新建造，直接推上 main」。大門、龍門架、看板五張地圖都做完了，海灣、天燈山城和裂谷峭壁的建築也做完了。
 
 ### 還沒做的（建議順序）
 
 | 地圖 | `deco` | 要重做的東西 | 現在的程式在哪裡 |
 |---|---|---|---|
 | 森林S彎 | `trees` | 小木屋三款、瞭望樹屋、帳篷、水車磨坊與水車、木棧道、吊橋 | `themes.js` 的 `buildForest`、`boardwalk`；`buildings.js` 的 `cabinKit`、`lookoutKit`、`tentKit`、`millKit`、`waterWheelKit` |
-| 裂谷峭壁 | `valley` | 礦場、營地、吊橋、石拱（岩石地形可以不動） | `valley.js` 的 `buildMine`、`buildCamp`、`buildFootbridge`、`buildArch` |
 | 霓虹高架 | `neon` | 音樂廳、電視塔、捷運站、摩天輪、街屋與大樓；**還有字**：直式招牌 16 個、橫式招牌 32 個、LED 廣告 8 則、音樂廳與車站名稱 | `city.js` 的 `buildHall`、`buildTower`、`buildMetro`、`buildWheel`；`city-buildings.js`（字在 `UPRIGHT`、`LONG`、`ADS`） |
 
 霓虹最大也最複雜：大樓外牆是用著色器畫的，建議先做有字的招牌和四個地標，大樓本體最後再評估。五條賽道共用的看台、輪胎牆、圍欄（`structures.js`）也還是程式拼的。
@@ -62,7 +62,7 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 
 1. 用瀏覽器搜圖看實景照片，只看比例和做法。不要下載、不要放進專案、不要照抄別人的店名或商標。
 2. 新增 `tools/blender/<場景>.py`，開頭的匯入和結尾的 `MODELS`、`sc.run(...)` 照 `lantern.py`。**原點、方位、大小要和原本的程式版一樣**（y 向上，正面朝 +z），這樣位置和碰撞都不用改。
-3. 共用零件：`scene_common.py` 有牆、窗、屋頂、煙囪；`lantern.py` 有 `tube`、`curved_roof`、`lattice`、`greenery`、`hanging_sign`，要共用就搬進 `scene_common.py`。
+3. 共用零件：`scene_common.py` 有牆、窗、屋頂、煙囪；`tube`、`beam`、`lattice`、`disc`、`greenery` 也在這裡；`lantern.py` 有 `curved_roof`、`hanging_sign`，要共用就搬進 `scene_common.py`。
 4. 在 `scenery-models.js` 的 `SCENES` 加上名稱，`forge.js` 就會自動建。
 5. 遊戲端用 `builtKit(THREE, fine, 名稱, () => 原本的程式版)` 取模型。**程式版一定要留著**，手機、低畫質、載入失敗時會用到。
 6. 看圖：先用 `preview-scene.js` 看單棟，再用 `shot-track.js` 看遊戲內實景。一定要看過圖再推。

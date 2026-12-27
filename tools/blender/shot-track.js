@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { createApp } from '../../server/app.js';
 const [prefix, id, spec = '[]', quality = 'high'] = process.argv.slice(2);
 const app = createApp({ port: 0, host: '127.0.0.1' }); const port = await app.start();
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : undefined), args: process.platform === 'win32' ? ['--use-angle=d3d11', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
 page.on('pageerror', (e) => console.error(e.message)); page.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.error(m.text()));
 const html = `<!doctype html><meta charset="utf-8"><body style="margin:0"><canvas id="c"></canvas><script type="module">

@@ -19,9 +19,8 @@ test('第三人稱：2 人時電視上下分割成兩個 3D 畫面', async () =>
   await b.waitForSelector('#padView:not([hidden])');
   assert.equal(await b.evaluate(() => document.getElementById('padView').classList.contains('view3d')), false);
   // 3D 畫布真的有畫東西（取中間一點，不是全黑）
-  await screen.waitForTimeout(800);
   // WebGL 畫完、還沒送去顯示前讀取（同一幀的 requestAnimationFrame 裡）
-  const lit = await screen.evaluate(
+  const middle = () => screen.evaluate(
     () =>
       new Promise((resolve) => {
         requestAnimationFrame(() => {
@@ -36,6 +35,12 @@ test('第三人稱：2 人時電視上下分割成兩個 3D 畫面', async () =>
         });
       }),
   );
+  // 第一格要編譯著色器；沒有顯示卡的主機用 CPU 算圖會慢好幾秒，所以等到亮為止，最多 40 秒
+  let lit = 0;
+  for (const end = Date.now() + 40_000; lit <= 30 && Date.now() < end; ) {
+    await screen.waitForTimeout(500);
+    lit = await middle();
+  }
   assert.ok(lit > 30, `3D 畫面是黑的：${lit}`);
   // 比完回大廳時 3D 畫布會收起來
   await screen.keyboard.press('Escape');
@@ -58,7 +63,7 @@ test('第三人稱：隊長選「手機畫面」，每支手機畫自己的 3D �
   await screen.waitForFunction(() => window.__party.game?.mode === 'phone');
   for (const p of [a, b]) {
     await p.waitForFunction(() => document.getElementById('padView').classList.contains('view3d'));
-    await p.waitForFunction(() => window.__pad.view3d && window.__pad.view3d.snaps > 5 && window.__pad.view3d.frames > 3, null, { timeout: 20000 });
+    await p.waitForFunction(() => window.__pad.view3d && window.__pad.view3d.snaps > 5 && window.__pad.view3d.frames > 3, null, { timeout: 60_000 });
   }
   // 手機畫面模式下按鈕還是能操作
   const right = await a.$('[data-key="right"]');

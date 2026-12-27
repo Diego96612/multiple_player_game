@@ -8,7 +8,7 @@ const [out = 'preview.png', quality = 'high', only = ''] = process.argv.slice(2)
 
 const app = createApp({ port: 0, host: '127.0.0.1' });
 const port = await app.start();
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge', args: process.platform === 'win32' ? ['--use-angle=d3d11', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1500, height: 1250 } });
 page.on('pageerror', (e) => console.error(e.message));
 page.on('console', (m) => m.type() === 'error' && console.error(m.text()));

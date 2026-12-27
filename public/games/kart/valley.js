@@ -4,6 +4,8 @@ import * as tex from './textures.js';
 import { mergeParts } from './models.js';
 import { animate, glowing, instances, paint, pick } from './parts.js';
 import { material } from './materials.js';
+import { object, place } from './kit.js';
+import { sceneryKit } from './scenery-models.js';
 
 const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 
@@ -15,6 +17,109 @@ function put(ctx, geo, mat, name, shadow = true) {
   m.receiveShadow = true;
   ctx.group.add(m);
   return m;
+}
+
+/** Blender 建好的模組（tools/blender/valley.py）；手機、低畫質或沒載到時回傳 null，呼叫端改用程式版 */
+function models(ctx, names) {
+  if (ctx.q.crowd !== 1) return null;
+  const out = {};
+  for (const name of names) {
+    out[name] = sceneryKit(ctx.THREE, name);
+    if (!out[name]) return null;
+  }
+  return out;
+}
+
+/** Blender 版的岩石只烘了遮蔽（白色）：依每個頂點的世界高度乘上岩層顏色，和旁邊岩壁用同一套 strataColor；其他材質原樣共用 */
+function strataTinted(THREE, kit, [x0, h0, y0], angle) {
+  const out = {};
+  const v = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const [key, g] of Object.entries(kit.geometries())) {
+    if (key !== 'rock') {
+      out[key] = g;
+      continue;
+    }
+    const geo = g.clone();
+    const p = geo.attributes.position;
+    const col = geo.attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyAxisAngle(up, -angle);
+      const c = sRGB(THREE, strataColor(x0 + v.x, y0 + v.z, h0 + v.y));
+      col.setXYZ(i, col.getX(i) * c.r, col.getY(i) * c.g, col.getZ(i) * c.b);
+    }
+    out[key] = geo;
+  }
+  return { geometries: () => out };
+}
+
+/** Blender 版坑口的位置：往外移到岩壁腳下（原本的 -58 在岩面裡面，地形會蓋住坑道），坑道內部在岩面前方，後面的土石坡接進岩壁 */
+const PORTAL = -30;
+/** 礦場軌道的折點（以礦場地標為原點，dy 朝外） */
+// 終點原本在 [330, 22]，平台一角會插進坡面，往外移到 [320, 34]（四周地面都比板面低 24 以上）
+const RAIL = [[0, -10], [40, 18], [130, 24], [250, 26], [320, 34]];
+/** 營地各物件的位置（以營地地標為原點） */
+const TENTS = [[-30, -14, 0.4, 0xd9772f], [4, -34, -0.3, 0x3f7a8a], [30, -6, 1.2, 0xc9b23a]];
+const FIRE = [2, 10];
+const BENCHES = [[-14, 16, 0.2], [16, 20, -0.5], [2, 30, 1.4]];
+const CANOES = [[-40, -80, 0.3], [-24, -86, 0.5]];
+const GEAR = [[-14, -36, 0.5], [20, -22, -1.1]];
+const BRIDGE = [[1900, 1100], [1900, 1318]];
+const HEADFRAME = [45, 0];
+
+/** 點到線段的距離 */
+function toSegment(x, y, [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+}
+
+const keepCache = new WeakMap();
+/**
+ * 裂谷峭壁上要空出來、不長草木的地方：鐵軌沿線、坑口、卸礦平台、井架、帳篷、營火與長椅、獨木舟、吊橋兩頭。
+ * 給 foliage.js 用，其他賽道一律回傳 false
+ */
+export function valleyKeepOut(track, x, y) {
+  if (track.theme?.deco !== 'valley') return false;
+  let zones = keepCache.get(track);
+  if (!zones) {
+    const marks = trackInfo(track).landmarks;
+    const mine = marks.find((m) => m.type === 'mine');
+    const camp = marks.find((m) => m.type === 'camp');
+    const segs = [];
+    const circles = [];
+    if (mine) {
+      const [c, s] = [Math.cos(mine.angle), Math.sin(mine.angle)];
+      const at = (dx, dy) => [mine.x + c * dx - s * dy, mine.y + s * dx + c * dy];
+      const rail = [[0, PORTAL + 2], ...RAIL].map(([dx, dy]) => at(dx, dy));
+      for (let i = 0; i < rail.length - 1; i++) segs.push([rail[i], rail[i + 1], 14]);
+      circles.push([...at(0, PORTAL), 46], [...rail[rail.length - 1], 36], [...at(...HEADFRAME), 26]);
+    }
+    if (camp) {
+      const at = (dx, dy) => [camp.x + dx, camp.y + dy];
+      for (const [dx, dy] of TENTS) circles.push([...at(dx, dy), 19]);
+      circles.push([...at(...FIRE), 14]);
+      for (const [dx, dy] of BENCHES) circles.push([...at(FIRE[0] + dx, FIRE[1] + dy), 12]);
+      for (const [dx, dy] of CANOES) circles.push([...at(dx, dy), 18]);
+      for (const [dx, dy] of GEAR) circles.push([...at(dx, dy), 10]);
+    }
+    for (const end of BRIDGE) circles.push([...end, 26]);
+    segs.push([BRIDGE[0], BRIDGE[1], 12]);
+    zones = { segs, circles };
+    keepCache.set(track, zones);
+  }
+  return zones.circles.some(([cx, cy, r]) => Math.hypot(x - cx, y - cy) < r) || zones.segs.some(([a, b, r]) => toSegment(x, y, a, b) < r);
+}
+
+/** 一段鐵軌、一榀木架這類沿路重複的模組：鐵軌每段長 12，木架每節高 12 */
+const SPAN = 12;
+const BAY = 12;
+
+/** 木棧台的一榀木架：帽樑放在 top，下面一節一節疊到地面以下 */
+function bent(list, x, y, top, ground, rot) {
+  list.top.push({ x, y, h: top, rot });
+  for (let h = top - 5.2; h > ground - 2; h -= BAY) list.bay.push({ x, y, h, rot });
 }
 
 /** 平面上從 a 走到 b 的位置與方向 */
@@ -96,6 +201,11 @@ function waterfall(ctx, top, foot, width) {
 
 /** 廢棄礦坑：岩壁上用原木撐住的坑口、一路延伸到木棧台上的軌道和翻倒的礦車 */
 function buildMine(ctx, m) {
+  const kits = models(ctx, ['mine-portal', 'trestle-top', 'trestle-bay', 'track-span', 'tipple', 'headframe', 'ore-cart', 'ore-cart-full']);
+  if (kits) {
+    mineModels(ctx, m, kits);
+    return;
+  }
   const { THREE, track } = ctx;
   const timber = [];
   const iron = [];
@@ -158,6 +268,67 @@ function buildMine(ctx, m) {
   ], { name: 'ore-carts' }));
 }
 
+/** 礦場的 Blender 版：坑口、沿線的鐵軌模組、地面低下去處的木架、卸礦平台、井架與礦車 */
+function mineModels(ctx, m, kits) {
+  const { track } = ctx;
+  const [c, s] = [Math.cos(m.angle), Math.sin(m.angle)];
+  const local = (dx, dy) => [m.x + c * dx - s * dy, m.y + s * dx + c * dy];
+  const deck = m.z + 2;
+  // 坑口：正面朝軌道出來的方向，土石坡依高度上岩層色
+  const [px, py] = local(0, PORTAL);
+  const portal = object(ctx, strataTinted(ctx.THREE, kits['mine-portal'], [px, m.z, py], m.angle), 'mine-portal');
+  portal.position.set(px, m.z, py);
+  portal.rotation.y = -m.angle;
+  const rail = [[0, PORTAL + 2], ...RAIL].map(([dx, dy]) => local(dx, dy));
+  const spans = [];
+  const bents = { top: [], bay: [] };
+  for (let k = 0; k < rail.length - 1; k++) {
+    const path = walk(rail[k], rail[k + 1]);
+    const yaw = -Math.atan2(path.dy, path.dx);
+    const n = Math.ceil(path.len / SPAN);
+    for (let i = 0; i < n; i++) {
+      // 最後一段往回收，不超出折點
+      const [x, y] = path.at(Math.min(i * SPAN + SPAN / 2, path.len - SPAN / 2));
+      spans.push({ x, y, h: deck, rot: yaw });
+    }
+    for (let d = SPAN; d < path.len; d += SPAN * 2) {
+      const [x, y] = path.at(d);
+      const ground = groundHeight(track, x, y);
+      if (ground < deck - 4) bent(bents, x, y, deck, ground, yaw);
+    }
+  }
+  // 軌道盡頭的卸礦平台，四角各一榀木架撐到地面
+  const [ex, ey] = rail[rail.length - 1];
+  const yawEnd = -Math.atan2(ey - rail[rail.length - 2][1], ex - rail[rail.length - 2][0]);
+  const tipple = object(ctx, kits.tipple, 'tipple');
+  tipple.position.set(ex, deck, ey);
+  tipple.rotation.y = yawEnd;
+  const [ce, se] = [Math.cos(yawEnd), Math.sin(yawEnd)];
+  for (const dx of [-16, 0, 16]) {
+    const x = ex + ce * dx;
+    const y = ey - se * dx;
+    bent(bents, x, y, deck - 2.6, Math.min(groundHeight(track, x, y), ...[-12, 12].map((dz) => groundHeight(track, x + se * dz, y + ce * dz))), yawEnd);
+  }
+  place(ctx, kits['track-span'], spans, { name: 'rails' });
+  place(ctx, kits['trestle-top'], bents.top, { name: 'trestle' });
+  place(ctx, kits['trestle-bay'], bents.bay, { name: 'trestle' });
+  // 井架：坑口東側、軌道和土石坡之間（位置用 groundHeight 與軌道距離查過，不碰軌道也不進岩壁）
+  // 斜腿和捲揚機房朝岩壁那邊（本地 -x 轉到 -dy），立柱四角取最低的地面，不會有腳懸空
+  const [hx, hy] = local(...HEADFRAME);
+  const frame = object(ctx, kits.headframe, 'headframe');
+  frame.position.set(hx, Math.min(...[[-7, -7], [7, -7], [-7, 7], [7, 7]].map(([a, b]) => groundHeight(track, hx + a, hy + b))) - 1, hy);
+  frame.rotation.y = -m.angle - Math.PI / 2;
+  // 礦車：一台滿載停在軌道上、一台空車停在坑口、一台翻倒在平台下
+  const ground = groundHeight(track, ex, ey);
+  const [cx, cy] = rail[2];
+  const [ox, oy] = rail[1];
+  place(ctx, kits['ore-cart-full'], [{ x: cx, y: cy, h: deck + 2.1, rot: -Math.atan2(rail[3][1] - cy, rail[3][0] - cx) }], { name: 'ore-carts' });
+  place(ctx, kits['ore-cart'], [
+    { x: ox, y: oy - 8, h: deck + 2.1, rot: Math.PI / 2 - m.angle },
+    { x: ex + 6, y: ey + 30, h: ground + 3, rot: 0.6, tilt: 1.4 },
+  ], { name: 'ore-carts' });
+}
+
 /** 跨河的人行吊橋：兩端原木塔、木板橋面垂成弧形、兩側繩索扶手 */
 function buildFootbridge(ctx, a, b) {
   const { THREE, track } = ctx;
@@ -166,6 +337,11 @@ function buildFootbridge(ctx, a, b) {
   const ha = groundHeight(track, ...a) + 2;
   const hb = groundHeight(track, ...b) + 2;
   const sag = (d) => lerp(ha, hb, d / path.len) - Math.sin((d / path.len) * Math.PI) * 9;
+  const kits = models(ctx, ['footbridge-tower', 'footbridge-plank0', 'footbridge-plank1', 'footbridge-plank2']);
+  if (kits) {
+    footbridgeModels(ctx, kits, path, yaw, ha, hb, sag);
+    return;
+  }
   const wood = [];
   const rope = [];
   for (let d = 0; d <= path.len; d += 3.2) {
@@ -201,9 +377,76 @@ function buildFootbridge(ctx, a, b) {
   put(ctx, mergeParts(THREE, rope), material(ctx, 'smooth'), 'footbridge-ropes', false);
 }
 
+/**
+ * 吊橋的 Blender 版：兩端原木門形塔、三款橋板輪流鋪；繩索照真的吊橋：
+ * 主繩從塔頂垂下、扶手繩在主繩下方、底繩托住橋板兩端，中間用 V 形吊索把三條繩子連起來
+ */
+function footbridgeModels(ctx, kits, path, yaw, ha, hb, sag) {
+  const { THREE } = ctx;
+  const [ax, ay] = path.at(0);
+  const [bx, by] = path.at(path.len);
+  for (const [x, y, h, turn] of [[ax, ay, ha, 0], [bx, by, hb, Math.PI]]) {
+    const t = object(ctx, kits['footbridge-tower'], 'footbridge');
+    t.position.set(x, h - 2, y);
+    t.rotation.y = yaw + turn;
+  }
+  const planks = [[], [], []];
+  const start = 10;
+  const steps = Math.floor((path.len - start * 2) / 3.2);
+  for (let i = 0; i <= steps; i++) {
+    const d = start + i * 3.2;
+    const [x, y] = path.at(d);
+    planks[Math.floor(rand(i, 713) * 2.6) % 3].push({ x, y, h: sag(d) - 0.35, rot: yaw, tilt: (rand(i, 711) - 0.5) * 0.04 });
+  }
+  planks.forEach((list, k) => place(ctx, kits[`footbridge-plank${k}`], list, { name: 'footbridge-planks' }));
+  // 三條繩子的高度（d 是沿橋的距離）
+  const t = path.len;
+  const main = (d) => lerp(ha, hb, d / t) + 18.6 - Math.sin((d / t) * Math.PI) * 18;
+  const rail = (d) => sag(d) + 8.5;
+  const foot = (d) => sag(d) - 0.2;
+  const rope = [];
+  const pt = (d, side, h) => {
+    const [x, y] = path.at(d);
+    return new THREE.Vector3(x - path.dy * side, h, y + path.dx * side);
+  };
+  const line = (p, q, r) => {
+    const dir = q.clone().sub(p);
+    const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()));
+    rope.push({ geo: new THREE.CylinderGeometry(r, r, dir.length() + r, 5), at: p.clone().add(q).multiplyScalar(0.5).toArray(), rot: [e.x, e.y, e.z], color: 0xb8a078 });
+  };
+  const segs = 28;
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < segs; k++) {
+      const d0 = (k / segs) * t;
+      const d1 = ((k + 1) / segs) * t;
+      const inset = (d) => Math.min(1, Math.min(d, t - d) / start);
+      line(pt(d0, side * 7.4, main(d0)), pt(d1, side * 7.4, main(d1)), 0.5);
+      line(pt(d0, side * lerp(7.2, 6.2, inset(d0)), rail(d0)), pt(d1, side * lerp(7.2, 6.2, inset(d1)), rail(d1)), 0.32);
+      line(pt(d0, side * lerp(7, 5.4, inset(d0)), foot(d0)), pt(d1, side * lerp(7, 5.4, inset(d1)), foot(d1)), 0.36);
+    }
+    // V 形吊索：主繩上一點往下分成兩條，接到底繩上前後兩處，中途綁在扶手繩上
+    for (let d = start + 6; d < t - start - 4; d += 9.6) {
+      const top = pt(d, side * 7.4, main(d));
+      for (const off of [-3.2, 3.2]) {
+        const low = pt(d + off, side * 5.4, foot(d + off));
+        line(top, low, 0.18);
+      }
+    }
+  }
+  put(ctx, mergeParts(THREE, rope), material(ctx, 'smooth'), 'footbridge-ropes', false);
+}
+
 /** 天然岩拱：被風和水蝕穿的砂岩，拱腳粗、拱頂細，表面凹凸不平 */
 function buildArch(ctx, m) {
   const { THREE } = ctx;
+  const kits = models(ctx, ['rock-arch']);
+  if (kits) {
+    // Blender 版只烘了遮蔽（白色），這裡乘上岩層顏色，和旁邊岩壁用同一套 strataColor
+    const arch = object(ctx, strataTinted(THREE, kits['rock-arch'], [m.x, m.z - 10, m.y], m.angle), 'rock-arch');
+    arch.position.set(m.x, m.z - 10, m.y);
+    arch.rotation.y = -m.angle;
+    return;
+  }
   const geo = new THREE.TorusGeometry(58, 16, 14, 40, Math.PI);
   const p = geo.attributes.position;
   const col = [];
@@ -233,25 +476,41 @@ function buildArch(ctx, m) {
 /** 谷底營地：三頂帳篷、營火、原木長椅、岸邊的獨木舟 */
 function buildCamp(ctx, m) {
   const { THREE, track, group, tick, clock } = ctx;
-  const parts = [];
-  const tent = (dx, dy, yaw, color) => {
-    const shape = new THREE.Shape([new THREE.Vector2(-9, 0), new THREE.Vector2(9, 0), new THREE.Vector2(0, 13)]);
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 22, bevelEnabled: false }).translate(0, 0, -11);
-    parts.push({ geo, at: [m.x + dx, groundHeight(track, m.x + dx, m.y + dy), m.y + dy], rot: [0, yaw, 0], color });
-  };
-  tent(-30, -14, 0.4, 0xd9772f);
-  tent(4, -34, -0.3, 0x3f7a8a);
-  tent(30, -6, 1.2, 0xc9b23a);
-  const fx = m.x + 2;
-  const fy = m.y + 10;
+  const kits = models(ctx, ['camp-tent', 'campfire-ring', 'log-bench', 'canoe', 'camp-gear']);
+  const tents = TENTS;
+  const fx = m.x + FIRE[0];
+  const fy = m.y + FIRE[1];
   const fh = groundHeight(track, fx, fy);
-  for (let k = 0; k < 10; k++) {
-    const a = (k / 10) * Math.PI * 2;
-    parts.push({ geo: new THREE.DodecahedronGeometry(2, 0), at: [fx + Math.cos(a) * 6, fh + 0.8, fy + Math.sin(a) * 6], rot: [k, k, 0], color: 0x8a8278 });
+  const benches = BENCHES;
+  const canoes = CANOES;
+  const ground = (dx, dy) => groundHeight(track, m.x + dx, m.y + dy);
+  if (kits) {
+    // Blender 版：帆布帳（主色）、石圈營火和吊鍋、原木長椅、拉上岸的木造獨木舟、木箱提燈水桶斧頭
+    place(ctx, kits['camp-tent'], tents.map(([dx, dy, rot, color]) => ({ x: m.x + dx, y: m.y + dy, h: ground(dx, dy) - 0.3, rot, color })), { tint: (p) => p.color, name: 'camp' });
+    place(ctx, kits['campfire-ring'], [{ x: fx, y: fy, h: fh }], { name: 'camp' });
+    place(ctx, kits['log-bench'], benches.map(([dx, dy, rot]) => ({ x: fx + dx, y: fy + dy, h: groundHeight(track, fx + dx, fy + dy) - 0.3, rot })), { name: 'camp' });
+    place(ctx, kits['camp-gear'], GEAR.map(([dx, dy, rot]) => ({ x: m.x + dx, y: m.y + dy, h: ground(dx, dy) - 0.2, rot })), { name: 'camp' });
+    place(ctx, kits.canoe, canoes.map(([dx, dy, rot]) => ({ x: m.x + dx, y: m.y + dy, h: ground(dx, dy) - 0.6, rot, tilt: 0.06 })), { tint: (_, i) => [0xc0482c, 0x2f6f8a][i], name: 'canoes' });
+  } else {
+    const parts = [];
+    for (const [dx, dy, yaw, color] of tents) {
+      const shape = new THREE.Shape([new THREE.Vector2(-9, 0), new THREE.Vector2(9, 0), new THREE.Vector2(0, 13)]);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 22, bevelEnabled: false }).translate(0, 0, -11);
+      parts.push({ geo, at: [m.x + dx, ground(dx, dy), m.y + dy], rot: [0, yaw, 0], color });
+    }
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      parts.push({ geo: new THREE.DodecahedronGeometry(2, 0), at: [fx + Math.cos(a) * 6, fh + 0.8, fy + Math.sin(a) * 6], rot: [k, k, 0], color: 0x8a8278 });
+    }
+    for (let k = 0; k < 4; k++) parts.push({ geo: new THREE.CylinderGeometry(0.8, 0.8, 8, 6), at: [fx, fh + 1.6, fy], rot: [Math.PI / 2 - 0.3, (k / 4) * Math.PI, 0, 'YXZ'], color: 0x4a3424 });
+    for (const [dx, dy, yaw] of benches) parts.push({ geo: new THREE.CylinderGeometry(2.2, 2.4, 18, 8), at: [fx + dx, fh + 2.2, fy + dy], rot: [0, yaw, Math.PI / 2], color: 0x6b4c34 });
+    put(ctx, mergeParts(THREE, parts), material(ctx, 'plaster'), 'camp');
+    // 兩艘拉上岸的獨木舟
+    const canoe = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(15, 3.2, 3.4);
+    group.add(instances(THREE, canoe, material(ctx, 'painted'), canoes.map(([dx, dy, yaw]) => ({ x: m.x + dx, y: m.y + dy, h: ground(dx, dy) + 3, rot: yaw, tilt: Math.PI })), {
+      name: 'canoes', color: (_, i) => [0xc0482c, 0x2f6f8a][i],
+    }));
   }
-  for (let k = 0; k < 4; k++) parts.push({ geo: new THREE.CylinderGeometry(0.8, 0.8, 8, 6), at: [fx, fh + 1.6, fy], rot: [Math.PI / 2 - 0.3, (k / 4) * Math.PI, 0, 'YXZ'], color: 0x4a3424 });
-  for (const [dx, dy, yaw] of [[-14, 16, 0.2], [16, 20, -0.5], [2, 30, 1.4]]) parts.push({ geo: new THREE.CylinderGeometry(2.2, 2.4, 18, 8), at: [fx + dx, fh + 2.2, fy + dy], rot: [0, yaw, Math.PI / 2], color: 0x6b4c34 });
-  put(ctx, mergeParts(THREE, parts), material(ctx, 'plaster'), 'camp');
   // 營火：跳動的火焰和照亮地面的光
   const flame = mergeParts(THREE, [0, 1, 2].map((k) => ({ geo: new THREE.ConeGeometry(2.6 - k * 0.5, 9 - k * 1.5, 6), at: [Math.cos(k * 2.1) * 1.4, 4.5, Math.sin(k * 2.1) * 1.4], color: [0xffb030, 0xff7a1a, 0xffe08a][k] })));
   const fire = put(ctx, flame, animate(glowing(THREE), clock, 'transformed.y *= 1.0 + sin( uTime * 13.0 + position.x * 2.0 ) * 0.14;\n  transformed.x += sin( uTime * 9.0 + position.y ) * 0.25;'), 'campfire', false);
@@ -259,11 +518,6 @@ function buildCamp(ctx, m) {
   const glow = put(ctx, new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), color: 0xff9a4a, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), 'campfire-glow', false);
   glow.position.set(fx, fh + 0.6, fy);
   tick.push((t) => { glow.material.opacity = 0.34 + Math.sin(t * 11) * 0.05 + Math.sin(t * 7.3) * 0.04; });
-  // 兩艘拉上岸的獨木舟
-  const canoe = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(15, 3.2, 3.4);
-  group.add(instances(THREE, canoe, material(ctx, 'painted'), [[-40, -80, 0.3], [-24, -86, 0.5]].map(([dx, dy, yaw]) => ({ x: m.x + dx, y: m.y + dy, h: groundHeight(track, m.x + dx, m.y + dy) + 3, rot: yaw, tilt: Math.PI })), {
-    name: 'canoes', color: (_, i) => [0xc0482c, 0x2f6f8a][i],
-  }));
 }
 
 /** 坡腳的落石堆：大小石塊堆在岩壁底下，顏色跟著岩層 */
@@ -276,7 +530,7 @@ function buildBoulders(ctx) {
       const lean = Math.hypot(groundHeight(track, p.x + 6, p.y) - groundHeight(track, p.x - 6, p.y), groundHeight(track, p.x, p.y + 6) - groundHeight(track, p.x, p.y - 6));
       return { ...p, h, lean };
     })
-    .filter((p) => p.lean > 3 && p.lean < 28)
+    .filter((p) => p.lean > 3 && p.lean < 28 && !valleyKeepOut(track, p.x, p.y))
     .map((p) => ({ x: p.x, y: p.y, h: p.h - 1.5, rot: p.k * 6.28, tiltX: (p.k - 0.5) * 0.6, size: 2.5 + p.k ** 3 * 13, wide: 0.8 + rand(p.index + Math.round(p.x), 741) * 0.5, tone: strataColor(p.x, p.y, p.h + 40) }));
   const stone = new THREE.DodecahedronGeometry(1, 1);
   const sp = stone.attributes.position;
@@ -333,7 +587,7 @@ export function buildValley(ctx) {
   waterfall(ctx, [2600, 930], [2600, 1170], 22);
   waterfall(ctx, [1250, 935], [1250, 1060], 26);
   buildMine(ctx, mark('mine'));
-  buildFootbridge(ctx, [1900, 1100], [1900, 1318]);
+  buildFootbridge(ctx, ...BRIDGE);
   buildArch(ctx, mark('arch'));
   buildCamp(ctx, mark('camp'));
   buildBoulders(ctx);
