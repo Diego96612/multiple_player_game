@@ -75,7 +75,7 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 | 1 | 加速板 `padBoost` 0.75 → 1.6 秒。地圖：`WORLD` 和控制點的平面座標都放大 2 倍（高度、路寬不變），彎的數量不變、直線變長、彎變大。加速板、道具箱、跳台、大門的數量跟著加倍。寫死座標的地方要一起改：`terrain.js`（河道、島、峽谷壁）、`valley.js`、`sites.js`、`streets.js`、`foliage.js`、小地圖、`maxRaceTime`。放大後佈景密度不能變稀，近路的地面網格不能變粗 | **完成**（見下面「加長地圖做了什麼」） |
 | 2 | 照片材質：下載工具（寫明來源與授權）、載入器、地面多層混合（岩、碎石、沙、草、路面），岩壁用三向投影，加上打散重複的處理。手機低畫質用小尺寸 | 已完成（見下面「照片材質系統」） |
 | 3 | 裂谷峭壁照上面那張照片重做：崖壁和岩柱用 Blender 建模、碎石坡、河、灌木、遠景平頂山和藍霧 | 第一版完成（見下面「裂谷峭壁照片重做」）。還要修：崖腳的岩階太規則，看起來像疊起來的方塊，要做得更破碎；路面的修補塊太大、太暗、太方正 |
-| 4 | 海灣、森林、天燈山城、霓虹（五張地圖全部都要改，不是只改峽谷）：各選照片，換材質、地形、植物、遠景 | 未開始。參考照片已選好（Poly Haven 的實拍全景照，只看不放進專案）：海灣 `ivy_beach_sunrise`（補充 `victoria_curve_01`、`blue_lagoon`）；森林 `mossy_forest`（補充 `monbachtal_riverbank`）；天燈山城 `stone_alley`（補充 `kloofendal_misty_morning`、`fouriesburg_mountain_lookout`）；霓虹 `shanghai_bund`。天燈山城和霓虹在 Poly Haven 找不到像的老街、紅燈籠、高架夜景，需求方如果有照片就照那張做。看得出要改的：海灣海面和遠處偏白偏平；森林針葉樹像玩具、遠山是尖雪峰、林下太乾淨；霓虹路面太亮太白 |
+| 4 | 海灣、森林、天燈山城、霓虹（五張地圖全部都要改，不是只改峽谷）：各選照片，換材質、地形、植物、遠景 | 森林進行中：地面照片材質配方做完（新增苔蘚、落葉等 Poly Haven 材質），Blender 樹（`tools/blender/grove.py`）剛開始寫；遠景山丘、溪、看圖、測試未做。草稿在本機分支 `forest`（commit `eff6cb8`，沒推，任務單照 `docs/HANDOFF.md` 這一節重寫即可）。海灣、天燈山城、霓虹未開始。參考照片已選好（Poly Haven 的實拍全景照，只看不放進專案）：海灣 `ivy_beach_sunrise`（補充 `victoria_curve_01`、`blue_lagoon`）；森林 `mossy_forest`（補充 `monbachtal_riverbank`）；天燈山城 `stone_alley`（補充 `kloofendal_misty_morning`、`fouriesburg_mountain_lookout`）；霓虹 `shanghai_bund`。天燈山城和霓虹在 Poly Haven 找不到像的老街、紅燈籠、高架夜景，需求方如果有照片就照那張做。看得出要改的：海灣海面和遠處偏白偏平；森林針葉樹像玩具、遠山是尖雪峰、林下太乾淨；霓虹路面太亮太白 |
 
 ### 裂谷峭壁照片重做（階段 3，已完成）
 
