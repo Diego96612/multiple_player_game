@@ -1,9 +1,9 @@
 # 建模工具（tools/blender）
 
-車身、輪圈、引擎和海灣環道的建築用 Blender 在背景建模，輸出成遊戲直接載入的二進位檔。模型檔已經放在 repo 裡，**只有改造型時才需要重跑**。
+車身、輪圈、引擎、海灣環道的建築，以及五條賽道的招牌（大門、龍門架、看板架和字牌）用 Blender 在背景建模，輸出成遊戲直接載入的二進位檔。招牌文字不使用字型檔，每個字的筆畫定在 `strokes.py`。模型檔已經放在 repo 裡，**只有改造型或改招牌文字時才需要重跑**。
 
 ```bash
-npm run forge              # 全部重建（約 1～2 分鐘）
+npm run forge              # 全部重建（約 10 分鐘，因為招牌）
 npm run forge f458 nsx     # 只重建指定的車身時，其他車身不會保留，發布前請跑全部
 node tools/blender/preview.js out.png            # 五台車總覽（用遊戲本身的材質）
 node tools/blender/preview.js out.png high f458  # 單車特寫
@@ -17,7 +17,10 @@ node tools/blender/preview.js out.png high parts # 六種輪圈、六種引擎
 1. `dump.js`：把 `car-bodies.js`、`car-wheels.js`、`car-engines.js` 的尺寸匯出成 JSON。
 2. `cars.py`：切面放樣成一片曲面，零件用布林接上，燈和進氣口挖出燈殼、凹槽，再倒角、算法線與遮蔽。
 3. `parts.py`：輪圈（桶身、外唇、輻條、輪轂融成一塊）與引擎。
-4. `bay.py`：海灣的房子三款、小店、陽傘、碼頭、燈塔、修道院，尺寸對齊 `buildings.js`，遮蔽陰影烘進頂點色，打包成 `models/bay.bin`。
-5. `forge.js`：串起上面三步，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）。
+4. `strokes.py`：94 個字的筆畫（中心線），每個字自己定義，不使用任何字型檔。用到新字要先在這裡補筆畫，否則會報錯說缺哪個字。
+5. `lettering.py`：照 `strokes.py` 的筆畫，在 Blender 裡做成立體筆刷或霓虹燈管。
+6. `signs.py`：五條賽道的大門、龍門架（含橫幅字）、看板架，以及一個字一塊的字牌。海灣是彩色衝浪板、森林是圓木切片、天燈山城是紅燈籠、裂谷是粗木板烙印字、霓虹是圓形燈牌。字牌樣式是自己設計的；大門和架子的外形參考實景照片，照片沒有放進專案。文字內容來自 `public/games/kart/sign-text.js`，尺寸由 `forge.js` 依賽道算出；共用工具在 `scene_common.py`。
+7. `bay.py`：海灣的房子三款、小店、陽傘、碼頭、燈塔、修道院，尺寸對齊 `buildings.js`，遮蔽陰影烘進頂點色，打包成 `models/bay.bin`。
+8. `forge.js`：串起上面所有步驟，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）；場景的 `signs.bin`、`bay.bin` 再用 gzip 壓過。
 
 材質編號表在 `public/games/kart/forged.js`，顏色對應在 `materials.js`。

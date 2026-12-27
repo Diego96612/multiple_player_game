@@ -300,7 +300,8 @@ npm start
   - `sky.js`：天空：漸層、太陽與月亮、星星和雲（電視用有厚度的體積雲，手機用便宜的 2D 雲）
   - `kart-models.js`：把鑄造車身、輪子、引擎和角色組成一台車，還有玻璃、零件材質、火焰和會轉的輪子
   - `car-bodies.js`：五台敞篷超跑的造型：沿車長一排切面放樣，再加車燈、進氣口、擴散器、座艙（給建模工具用）
-  - `scenery-models.js`：載入 Blender 建好的場景模型（`models/bay.bin`，目前只有海灣環道的房子、小店、陽傘、碼頭、燈塔、修道院；手機仍用程式拼的版本，面數較少）
+  - `scenery-models.js`：載入 Blender 建好的場景模型（`models/signs.bin`：五條賽道的跨路大門、起終點龍門架（含橫幅字）、路邊看板架，以及一個字一塊的字牌，字牌樣式是自己設計的，大門和架子的外形參考實景照片，照片沒有放進專案；`models/bay.bin`：海灣的房子、小店、陽傘、碼頭、燈塔、修道院。造型參考實景照片，沒有使用任何照片或商標；手機仍用程式拼的版本，面數較少）
+  - `sign-text.js`：大門、廣告、橫幅文字的唯一來源，遊戲和建模工具共用。招牌文字不使用字型檔，每個字的筆畫（中心線）定在 `tools/blender/strokes.py`，`lettering.py` 再照筆畫做成立體筆刷或霓虹燈管。改文字後要跑 `npm run forge`，用到新的字要先在 `strokes.py` 補筆畫，否則建模會報錯說缺哪個字。只有高、中畫質用 Blender 版，手機和模型載入失敗時用畫布字
   - `forged.js`：載入建好的車身、輪圈、引擎模型（`models/cars.bin` 精細版、`cars-low.bin` 手機版）與材質編號表
   - `car-metal.js`：鑄造車身的金屬材質：金屬烤漆＋清漆、髮絲紋鋼、鑄鐵、拋光鋼、碳纖維，加程式算的攝影棚反射；手機是 Lambert 加假反光
   - `car-wheels.js`：六種輪胎輪圈、碟盤和卡鉗
@@ -356,7 +357,7 @@ npm run test:unit        # 單元：房間、賽道、物理、道具、名次�
 npm run test:functional  # 功能：真的啟動伺服器，模擬主畫面和 30 支手機
 npm run test:e2e         # 端對端：Playwright 開瀏覽器，從掃 QR Code 玩到結算，含電視分割、手機 3D 畫面與全特效著色器
 npm run coverage         # 覆蓋率報告
-npm run forge            # 用 Blender 重建模型（public/games/kart/models/*.bin，需要 Blender 5.2 以上）
+npm run forge            # 用 Blender 重建模型（public/games/kart/models/*.bin，需要 Blender 5.2 以上，全部重建約 10 分鐘）
 node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全部組合）
 ```
 

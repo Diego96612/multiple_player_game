@@ -4,9 +4,13 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { writeForged } from './write.js';
+import { TRACKS } from '../../public/games/kart/tracks.js';
+import { SCENES } from '../../public/games/kart/scenery-models.js';
 import { FORGE_FILES } from '../../public/games/kart/forged.js';
+import { AD_TEXT, GATE_TEXT, bannerText } from '../../public/games/kart/sign-text.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(HERE, '../../public/games/kart/models');
@@ -31,9 +35,18 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
 
 run(process.execPath, [path.join(HERE, 'dump.js'), work]);
 const blender = findBlender();
-// 海灣的建築：顏色直接存進「材質／遮蔽／磨損」那三格，手機版不用
-const bayJson = path.join(work, 'bay.json');
-run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, 'bay.py'), '--', bayJson]);
+// 場景模型：有文字的大門、龍門架、看板架（尺寸依各賽道算），和各賽道的建築
+const sizes = {};
+for (const t of TRACKS) {
+  const deco = t.theme.deco;
+  const lit = deco === 'neon' || deco === 'lantern';
+  sizes[deco] = { foot: t.width / 2 + 36, span: t.width + 74, board: [74, lit ? 37 : 16, lit ? 44 : 26], banner: bannerText(t.name), gates: GATE_TEXT[deco], ads: AD_TEXT[deco] };
+}
+const sizeFile = path.join(work, 'sizes.json');
+fs.writeFileSync(sizeFile, JSON.stringify(sizes));
+for (const name of SCENES) {
+  run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, `${name}.py`), '--', path.join(work, `${name}.scene.json`), sizeFile]);
+}
 
 for (const script of ['cars.py', 'parts.py']) {
   run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, script), '--', work, work, ...(script === 'cars.py' ? only : [])]);
@@ -54,10 +67,17 @@ for (const tier of ['high', 'low']) {
   const size = writeForged(path.join(OUT, FORGE_FILES[tier]), meshes);
   console.log(`${FORGE_FILES[tier]}：${(size / 1024).toFixed(0)} KB`);
 }
-const bay = {};
-for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(bayJson, 'utf8')))) {
-  const channel = (k) => Uint8Array.from({ length: m.pos.length / 3 }, (_, i) => m.col[i * 3 + k]);
-  bay[name] = { pos: Float32Array.from(m.pos), nor: Float32Array.from(m.nor), mat: channel(0), ao: channel(1), wear: channel(2), index: Uint32Array.from(m.index) };
+// 顏色直接存進「材質／遮蔽／磨損」那三格
+for (const scene of SCENES) {
+  const meshes = {};
+  for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(work, `${scene}.scene.json`), 'utf8')))) {
+    const channel = (k) => Uint8Array.from({ length: m.pos.length / 3 }, (_, i) => m.col[i * 3 + k]);
+    meshes[name] = { pos: Float32Array.from(m.pos), nor: Float32Array.from(m.nor), mat: channel(0), ao: channel(1), wear: channel(2), index: Uint32Array.from(m.index) };
+  }
+  const file = path.join(OUT, `${scene}.bin`);
+  writeForged(file, meshes);
+  const packed = gzipSync(fs.readFileSync(file), { level: 9 });
+  fs.writeFileSync(file, packed);
+  console.log(`${scene}.bin：${(packed.length / 1024).toFixed(0)} KB`);
 }
-console.log(`bay.bin：${(writeForged(path.join(OUT, 'bay.bin'), bay) / 1024).toFixed(0)} KB`);
 console.log(`中間檔與 .blend 在 ${work}`);

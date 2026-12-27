@@ -5,6 +5,7 @@ import * as tex from './textures.js';
 import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
+import { GATE_TEXT } from './sign-text.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
@@ -15,11 +16,9 @@ export function buildGates(ctx) {
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
   const foot = half + 36;
-  const kit = gateKit(THREE, deco, foot, q.crowd === 1);
+  const kit = (q.crowd === 1 && sceneryKit(THREE, `gate-${deco}`)) || gateKit(THREE, deco, foot, q.crowd === 1);
   const lit = deco === 'neon' || deco === 'lantern';
-  const text = {
-    water: ['衝浪海灘', '燈塔海岸'], trees: ['精靈樹門', '紅葉小屋'], neon: ['霓虹大道', '雲端高架', '夜市入口'], lantern: ['紅燈籠老街', '茶樓坡', '月見台', '天燈廣場'], valley: ['裂谷礦場', '河谷營地', '紅岩峽', '石橋渡口'],
-  }[deco] ?? ['入口'];
+  const text = GATE_TEXT[deco] ?? ['入口'];
   const style = {
     water: [{ back: '#0f6f9a', front: '#fff6d8' }, { back: '#0f6f9a', front: '#fff6d8' }],
     trees: [{ back: '#4a3220', front: '#ffe2a0' }],
@@ -27,20 +26,34 @@ export function buildGates(ctx) {
     lantern: [{ back: '#7a1d18', front: '#ffe2a0' }],
     valley: [{ back: '#6a2f1e', front: '#ffe2b0' }],
   }[deco] ?? [{ back: '#333333', front: '#ffffff' }];
+  // 立體字模型：同一個名稱重複出現時共用同一組零件，材質才會重用
+  const solidText = new Map();
+  const textKit = (name) => {
+    if (!solidText.has(name)) solidText.set(name, (q.crowd === 1 && sceneryKit(THREE, name)) || null);
+    return solidText.get(name);
+  };
   track.gates.forEach((seg, at) => {
     const p = track.pts[seg];
     const gate = object(ctx, kit, 'gate', { fade: true });
     gate.position.set(p.x, p.z, p.y);
     gate.rotation.y = -p.angle;
-    const w = Math.min(foot * 2 - 16, 120);
-    const h = 22;
-    const map = wordTexture(THREE, 512, Math.round((512 * h) / w), text[at % text.length], style[at % style.length]);
-    const mat = fadeNear(lit ? new THREE.MeshBasicMaterial({ map, toneMapped: false }) : new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 }));
-    for (const dir of [-1, 1]) {
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-      face.position.set(dir * 5.4, deco === 'lantern' ? 118 : 112, 0);
-      face.rotation.y = (dir * Math.PI) / 2;
-      gate.add(face);
+    const solid = textKit(`gatetext-${deco}-${at % text.length}`);
+    if (solid) {
+      // object() 會先加進場景群組，這裡改掛到大門底下，位置與大門同一個原點
+      const letters = object(ctx, solid, 'gate-text', { fade: true });
+      ctx.group.remove(letters);
+      gate.add(letters);
+    } else {
+      const w = Math.min(foot * 2 - 16, 120);
+      const h = 22;
+      const map = wordTexture(THREE, 512, Math.round((512 * h) / w), text[at % text.length], style[at % style.length]);
+      const mat = fadeNear(lit ? new THREE.MeshBasicMaterial({ map, toneMapped: false }) : new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 }));
+      for (const dir of [-1, 1]) {
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+        face.position.set(dir * 5.4, deco === 'lantern' ? 118 : 112, 0);
+        face.rotation.y = (dir * Math.PI) / 2;
+        gate.add(face);
+      }
     }
     if (deco === 'lantern') {
       // 梁下掛的燈籠（最低處離路面 100）

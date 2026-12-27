@@ -13,18 +13,12 @@ import { buildTerrain, buildWater } from './ground.js';
 import { buildFoliage } from './foliage.js';
 import { buildRoad } from './road.js';
 import { buildCity } from './city.js';
+import { sceneryKit } from './scenery-models.js';
+import { AD_TEXT, bannerText } from './sign-text.js';
 import { buildBay, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 import { buildValley } from './valley.js';
 
 export { MOOD, QUALITY, ribbon };
-
-const ADS = {
-  water: [['旋風輪胎', '#f7c521', '#1a1a1a'], ['泡泡汽水', '#e0503c', '#ffffff'], ['電球電池', '#5a3fc0', '#fff3a0'], ['火箭機油', '#1d6fb8', '#ffffff']],
-  trees: [['旋風輪胎', '#f7c521', '#1a1a1a'], ['泡泡汽水', '#e0503c', '#ffffff'], ['電球電池', '#5a3fc0', '#fff3a0'], ['火箭機油', '#1d6fb8', '#ffffff']],
-  valley: [['峽谷補給', '#7a3a24', '#ffe2b0'], ['登山鞋', '#2c3a2c', '#ffe9b8'], ['紅岩咖啡', '#5a2a1c', '#fff1c4'], ['火箭機油', '#1d6fb8', '#ffffff']],
-  neon: [['旋風', '#12041f', '#ff4df0'], ['夜市', '#1d0808', '#ffb13d'], ['TURBO', '#04141f', '#3df2ff'], ['拉麵', '#1f0909', '#ff5a4d'], ['電波', '#0b0626', '#a58bff']],
-  lantern: [['芋圓', '#7a1d18', '#ffe2a0'], ['茶坊', '#2c4a3a', '#ffe9b8'], ['天燈', '#8a2a1c', '#fff1c4'], ['山城小吃', '#5a2416', '#ffd98a']],
-};
 
 function buildTrackside(ctx) {
   const { THREE, track, q, clock, group, neon } = ctx;
@@ -52,30 +46,34 @@ function buildTrackside(ctx) {
   // 起終點龍門架：鋼桁架，橫幅貼在梁的兩面
   const s = pts[0];
   const span = track.width + 74;
-  const arch = object(ctx, gantryKit(THREE, span, deco, fine), 'gantry', { fade: true });
-  const banner = signTexture(THREE, 1024, 112, (c2, w, h) => {
-    c2.fillStyle = neon ? '#130a2a' : '#c9302a';
-    c2.fillRect(0, 0, w, h);
-    for (let x = 0; x < 9; x++) {
-      for (let y = 0; y < 4; y++) {
-        for (const base of [0, w - 9 * 28]) {
-          c2.fillStyle = (x + y) % 2 ? '#111' : '#fff';
-          c2.fillRect(base + x * 28, y * 28, 28, 28);
+  const solidGantry = fine ? sceneryKit(THREE, `gantry-${deco}`) : null;
+  const arch = object(ctx, solidGantry || gantryKit(THREE, span, deco, fine), 'gantry', { fade: true });
+  // Blender 版龍門架已含橫幅與字，退回程式版時才畫布橫幅
+  if (!solidGantry) {
+    const banner = signTexture(THREE, 1024, 112, (c2, w, h) => {
+      c2.fillStyle = neon ? '#130a2a' : '#c9302a';
+      c2.fillRect(0, 0, w, h);
+      for (let x = 0; x < 9; x++) {
+        for (let y = 0; y < 4; y++) {
+          for (const base of [0, w - 9 * 28]) {
+            c2.fillStyle = (x + y) % 2 ? '#111' : '#fff';
+            c2.fillRect(base + x * 28, y * 28, 28, 28);
+          }
         }
       }
+      c2.fillStyle = neon ? '#4df4ff' : '#fff';
+      c2.font = `900 78px ${FONT}`;
+      c2.textAlign = 'center';
+      c2.textBaseline = 'middle';
+      c2.fillText(bannerText(track.name), w / 2, h / 2 + 4, w - 9 * 56 - 30);
+    });
+    const signMat = fadeNear(neon ? new THREE.MeshBasicMaterial({ map: banner, color: 0xffffff, toneMapped: false }) : new THREE.MeshLambertMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.35 }));
+    for (const dir of [-1, 1]) {
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(span - 12, 11), signMat);
+      face.position.set(dir * 4.3, 110, 0);
+      face.rotation.y = (dir * Math.PI) / 2;
+      arch.add(face);
     }
-    c2.fillStyle = neon ? '#4df4ff' : '#fff';
-    c2.font = `900 78px ${FONT}`;
-    c2.textAlign = 'center';
-    c2.textBaseline = 'middle';
-    c2.fillText(`旋風卡丁　${track.name}`, w / 2, h / 2 + 4, w - 9 * 56 - 30);
-  });
-  const signMat = fadeNear(neon ? new THREE.MeshBasicMaterial({ map: banner, color: 0xffffff, toneMapped: false }) : new THREE.MeshLambertMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.35 }));
-  for (const dir of [-1, 1]) {
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(span - 12, 11), signMat);
-    face.position.set(dir * 4.3, 110, 0);
-    face.rotation.y = (dir * Math.PI) / 2;
-    arch.add(face);
   }
   arch.position.set(s.x, s.z, s.y);
   arch.rotation.y = -s.angle;
@@ -146,8 +144,11 @@ function buildTrackside(ctx) {
   // 直線路段的廣告看板
   const lantern = deco === 'lantern';
   const lit = neon || lantern;
-  const list = ADS[deco] ?? ADS.water;
-  const ads = list.map(([text, back, front]) => wordTexture(THREE, 512, lit ? 256 : 112, text, { back, front, glow: neon, size: lit ? 150 : 74 }));
+  const list = AD_TEXT[deco] ?? AD_TEXT.water;
+  const solidAds = fine ? list.map((_, j) => sceneryKit(THREE, `ad-${deco}-${j}`)) : [];
+  const ads = [];
+  const adTexture = (j) => (ads[j] ??= wordTexture(THREE, 512, lit ? 256 : 112, list[j][0], { back: list[j][1], front: list[j][2], glow: neon, size: lit ? 150 : 74 }));
+  const groups = list.map(() => []);
   const gap = Math.floor(n / 24);
   const frames = [];
   const bh = lit ? 37 : 16;
@@ -159,22 +160,27 @@ function buildTrackside(ctx) {
       const x = p.x + p.nx * (half + 42) * side;
       const y = p.y + p.ny * (half + 42) * side;
       if (!isFree(x, y, 36)) continue;
-      const mat = lit ? new THREE.MeshBasicMaterial({ map: ads[k % ads.length], toneMapped: false }) : new THREE.MeshLambertMaterial({ map: ads[k % ads.length] });
+      const j = k % list.length;
       const turn = -p.angle + (side > 0 ? Math.PI : 0);
       const ground = groundHeight(track, x, y);
       frames.push({ x, y, h: ground, rot: turn });
-      // 兩面都貼，從背面看字才不會左右顛倒
-      for (const back of [0, Math.PI]) {
-        const board = put(new THREE.PlaneGeometry(74, bh), x, y, turn + back, ground + mid, mat);
-        board.name = 'ad';
-        board.translateZ(1.5);
-        board.castShadow = false;
+      if (solidAds[j]) groups[j].push({ x, y, h: ground, rot: turn });
+      else {
+        const mat = lit ? new THREE.MeshBasicMaterial({ map: adTexture(j), toneMapped: false }) : new THREE.MeshLambertMaterial({ map: adTexture(j) });
+        // 兩面都貼，從背面看字才不會左右顛倒
+        for (const back of [0, Math.PI]) {
+          const board = put(new THREE.PlaneGeometry(74, bh), x, y, turn + back, ground + mid, mat);
+          board.name = 'ad';
+          board.translateZ(1.5);
+          board.castShadow = false;
+        }
       }
       k++;
       break;
     }
   }
-  place(ctx, signFrameKit(THREE, 74, bh, mid, deco), frames, { name: 'ad-frames' });
+  groups.forEach((spots, j) => { if (solidAds[j]) place(ctx, solidAds[j], spots, { name: 'ad' }); });
+  place(ctx, (fine && sceneryKit(THREE, `board-${deco}`)) || signFrameKit(THREE, 74, bh, mid, deco), frames, { name: 'ad-frames' });
 
   // 世界邊界的圍欄（場地到這裡為止）；水面上改用浮球
   const posts = [];

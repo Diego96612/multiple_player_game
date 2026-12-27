@@ -1,27 +1,39 @@
-// Blender 建好的場景模型（models/bay.bin，由 tools/blender/bay.py 產生）：包成和 kit.js 的零件庫一樣的介面
+// Blender 建好的場景模型（models/*.bin，由 tools/blender 產生）：包成和 kit.js 的零件庫一樣的介面
 // 名稱是「模型|材質鍵」；載不到就回傳 null，呼叫端改用程式拼的版本，比賽照常能開
 import { parseForged } from './forged.js';
+
+/** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
+export const SCENES = Object.freeze(['bay', 'signs']);
 
 let meshes = null;
 let pending = null;
 
+/** 檔案用 gzip 壓過（招牌的立體字很多，壓完只剩三分之一），解開再解析 */
+async function unpack(buffer) {
+  const stream = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return parseForged(await new Response(stream).arrayBuffer());
+}
+
+async function fetchScene(name) {
+  const url = new URL(`./models/${name}.bin`, import.meta.url);
+  if (url.protocol === 'file:') {
+    const fs = await import('node:fs');
+    return unpack(fs.readFileSync(url));
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`場景模型下載失敗（${res.status}）：${url.pathname}`);
+  return unpack(await res.arrayBuffer());
+}
+
 export function loadSceneryModels() {
-  pending ??= (async () => {
-    const url = new URL('./models/bay.bin', import.meta.url);
-    let buf;
-    if (url.protocol === 'file:') {
-      const fs = await import('node:fs');
-      const b = fs.readFileSync(url);
-      buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-    } else {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`場景模型下載失敗（${res.status}）：${url.pathname}`);
-      buf = await res.arrayBuffer();
+  pending ??= Promise.allSettled(SCENES.map(fetchScene)).then((list) => {
+    meshes = Object.assign({}, ...list.map((r) => r.value));
+    for (const r of list) {
+      if (r.status === 'rejected') {
+        console.warn(r.reason.message);
+        pending = null;
+      }
     }
-    meshes = parseForged(buf);
-  })().catch((e) => {
-    console.warn(e.message);
-    pending = null;
   });
   return pending;
 }
