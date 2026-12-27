@@ -5,6 +5,7 @@ import * as tex from './textures.js';
 import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
+import { facing, lodgeSites, millSites, plots, toRoad } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
@@ -109,23 +110,6 @@ function waterfall({ THREE, track, clock, group, mood }, [x0, y0], [x1, y1], wid
   const foam = Array.from({ length: 10 }, (_, i) => ({ x: x1 + (rand(i, 813) - 0.5) * width, y: y1 + (rand(i, 814) - 0.5) * width, h: Math.max(WATER_LEVEL, prev - 3), size: 5 + rand(i, 815) * 6, wide: 1.4 }));
   group.add(instances(THREE, new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }), foam, { shadow: false }));
 }
-
-/** 避開賽道與水、彼此保持距離的建築位置 */
-function plots(track, { seed, count, clear, gap, box, max, test }) {
-  const out = [];
-  for (const p of scatter(track, { seed, count, clear, box, test })) {
-    if (out.length >= max) break;
-    if (out.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < gap)) continue;
-    out.push(p);
-  }
-  return out;
-}
-
-/** 面向最近的路 */
-const facing = (track, p) => {
-  const q = track.pts[p.index];
-  return Math.atan2(q.x - p.x, q.y - p.y);
-};
 
 /** 電視用 Blender 建好的模型，手機（fine 為 false）或模型沒載到時，沿用面數少的程式拼裝版 */
 function builtKit(THREE, fine, name, make) {
@@ -287,12 +271,10 @@ function shoreSpots(track, { seed, count, gap }) {
   return out;
 }
 
-/** 朝向最近一段路的角度 */
-const toRoad = (track, x, y) => facing(track, { x, y, index: trackDistance(track, x, y).index });
-
 /** 沿著池塘邊鋪一圈木棧道：木板、橋墩、立柱與扶手，座標直接是世界座標 */
 function boardwalk(ctx, centre, fine) {
   const { THREE, track } = ctx;
+  const models = fine && [sceneryKit(THREE, 'boardwalk'), sceneryKit(THREE, 'boardwalk-b')];
   const { half } = trackInfo(track);
   const kit = new Kit(THREE);
   const ring = [];
@@ -309,6 +291,7 @@ function boardwalk(ctx, centre, fine) {
     const y = centre[1] + Math.sin(a) * hi;
     ring.push(trackDistance(track, x, y).d < half + 60 ? null : [x, y]);
   }
+  if (models?.[0] && models[1]) return boardwalkModules(ctx, ring, models);
   for (let i = 0; i < steps; i++) {
     const [p, q2] = [ring[i], ring[(i + 1) % steps]];
     if (!p || !q2) continue;
@@ -331,11 +314,57 @@ function boardwalk(ctx, centre, fine) {
   return object(ctx, kit, 'boardwalk');
 }
 
+/** 木棧道的 Blender 模組：沿同一條環線，每一段連續的路徑上每隔 20 擺一節（交錯兩款），高度照舊跟著地面和水面 */
+const WALK_LEN = 20;
+function boardwalkModules(ctx, ring, kits) {
+  const { track } = ctx;
+  const steps = ring.length;
+  const lists = [[], []];
+  // 把環線切成連續的路段（跳過的點、太長的線段會斷開）
+  const runs = [];
+  let run = [];
+  for (let i = 0; i < steps; i++) {
+    const [p, q2] = [ring[i], ring[(i + 1) % steps]];
+    if (p && q2 && Math.hypot(q2[0] - p[0], q2[1] - p[1]) <= 40) {
+      if (!run.length) run.push(p);
+      run.push(q2);
+    } else if (run.length) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length) runs.push(run);
+  let n = 0;
+  for (const pts of runs) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = cum[cum.length - 1];
+    const count = Math.max(1, Math.ceil(total / WALK_LEN));
+    const step = total / count;
+    const at = (s) => {
+      let k = 1;
+      while (k < cum.length - 1 && cum[k] < s) k++;
+      const t = (s - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]);
+      return [lerp(pts[k - 1][0], pts[k][0], t), lerp(pts[k - 1][1], pts[k][1], t)];
+    };
+    for (let m = 0; m < count; m++) {
+      const [a, b, c] = [at(m * step), at(m * step + step / 2), at((m + 1) * step)];
+      const h = Math.max(groundHeight(track, b[0], b[1]), WATER_LEVEL + 1) + 3.4;
+      // 相鄰兩節在接縫處重疊時，高度差一點點，避免板面閃爍
+      lists[n % 2].push({ x: b[0], y: b[1], h: h + (m % 2) * 0.04, rot: Math.atan2(c[0] - a[0], c[1] - a[1]) });
+      n++;
+    }
+  }
+  const out = [];
+  lists.forEach((list, k) => out.push(...place(ctx, kits[k], list, { name: 'boardwalk' })));
+  return out;
+}
+
 export function buildForest(ctx) {
   const { THREE, track, q, group, put, tick } = ctx;
   const fine = q.crowd === 1;
   const { half, landmarks } = trackInfo(track);
-  const cabinKits = [0, 1, 2].map((style) => cabinKit(THREE, style, { fine }));
+  const cabinKits = [0, 1, 2].map((style) => builtKit(THREE, fine, `cabin${style}`, () => cabinKit(THREE, style, { fine })));
   let nth = 0;
   const tents = [];
   for (const m of landmarks) {
@@ -345,17 +374,16 @@ export function buildForest(ctx) {
       o.rotation.y = toRoad(track, m.x, m.y);
     }
     if (m.type === 'greattree') {
-      const o = object(ctx, lookoutKit(THREE, { fine }), 'lookout');
+      const o = object(ctx, builtKit(THREE, fine, 'lookout', () => lookoutKit(THREE, { fine })), 'lookout');
       o.position.set(m.x, m.z, m.y);
       o.rotation.y = 0.4;
     }
     if (m.type === 'tent') tents.push({ x: m.x, y: m.y, h: m.z, rot: -m.angle, size: 1, angle: m.angle });
   }
-  place(ctx, tentKit(THREE), tents, { tint: (p) => (p.angle > 1 ? 0x3f86a8 : 0xe2872f), accent: (p) => (p.angle > 1 ? 0x2a4a5a : 0x3a3d42), name: 'tent' });
+  place(ctx, builtKit(THREE, fine, 'tent', () => tentKit(THREE)), tents, { tint: (p) => (p.angle > 1 ? 0x3f86a8 : 0xe2872f), accent: (p) => (p.angle > 1 ? 0x2a4a5a : 0x3a3d42), name: 'tent' });
 
   // 林間散落的小木屋與木屋群
-  const lodges = plots(track, { seed: 640, count: 900, clear: 70, gap: 150, max: fine ? 9 : 4, test: (p) => p.d < 320 })
-    .map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 2, rot: facing(track, p), size: 0.9 + p.k * 0.2, style: i % 2 ? 2 : 0 }));
+  const lodges = lodgeSites(track, fine ? 9 : 4);
   for (const style of [0, 2]) place(ctx, cabinKits[style], lodges.filter((p) => p.style === style), { name: 'cabins' });
 
   // 吊橋下的峽谷瀑布
@@ -366,16 +394,11 @@ export function buildForest(ctx) {
   boardwalk(ctx, [610, 880], fine);
 
   // 老水車磨坊：靠近水邊，水車面向水面
-  const spots = scatter(track, { seed: 680, count: 4000, clear: 100, dry: 20, test: (p) => p.s > -62 && p.s < -30 && p.d < 400 });
   const mills = [];
-  const millKitA = millKit(THREE, { fine });
-  const wheelKit = waterWheelKit(THREE);
-  for (const p of spots) {
-    if (mills.length >= (fine ? 3 : 2)) break;
-    if (mills.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 300)) continue;
-    const gx = waterLine(track, p.x + 8, p.y) - waterLine(track, p.x - 8, p.y);
-    const gz = waterLine(track, p.x, p.y + 8) - waterLine(track, p.x, p.y - 8);
-    const turn = Math.atan2(-gz, gx);
+  const millKitA = builtKit(THREE, fine, 'mill', () => millKit(THREE, { fine }));
+  const wheelKit = builtKit(THREE, fine, 'waterwheel', () => waterWheelKit(THREE));
+  for (const p of millSites(track, fine ? 3 : 2)) {
+    const turn = p.turn;
     const mill = object(ctx, millKitA, 'watermill');
     mill.position.set(p.x, groundHeight(track, p.x, p.y) - 2, p.y);
     mill.rotation.y = turn;

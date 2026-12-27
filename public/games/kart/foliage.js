@@ -5,6 +5,7 @@ import * as tex from './textures.js';
 import * as plant from './plants.js';
 import { chain, material } from './materials.js';
 import { instances, pick } from './parts.js';
+import { blockedByBuilding, forestSites } from './sites.js';
 import { valleyKeepOut } from './valley.js';
 
 /** 風：沿著風向的行波加上細碎的顫動；aFlex 是頂點的擺動量（枝梢最大、樹幹幾乎是 0） */
@@ -426,8 +427,12 @@ export function buildFoliage(ctx) {
     const kind = wild ? (k < 0.78 ? 'pine' : 'leaf') : deco === 'lantern' ? (k < 0.6 ? 'pine' : 'cherry') : deco === 'valley' ? 'pine' : p.s > -190 && p.y > 500 ? 'palm' : 'leaf';
     return { x: p.x, y: p.y, r: 15 + p.k * 13, kind };
   });
+  // 森林：近處的樹（treePositions）已避開建築；遠處的樹這裡再濾一次
+  const sites = wild ? forestSites(track) : [];
+  const clearOf = (t) => !sites.length || !blockedByBuilding(sites, t);
   const inner = treePositions(track).filter((_, i) => q.crowd === 1 || i % 2 === 0);
-  if (inner.length || far.length) buildTrees(ctx, inner, far);
+  const farClear = far.filter(clearOf);
+  if (inner.length || farClear.length) buildTrees(ctx, inner, farClear);
   buildUndergrowth(ctx);
 }
 

@@ -5,6 +5,8 @@ import * as tex from './textures.js';
 import { mergeParts } from './models.js';
 import { fadeNear, glowing, instances, paint, pick, ribbon } from './parts.js';
 import { chain, material } from './materials.js';
+import { place } from './kit.js';
+import { sceneryKit } from './scenery-models.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
@@ -327,7 +329,7 @@ function buildBarriers(ctx) {
 
 const BRIDGES = {
   water: { kind: 'suspension', deck: 0xd8d3c8, rail: 0xc8ccd0, tower: 0xb8432f, cable: 0xb8432f },
-  trees: { kind: 'suspension', deck: 0xb7b0a2, rail: 0x9ca2a6, tower: 0xa49d90, cable: 0x55595e },
+  trees: { kind: 'suspension', deck: 0xb7b0a2, rail: 0x9ca2a6, tower: 0xa49d90, cable: 0x55595e, towerModel: 'bridgetower-trees' },
   neon: { kind: 'viaduct', deck: 0x6a6c82, rail: 0x5c5e74, cap: 0x30f2ff, pier: 0x72748c, every: 14 },
   lantern: { kind: 'girder', deck: 0x9c9086, rail: 0xb03a2a, pier: 0x9c9086, every: 9 },
   valley: { kind: 'stone' },
@@ -451,6 +453,14 @@ function pylon(THREE, reach, high, deep, color) {
   return parts;
 }
 
+/** 用模型當塔時，橋面以下仍由程式產生：墩柱從地基立到橋面上方一點，加橋面下的橫樑 */
+function pylonFoot(THREE, reach, deep, color) {
+  const parts = [];
+  for (const s of [-1, 1]) parts.push({ geo: new THREE.CylinderGeometry(6.2, 7.6, deep + 8, 4).rotateY(Math.PI / 4), at: [0, (8 - deep) / 2, s * reach], scale: [1, 1, 1.3], color });
+  parts.push({ geo: new THREE.BoxGeometry(5.5, 7, reach * 2), at: [0, -12, 0], color });
+  return parts;
+}
+
 /** 吊橋：兩端立塔，主纜用拋物線垂下來 */
 function suspension(ctx, range, half, look) {
   const { THREE, track, group } = ctx;
@@ -458,10 +468,18 @@ function suspension(ctx, range, half, look) {
   const span = range.to - range.from;
   const towers = [0.2, 0.8].map((k) => Math.round(range.from + span * k));
   const high = 104;
+  const tower = look.towerModel && ctx.q?.crowd === 1 && sceneryKit(THREE, look.towerModel);
+  const modelTowers = [];
   for (const i of towers) {
     const p = track.pts[i % track.n];
     const base = Math.min(...[-1, 1].map((side) => Math.min(p.z - 20, groundHeight(track, p.x + p.nx * side * (half + 14), p.y + p.ny * side * (half + 14)) - 5)));
-    parts.push({ geo: mergeParts(THREE, pylon(THREE, half + 14, high, p.z - base, look.tower)), at: [p.x, p.z, p.y], rot: [0, -p.angle, 0] });
+    if (tower) {
+      // Blender 的塔：橋面以上整座換成模型，橋面下只留墩柱與下橫樑（高度跟著地形）
+      parts.push({ geo: mergeParts(THREE, pylonFoot(THREE, half + 14, p.z - base, look.tower)), at: [p.x, p.z, p.y], rot: [0, -p.angle, 0] });
+      modelTowers.push({ x: p.x, y: p.y, h: p.z, rot: -p.angle });
+    } else {
+      parts.push({ geo: mergeParts(THREE, pylon(THREE, half + 14, high, p.z - base, look.tower)), at: [p.x, p.z, p.y], rot: [0, -p.angle, 0] });
+    }
   }
   const sag = (i) => {
     const k = (i - towers[0]) / (towers[1] - towers[0]);
@@ -487,6 +505,7 @@ function suspension(ctx, range, half, look) {
     }
   }
   // 塔頂的橫樑跨在路上，太靠近鏡頭時變透明
+  if (modelTowers.length) place(ctx, tower, modelTowers, { name: 'bridge-tower', fade: true });
   const m = new THREE.Mesh(mergeParts(THREE, parts), fadeNear(material(ctx, 'painted', { own: true })));
   m.castShadow = true;
   m.name = 'suspension';

@@ -173,3 +173,41 @@ test('裂谷峭壁的草木避讓：鐵軌、營火、吊橋頭在範圍內，�
   assert.ok(!valleyKeepOut(track, mine.x + 130, mine.y + 200), '離鐵軌遠的地方照常長草');
   for (const other of TRACKS.filter((t) => t.theme.deco !== 'valley')) assert.ok(!valleyKeepOut(other, mine.x + 130, mine.y + 24));
 });
+
+test('森林S彎的建築模型都載得到，小木屋面數有節制，吊橋塔不擋路中間', async () => {
+  await loadSceneryModels();
+  const names = ['cabin0', 'cabin1', 'cabin2', 'lookout', 'tent', 'mill', 'waterwheel', 'boardwalk', 'boardwalk-b', 'bridgetower-trees'];
+  for (const name of names) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+    }
+    assert.ok(triangles > 500, `${name} 太少：${triangles}`);
+    if (name.startsWith('cabin')) assert.ok(triangles < 14000, `${name} 會大量複製，太多：${triangles}`);
+    assert.ok(triangles < 90000, `${name} 單一地標太多：${triangles}`);
+  }
+  // 吊橋塔：橋面（y = 0）以上，路中間（|z| < 90）高 80 以下不可以有零件，高度也不超過原本的塔太多
+  for (const g of Object.values(sceneryKit(THREE, 'bridgetower-trees').geometries())) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 90) assert.ok(p.getY(i) > 80, `塔在路中間 y = ${p.getY(i).toFixed(0)}`);
+  }
+});
+
+test('森林S彎用高畫質建場景不丟錯，小木屋、瞭望樹屋、帳篷、磨坊、水車、木棧道、吊橋塔都在', async () => {
+  await loadSceneryModels();
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const track = TRACKS.find((t) => t.theme.deco === 'trees');
+  assert.ok(track);
+  const { scene } = createKartScene(THREE, { track, players: P, quality: 'high' });
+  const names = new Set();
+  scene.traverse((o) => names.add(o.name));
+  for (const name of ['cabin', 'cabins', 'tent', 'lookout', 'watermill', 'waterwheel', 'boardwalk', 'bridge-tower', 'suspension']) assert.ok(names.has(name), `場景裡少了 ${name}`);
+  // 低畫質（手機）仍用程式版：沒有橋塔模型
+  const low = new Set();
+  createKartScene(THREE, { track, players: P, quality: 'low' }).scene.traverse((o) => low.add(o.name));
+  assert.ok(!low.has('bridge-tower'));
+  assert.ok(low.has('boardwalk') && low.has('watermill'));
+});

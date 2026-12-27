@@ -1,6 +1,7 @@
 // 地形與地標：純計算，2D 俯視圖跟 3D 場景共用，所以兩邊的湖、樹、建築位置一致
 // 座標沿用 2D 賽道世界（x、y），高度往上為正；水面固定在 WATER_LEVEL
 import { RAMP, WORLD } from './tracks.js';
+import { blockedByBuilding, forestSites } from './sites.js';
 
 export const WATER_LEVEL = -3;
 
@@ -688,6 +689,7 @@ export function treePositions(track) {
   if (!TREES[deco]) return [];
   // 峽谷的樹只長在緩坡和台地上，不會插在峭壁上
   const gentle = deco === 'valley' ? (p) => steepness(track, p.x, p.y) < 14 : undefined;
+  const sites = deco === 'trees' ? forestSites(track) : [];  // 森林：樹不長進房子，也不擋房子正面朝路的視線（2D 地圖與 3D 共用）
   return scatter(track, { seed: 300, count: TREES[deco], clear: 42, test: gentle }).map((p, i) => {
     const k = rand(i, 303);
     const kind = deco === 'trees' ? (k > 0.28 ? 'pine' : 'leaf')
@@ -695,5 +697,5 @@ export function treePositions(track) {
         : deco === 'valley' ? (k > 0.16 ? 'pine' : 'leaf')
         : p.s > -150 ? 'palm' : 'leaf';
     return { x: p.x, y: p.y, r: 13 + p.k * 13, kind };
-  });
+  }).filter((t) => !sites.length || !blockedByBuilding(sites, t));
 }

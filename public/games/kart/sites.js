@@ -1,0 +1,77 @@
+// 森林的建築位置：蓋房子（themes.js）和種樹（foliage.js）共用同一份算法，樹才不會長進房子
+import { groundHeight, scatter, trackDistance, trackInfo, waterLine } from './terrain.js';
+
+/** 避開賽道與水、彼此保持距離的建築位置 */
+export function plots(track, { seed, count, clear, gap, box, max, test }) {
+  const out = [];
+  for (const p of scatter(track, { seed, count, clear, box, test })) {
+    if (out.length >= max) break;
+    if (out.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < gap)) continue;
+    out.push(p);
+  }
+  return out;
+}
+
+/** 面向最近的路 */
+export const facing = (track, p) => {
+  const q = track.pts[p.index];
+  return Math.atan2(q.x - p.x, q.y - p.y);
+};
+
+/** 朝向最近一段路的角度 */
+export const toRoad = (track, x, y) => facing(track, { x, y, index: trackDistance(track, x, y).index });
+
+/** 林間木屋群（高畫質最多 9 棟，手機取前 4 棟，同一個順序） */
+export function lodgeSites(track, max) {
+  return plots(track, { seed: 640, count: 900, clear: 70, gap: 150, max, test: (p) => p.d < 320 })
+    .map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 2, rot: facing(track, p), size: 0.9 + p.k * 0.2, style: i % 2 ? 2 : 0 }));
+}
+
+/** 水車磨坊：靠近水邊，朝水面；turn 是模型的轉角（水車在模型的 +x 側） */
+export function millSites(track, max) {
+  const spots = scatter(track, { seed: 680, count: 4000, clear: 100, dry: 20, test: (p) => p.s > -62 && p.s < -30 && p.d < 400 });
+  const mills = [];
+  for (const p of spots) {
+    if (mills.length >= max) break;
+    if (mills.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 300)) continue;
+    const gx = waterLine(track, p.x + 8, p.y) - waterLine(track, p.x - 8, p.y);
+    const gz = waterLine(track, p.x, p.y + 8) - waterLine(track, p.x, p.y - 8);
+    mills.push({ x: p.x, y: p.y, turn: Math.atan2(-gz, gx) });
+  }
+  return mills;
+}
+
+/**
+ * 森林裡所有要留空地的建築：{ x, y, r, front }。r 是建築外緣半徑，front 是正面朝向（弧度，+z 為 0）或 null。
+ * 一律用高畫質的數量（手機的是它的前幾個），所以兩種畫質樹的位置一致。
+ */
+export function forestSites(track) {
+  const out = [];
+  for (const m of trackInfo(track).landmarks) {
+    if (m.type === 'cabin') out.push({ x: m.x, y: m.y, r: 46, front: toRoad(track, m.x, m.y) });
+    if (m.type === 'greattree') out.push({ x: m.x, y: m.y, r: 52, front: null });
+    if (m.type === 'tent') out.push({ x: m.x, y: m.y, r: 34, front: -m.angle });
+  }
+  for (const p of lodgeSites(track, 9)) out.push({ x: p.x, y: p.y, r: 46 * p.size, front: p.rot });
+  for (const m of millSites(track, 3)) {
+    // 房子在中心，水車在 +x 側 50 外，所以圓心往水車那邊挪一點、半徑放大
+    out.push({ x: m.x + Math.cos(m.turn) * 24, y: m.y - Math.sin(m.turn) * 24, r: 68, front: m.turn });
+  }
+  return out;
+}
+
+/** 這棵樹（x, y, 樹冠半徑 r）會不會長進建築，或擋住從路上看房子的扇形視線 */
+export function blockedByBuilding(sites, t) {
+  for (const s of sites) {
+    const dx = t.x - s.x;
+    const dy = t.y - s.y;
+    const d = Math.hypot(dx, dy);
+    if (d < s.r + t.r) return true;
+    if (s.front != null && d < 280) {
+      // 正面朝路的扇形（左右各約 30 度）清空
+      const along = (dx * Math.sin(s.front) + dy * Math.cos(s.front)) / d;
+      if (along > Math.cos(0.55)) return true;
+    }
+  }
+  return false;
+}
