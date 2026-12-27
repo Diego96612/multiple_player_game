@@ -1,28 +1,36 @@
-// 卡丁車、配備和角色的 3D 模型：全部用基本形狀合併，不需要任何外部檔案
-// 車頭朝 +x，y 向上。一台車平常只有 3 個繪圖呼叫（車身色、其他、影子），滑翔時多 1 個
+// 超跑、引擎、輪子和角色的 3D 模型：全部用程式產生的曲面和基本形狀合併，不需要任何外部檔案
+// 車頭朝 +x，y 向上。一台車平常 4 個繪圖呼叫：車身色、其他零件、四個輪子（同一個 InstancedMesh）、影子；精細版多一個玻璃
 import { cleanLoadout } from './loadout.js';
+import { BODIES, WHEEL } from './car-bodies.js';
+import { calipers, TYRES, wheelParts } from './car-wheels.js';
+import { ENGINES, exhaust } from './car-engines.js';
 
 // 同一組配備和畫質共用幾何；dispose 只會釋放顯示卡上的副本，下次畫會自動重傳
-// 快取有上限（最久沒用的先丟），選車時怎麼換記憶體都不會一直長
-/** low 要放得下 50 台車的比賽；精細版一組約 0.6 MB，只留常用的 */
+// 快取有上限（最久沒用的先丟），選車時怎麼換記憶體都不會一直長；輪子只有 6 種，另外快取
+/** low 要放得下 50 台車的比賽；精細版一組約 1 MB，只留常用的 */
 export const CACHE_LIMIT = Object.freeze({ low: 64, high: 24 });
 const cache = { low: new Map(), high: new Map() };
-const effects = new Map(); // 特效幾何只有兩組，不會長大
+const wheelCache = new Map();
+const shellCache = new Map();
+const effects = new Map(); // 特效幾何依畫質與排氣口間距，種類很少
 export const cacheSize = () => ({ low: cache.low.size, high: cache.high.size });
 
-/** 材質類別：[粗糙度, 金屬度]；寫進頂點，精細版的一個網格就能有金屬、橡膠、布料、玻璃的差別 */
+/** 材質類別：[粗糙度, 金屬度, 自發光]；寫進頂點，精細版的一個網格就能有金屬、橡膠、玻璃、燈的差別 */
 const SURFACES = {
-  metal: [0.3, 0.9],
-  chrome: [0.1, 1],
-  rubber: [0.93, 0],
-  plastic: [0.42, 0],
-  fabric: [0.9, 0],
-  skin: [0.6, 0],
-  glass: [0.05, 0.15],
+  metal: [0.3, 0.9, 0],
+  chrome: [0.08, 1, 0],
+  rubber: [0.9, 0, 0],
+  plastic: [0.45, 0, 0],
+  carbon: [0.22, 0.35, 0],
+  fabric: [0.9, 0, 0],
+  skin: [0.6, 0, 0],
+  glass: [0.03, 0.85, 0],
+  light: [0.2, 0, 0.5],
+  lamp: [0.15, 0, 0.9], // 頭燈燈條：冷白、比尾燈亮一點
 };
 const GLASS = 0x3fe0ff;
 
-/** 收集基本形狀，最後合併成一個幾何。color 給 null 表示用玩家顏色（不寫頂點顏色） */
+/** 收集零件，最後合併成一個幾何。color 給 null 表示用玩家顏色（不寫頂點顏色） */
 function builder(THREE, low) {
   const parts = [];
   const matrix = (pos, rot, scale) => new THREE.Matrix4().compose(
@@ -32,16 +40,24 @@ function builder(THREE, low) {
   );
   function add(geo, color, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1]) {
     const g = geo.index ? geo.toNonIndexed() : geo;
+    if (!g.attributes.normal) g.computeVertexNormals();
     g.applyMatrix4(matrix(pos, rot, scale));
+    if (api.xf) g.applyMatrix4(api.xf);
     parts.push({ g, color, kind: api.kind });
   }
-  /** 這件零件的材質：金屬、玻璃、橡膠看顏色，其他照目前設定的類別 */
+  /** 這件零件的材質：金屬、玻璃看顏色，其他照目前設定的類別 */
   const surfaceOf = ({ color, kind }) => SURFACES[color === METAL ? 'metal' : color === CHROME ? 'chrome' : color === GLASS ? 'glass' : kind];
   const seg = (lo, hi) => (low ? lo : hi);
+  const up = new THREE.Vector3(0, 1, 0);
   const api = {
+    THREE,
     low,
     /** 之後加的零件預設是什麼材質 */
     kind: 'plastic',
+    /** 之後加的零件整組再套一次的變換（角色縮小坐進座艙） */
+    xf: null,
+    /** 精細版的透明玻璃收集器（車身用） */
+    glass: null,
     /** 暫時換材質類別加幾個零件 */
     as(kind, build) {
       const before = api.kind;
@@ -51,18 +67,97 @@ function builder(THREE, low) {
     },
     box: (c, size, pos, rot) => add(new THREE.BoxGeometry(...size), c, pos, rot),
     /** 圓柱（上半徑、下半徑、高），預設直立 */
-    cyl: (c, rt, rb, h, pos, rot, sides) => add(new THREE.CylinderGeometry(rt, rb, h, sides ?? seg(7, 14)), c, pos, rot),
+    cyl: (c, rt, rb, h, pos, rot, sides, scale) => add(new THREE.CylinderGeometry(rt, rb, h, sides ?? seg(7, 14)), c, pos, rot, scale),
     cone: (c, r, h, pos, rot, sides) => add(new THREE.ConeGeometry(r, h, sides ?? seg(5, 12)), c, pos, rot),
-    ball: (c, r, pos, scale, rot) => add(new THREE.SphereGeometry(r, seg(7, 14), seg(4, 10)), c, pos, rot, scale),
+    ball: (c, r, pos, scale, rot) => add(new THREE.SphereGeometry(r, seg(7, 12), seg(4, 9)), c, pos, rot, scale),
     /** 小圓球：眼睛、斑點這類細節，面數更少 */
     dot: (c, r, pos, scale) => add(new THREE.SphereGeometry(r, seg(4, 8), seg(3, 6)), c, pos, undefined, scale),
-    /** 貼在圓面上的片 */
-    disc: (c, r, pos, rot) => add(new THREE.CircleGeometry(r, seg(6, 14)), c, pos, rot),
-    /** 胎塊：低畫質用四面體就夠了 */
-    knob: (c, pos, rot, depth) => (low
-      ? add(new THREE.TetrahedronGeometry(1.8), c, pos, rot, [1, 1, depth / 2.4])
-      : add(new THREE.BoxGeometry(2, 2, depth), c, pos, rot)),
     ring: (c, r, tube, pos, rot, arc) => add(new THREE.TorusGeometry(r, tube, seg(3, 6), seg(6, 16), arc), c, pos, rot),
+    /** 兩點之間的桿子：給 thick 是扁平的板條（寬 w、厚 thick，厚度方向盡量朝 z），否則是半徑 w 的圓管 */
+    bar(c, a, b, w, thick) {
+      const from = new THREE.Vector3(...a);
+      const dir = new THREE.Vector3(...b).sub(from);
+      const len = dir.length();
+      const mid = from.addScaledVector(dir, 0.5);
+      dir.normalize();
+      let g;
+      if (thick) {
+        const z = new THREE.Vector3(0, 0, 1);
+        if (Math.abs(dir.z) > 0.95) z.set(0, 1, 0);
+        z.addScaledVector(dir, -z.dot(dir)).normalize();
+        const y = new THREE.Vector3().crossVectors(z, dir);
+        g = new THREE.BoxGeometry(len, w, thick).toNonIndexed();
+        g.applyMatrix4(new THREE.Matrix4().makeBasis(dir, y, z));
+      } else {
+        g = new THREE.CylinderGeometry(w, w, len, seg(4, 8), 1, true).toNonIndexed();
+        g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir)));
+      }
+      add(g, c, mid.toArray());
+    },
+    /** 沿 x 的管狀曲面：每個切面 [x, y, z, 半寬z, 半高y] 的橢圓，法線照橢圓算才會平滑 */
+    tube(c, secs, sides) {
+      const pos = [];
+      const nor = [];
+      const at = (i, j) => {
+        const [x, y, z, rz, ry] = secs[i];
+        const t = (j / sides) * Math.PI * 2;
+        const [cy, cz] = [Math.sin(t), Math.cos(t)];
+        const l = Math.hypot(cy / (ry || 1), cz / (rz || 1)) || 1;
+        pos.push(x, y + cy * ry, z + cz * rz);
+        nor.push(0, cy / (ry || 1) / l, cz / (rz || 1) / l);
+      };
+      for (let i = 0; i < secs.length - 1; i++) {
+        for (let j = 0; j < sides; j++) {
+          for (const [ii, jj] of [[i, j], [i + 1, j + 1], [i + 1, j], [i, j], [i, j + 1], [i + 1, j + 1]]) at(ii, jj);
+        }
+      }
+      api.raw(c, pos, nor);
+    },
+    /** 沿 z 的管狀曲面（尾翼）：每個切面 [x, y, z, 半寬x, 半高y] 的橢圓 */
+    sweepZ(c, secs, sides) {
+      const pos = [];
+      const nor = [];
+      const at = (i, j) => {
+        const [x, y, z, rx, ry] = secs[i];
+        const t = (j / sides) * Math.PI * 2;
+        const [cy, cx] = [Math.sin(t), Math.cos(t)];
+        const l = Math.hypot(cy / ry, cx / rx) || 1;
+        pos.push(x + cx * rx, y + cy * ry, z);
+        nor.push(cx / rx / l, cy / ry / l, 0);
+      };
+      for (let i = 0; i < secs.length - 1; i++) {
+        for (let j = 0; j < sides; j++) {
+          for (const [ii, jj] of [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]) at(ii, jj);
+        }
+      }
+      api.raw(c, pos, nor);
+    },
+    /** 繞 z 軸旋轉的曲面：pts 是 [半徑, z] */
+    lathe(c, pts, sides) {
+      const g = new THREE.LatheGeometry(pts.map(([r, z]) => new THREE.Vector2(r, z)), sides);
+      add(g, c, [0, 0, 0], [Math.PI / 2, 0, 0]);
+    },
+    /** 平面外形擠出薄片：pts 是 [u, v]，往本地 +z 擠出 depth；bevel 是圓角大小（精細版才有） */
+    shape(c, pts, depth, pos, rot, bevel = 0) {
+      const s = new THREE.Shape(pts.map(([u, v]) => new THREE.Vector2(u, v)));
+      if (!low) {
+        const opt = bevel ? { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 4 } : { depth, bevelEnabled: false, curveSegments: 4 };
+        const g = new THREE.ExtrudeGeometry(s, opt);
+        if (bevel) g.translate(0, 0, bevel);
+        return add(g, c, pos, rot);
+      }
+      // 手機只畫正面一片，不要側邊
+      const g = new THREE.ShapeGeometry(s, 1).toNonIndexed();
+      g.translate(0, 0, depth);
+      return add(g, c, pos, rot);
+    },
+    /** 已經算好的三角形（位置、法線） */
+    raw(c, pos, nor) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      add(g, c);
+    },
     /** 薄片（兩面都看得到）：tris 是三角形頂點清單 */
     sheet(c, tris) {
       const data = [];
@@ -73,34 +168,46 @@ function builder(THREE, low) {
       add(g, c);
     },
     build() {
-      const pos = [];
-      const normal = [];
-      const col = [];
-      const surface = [];
-      const tint = new THREE.Color();
+      let count = 0;
+      for (const { g } of parts) count += g.attributes.position.count;
+      const pos = new Float32Array(count * 3);
+      const normal = new Float32Array(count * 3);
       const colored = parts.some((p) => p.color != null);
+      const col = colored ? new Float32Array(count * 3) : null;
+      // 精細版：粗糙度、金屬度、自發光；手機只留自發光
+      const surface = new Float32Array(count * (low ? 1 : 3));
+      const tint = new THREE.Color();
+      let at = 0;
       for (const { g, color, kind } of parts) {
-        const p = g.attributes.position.array;
-        const n = g.attributes.normal.array;
-        for (let i = 0; i < p.length; i++) {
-          pos.push(p[i]);
-          normal.push(n[i]);
-        }
+        const n = g.attributes.position.count;
+        pos.set(g.attributes.position.array, at * 3);
+        normal.set(g.attributes.normal.array, at * 3);
         if (colored) {
           tint.set(color ?? 0xffffff);
-          for (let i = 0; i < p.length / 3; i++) col.push(tint.r, tint.g, tint.b);
+          for (let i = at * 3; i < (at + n) * 3; i += 3) {
+            col[i] = tint.r;
+            col[i + 1] = tint.g;
+            col[i + 2] = tint.b;
+          }
         }
-        if (!low && color !== null) {
-          const [rough, metal] = surfaceOf({ color, kind });
-          for (let i = 0; i < p.length / 3; i++) surface.push(rough, metal);
+        const [rough, metal, glow] = color === null ? [0.3, 0.5, 0] : surfaceOf({ color, kind });
+        for (let i = 0; i < n; i++) {
+          if (low) surface[at + i] = glow;
+          else {
+            surface[(at + i) * 3] = rough;
+            surface[(at + i) * 3 + 1] = metal;
+            surface[(at + i) * 3 + 2] = glow;
+          }
         }
+        at += n;
         g.dispose();
       }
       const out = new THREE.BufferGeometry();
-      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      out.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-      if (colored) out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      if (surface.length) out.setAttribute('surface', new THREE.Float32BufferAttribute(surface, 2));
+      out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      out.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+      if (colored) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (low) out.setAttribute('glow', new THREE.BufferAttribute(surface, 1));
+      else out.setAttribute('surface', new THREE.BufferAttribute(surface, 3));
       return out;
     },
   };
@@ -118,136 +225,14 @@ const YELLOW = 0xffc93c;
 const FLAT = [Math.PI / 2, 0, 0]; // 圓柱橫放（軸朝 z）
 const ALONG = [0, 0, Math.PI / 2]; // 圓柱軸朝 x
 
-// ---------- 車身（p = 玩家顏色，d = 其他顏色） ----------
-const BODIES = {
-  top(p, d) {
-    p.cyl(null, 11.5, 12.5, 5, [0, 6, 0]);
-    p.cone(null, 6, 11, [15, 6, 0], [0, 0, -Math.PI / 2]);
-    d.cyl(CHROME, 14.5, 14.5, 1.4, [0, 6, 0]);
-    d.cone(CHROME, 3, 7, [-15, 4.5, 0], [0, 0, Math.PI / 2]); // 尾端的陀螺軸
-  },
-  sparrow(p, d) {
-    p.box(null, [20, 5, 12], [-1, 6, 0]);
-    p.cone(null, 6, 10, [14, 6, 0], [0, 0, -Math.PI / 2]);
-    for (const s of [-1, 1]) p.sheet(null, [[[7, 7, 6 * s], [-8, 7, 6 * s], [-17, 15, 19 * s]]]); // 往後翹的小翅膀
-    d.box(YELLOW, [3, 2, 3], [19, 6, 0]);
-  },
-  ox(p, d) {
-    p.box(null, [26, 7, 19], [0, 6.5, 0]);
-    p.box(null, [8, 6, 15], [15, 6, 0]);
-    d.box(METAL, [2.5, 3, 23], [21, 4.5, 0]);
-    for (const s of [-1, 1]) d.cone(WHITE, 1.8, 8, [20, 9, 8 * s], [s * 0.7, 0, -0.5]);
-  },
-  shuttle(p, d) {
-    p.box(null, [20, 5, 14], [-3, 6, 0]);
-    p.cone(null, 6.5, 20, [17, 6, 0], [0, 0, -Math.PI / 2], 4);
-    d.box(WHITE, [30, 0.8, 2], [-1, 9, 0]);
-    d.box(DARK, [5, 1, 20], [20, 3.5, 0]);
-  },
-  frog(p, d) {
-    p.box(null, [22, 6, 17], [0, 9, 0]);
-    p.ball(null, 7, [11, 9, 0], [1, 0.7, 1.2]);
-    for (const s of [-1, 1]) {
-      p.dot(null, 3.6, [13, 13.5, 5 * s]);
-      d.dot(WHITE, 2.4, [15, 14, 5 * s]);
-      d.dot(BLACK, 1.1, [17, 14.2, 5 * s]);
-      d.box(METAL, [18, 1.5, 1.5], [0, 5.5, 7 * s]);
-    }
-  },
-  comet(p, d) {
-    p.ball(null, 10, [3, 6.5, 0], [1.9, 0.42, 0.85]);
-    p.box(null, [14, 4, 14], [-7, 6, 0]);
-    for (const s of [-1, 1]) {
-      p.sheet(null, [[[-6, 8, 7.5 * s], [-15, 8, 7.5 * s], [-19, 20, 9 * s]]]);
-      d.dot(YELLOW, 1.6, [-19, 20, 9 * s]);
-    }
-  },
-};
-
-// ---------- 引擎（車尾） ----------
-const pipe = (d, color, r, length, pos, tilt = 0) => d.cyl(color, r, r, length, pos, [0, 0, Math.PI / 2 - tilt]);
-const ENGINES = {
-  stock(d) {
-    d.box(DARK, [6, 6, 8], [-12, 10, 0]);
-    d.box(METAL, [6.4, 1, 8.4], [-12, 12, 0]);
-    pipe(d, METAL, 1.4, 8, [-16, 9, 6]);
-  },
-  buzz(d) {
-    d.cyl(METAL, 2.6, 2.6, 7, [-12, 11, 0]);
-    for (const y of [9.5, 11.5, 13.5]) d.box(CHROME, [7, 0.6, 7], [-12, y, 0]);
-    pipe(d, YELLOW, 1, 7, [-15, 9, -6]);
-    d.cone(YELLOW, 2.8, 9, [-18.5, 12.5, -6], [0, 0, 0.9]); // 膨脹室排氣管往上翹
-  },
-  steady(d) {
-    d.box(0x3d6b45, [8, 7, 11], [-12, 10.5, 0]);
-    d.cyl(CHROME, 1.8, 1.8, 3, [-12, 15, 0]);
-    for (const s of [-1, 1]) pipe(d, DARK, 1.8, 11, [-16, 7, 7.5 * s]);
-  },
-  volt(d) {
-    d.box(0x2b3350, [8, 6, 13], [-12.5, 10, 0]);
-    for (const z of [-4, 0, 4]) d.box(0x3fe0ff, [8.4, 4, 2.2], [-12.5, 10.5, z]);
-    for (const s of [-1, 1]) d.cyl(s > 0 ? RED : DARK, 1.2, 1.2, 2.5, [-12.5, 14, 5 * s]);
-  },
-  twin(d) {
-    d.box(DARK, [7, 4, 9], [-12, 9, 0]);
-    for (const s of [-1, 1]) {
-      d.cyl(RED, 2.6, 2.6, 7, [-12, 13, 3.5 * s], [s * 0.5, 0, 0]);
-      pipe(d, CHROME, 2.2, 10, [-17, 9, 5.5 * s], -0.12);
-    }
-  },
-  turbo(d) {
-    d.box(DARK, [6, 5, 10], [-11, 9, 0]);
-    d.ring(CHROME, 4.2, 1.8, [-15, 12, 0], [0, Math.PI / 2, 0]);
-    d.dot(0xff8a1a, 2.2, [-15, 12, 0]);
-    pipe(d, METAL, 2.4, 6, [-17, 8, -6]);
-  },
-};
-
-// ---------- 輪胎 ----------
-const TYRES = {
-  balloon: { r: 5.6, w: 6, rubber: 0x3a3a44, hub: 0xffd0e0 },
-  slick: { r: 4.8, w: 5.6, rubber: 0x141418, hub: RED },
-  hard: { r: 4.4, w: 3, rubber: 0x44444c, hub: WHITE },
-  rain: { r: 4.6, w: 4.4, rubber: DARK, hub: 0x3d8bff, grooves: 0x6fb4ff },
-  mud: { r: 5.4, w: 5.4, rubber: 0x2a2420, hub: 0xc98a3a, knobs: true },
-  drifter: { r: 4.2, w: 4.2, rubber: 0x1c1c24, hub: 0xb86bff, stripe: 0xb86bff },
-};
-
-function wheels(d, tyre) {
-  const t = TYRES[tyre];
-  for (const x of [9.5, -9.5]) {
-    for (const s of [-1, 1]) {
-      const z = s * (9.5 + t.w / 2);
-      d.as('rubber', () => d.cyl(t.rubber, t.r, t.r, t.w, [x, t.r, z], FLAT));
-      d.disc(t.hub, t.r * 0.5, [x, t.r, z + s * (t.w / 2 + 0.3)], s > 0 ? undefined : [0, Math.PI, 0]);
-      if (t.stripe) d.disc(t.stripe, t.r * 0.82, [x, t.r, z + s * (t.w / 2 + 0.15)], s > 0 ? undefined : [0, Math.PI, 0]);
-      if (t.grooves) {
-        if (d.low) d.disc(t.grooves, t.r * 0.82, [x, t.r, z + s * (t.w / 2 + 0.15)], s > 0 ? undefined : [0, Math.PI, 0]);
-        else d.cyl(t.grooves, t.r + 0.2, t.r + 0.2, 0.9, [x, t.r, z], FLAT);
-      }
-      if (t.knobs) {
-        const n = d.low ? 4 : 10;
-        d.as('rubber', () => {
-          for (let i = 0; i < n; i++) {
-            const a = (i / n) * Math.PI * 2 + 0.3;
-            d.knob(t.rubber, [x + Math.cos(a) * t.r, t.r + Math.sin(a) * t.r, z], [0, 0, a], t.w + 0.4);
-          }
-        });
-      }
-    }
-  }
-}
-
 // ---------- 角色 ----------
-/** 坐在車上的身體和頭，各角色再加自己的特徵 */
+/** 坐在座艙裡的身體和頭（座椅、方向盤在車身那邊），各角色再加自己的特徵 */
 function sitter(d, suit, skin, { head = true, headR = 5.6 } = {}) {
-  d.box(DARK, [3, 5, 9], [-8.5, 9.5, 0]); // 矮椅背，才看得到角色的背
   d.ball(suit, 5, [-4, 13, 0], [0.9, 1.1, 1.05]);
   d.as('skin', () => {
     if (head) d.ball(skin, headR, [-3, 21, 0]);
-    for (const s of [-1, 1]) d.dot(skin, 1.7, [3, 14, 5 * s]);
+    if (!d.low) for (const s of [-1, 1]) d.dot(skin, 1.5, [3.9, 14.6, 2.9 * s]); // 雙手握著方向盤（手機看不到）
   });
-  d.ring(DARK, 2.8, 0.7, [4.5, 13.5, 0], [0, Math.PI / 2, 0]); // 方向盤
 }
 const eyes = (d, y = 22, z = 2.2, x = 2.2) => {
   for (const s of [-1, 1]) d.dot(BLACK, 0.9, [x, y, z * s]);
@@ -343,7 +328,6 @@ const CHARS = {
   },
   stone(d) {
     const rock = 0x8d8b84;
-    d.box(DARK, [3, 5, 9], [-8.5, 9.5, 0]);
     d.box(rock, [9, 9, 12], [-4, 13, 0], [0, 0.15, 0]);
     d.box(0xa5a39b, [9, 6.5, 9.5], [-3, 20.8, 0], [0, -0.2, 0]);
     d.box(0x77756f, [6, 4, 6], [-3.5, 25.8, 0], [0, 0.4, 0.1]);
@@ -354,7 +338,6 @@ const CHARS = {
       d.box(YELLOW, [0.6, 1.2, 1.8], [1.6, 21.5, 2.2 * s]);
     }
     d.box(0xd8c58a, [0.8, 4, 5], [-8.8, 16, 0]); // 刻字胸牌掛在背後
-    d.ring(DARK, 2.8, 0.7, [4.5, 13.5, 0], [0, Math.PI / 2, 0]);
   },
   owl(d) {
     const brown = 0x8a5a34;
@@ -393,100 +376,129 @@ const CHARS = {
   },
 };
 
-// ---------- 滑翔翼 ----------
-const WING_Y = 39;
-const GLIDERS = {
-  kite(d) {
-    const top = [8, WING_Y, 0];
-    const tail = [-14, WING_Y - 2, 0];
-    const l = [-2, WING_Y, -15];
-    const r = [-2, WING_Y, 15];
-    d.sheet(RED, [[top, [-2, WING_Y + 1, 0], l], [[-2, WING_Y + 1, 0], tail, r]]);
-    d.sheet(YELLOW, [[top, r, [-2, WING_Y + 1, 0]], [[-2, WING_Y + 1, 0], l, tail]]);
-    for (let i = 1; i <= 3; i++) d.dot(i % 2 ? YELLOW : RED, 1.3, [-14 - i * 4, WING_Y - 2 - i, 0]);
-  },
-  delta(d) {
-    const nose = [13, WING_Y, 0];
-    const mid = [-6, WING_Y + 1.5, 0];
-    d.sheet(0x2f9bff, [[nose, mid, [-11, WING_Y - 1, -19]]]);
-    d.sheet(WHITE, [[nose, [-11, WING_Y - 1, 19], mid]]);
-    d.box(CHROME, [22, 0.8, 0.8], [2, WING_Y + 0.6, 0]);
-  },
-  dome(d) {
-    const n = 8;
-    const at = (i, t) => {
-      const a = (i / n) * Math.PI;
-      return [t, WING_Y - 6 + Math.sin(a) * 10, -Math.cos(a) * 17];
-    };
-    for (let i = 0; i < n; i++) {
-      d.sheet(i % 2 ? WHITE : 0xff6fa8, [[at(i, 6), at(i + 1, 6), at(i + 1, -8)], [at(i, 6), at(i + 1, -8), at(i, -8)]]);
-    }
-  },
-  biplane(d) {
-    for (const y of [WING_Y - 6, WING_Y + 2]) d.box(0x4caf50, [9, 1, 34], [-2, y, 0]);
-    for (const z of [-13, 13]) d.box(0xc9a36a, [1.2, 8, 1.2], [-2, WING_Y - 2, z]);
-    d.box(RED, [4, 6, 0.8], [-8, WING_Y + 4, 0]);
-  },
-  bat(d) {
-    for (const s of [-1, 1]) {
-      const root = [2, WING_Y, 0];
-      const p = [[6, WING_Y + 3, 9 * s], [3, WING_Y + 2, 18 * s], [-5, WING_Y, 13 * s], [-3, WING_Y, 9 * s], [-9, WING_Y - 1, 5 * s]];
-      for (let i = 0; i < p.length - 1; i++) d.sheet(0x5b3a8c, [[root, p[i], p[i + 1]]]);
-    }
-  },
-  sail(d) {
-    for (const s of [-1, 1]) {
-      d.sheet(WHITE, [[[7, WING_Y, 0], [1, WING_Y + 3, 24 * s], [-9, WING_Y, 0]]]);
-      d.sheet(0x333a48, [[[1, WING_Y + 3, 24 * s], [-6, WING_Y + 5, 29 * s], [-2, WING_Y + 1.8, 14 * s]]]);
-    }
-    d.cone(0xffa31a, 1.5, 5, [6.5, WING_Y, 0], [0, 0, -Math.PI / 2]);
-  },
-};
+/** 車身＋引擎＋卡鉗＋角色合併成兩個幾何（車身色、其他） */
+/** 車身的幾何（5 種 × 2 種畫質，不會長大）：曲面算起來最久，換引擎、輪胎、角色時直接沿用 */
+function shellFor(THREE, id, low) {
+  const key = `${id}|${low}`;
+  if (!shellCache.has(key)) {
+    const paint = builder(THREE, low);
+    const detail = builder(THREE, low);
+    const glass = low ? null : builder(THREE, low);
+    detail.glass = glass;
+    BODIES[id].build(paint, detail);
+    shellCache.set(key, { paint: paint.build(), detail: detail.build(), glass: glass && glass.build() });
+  }
+  return shellCache.get(key);
+}
 
+/** 把兩個欄位相同的幾何接成一個 */
+function joined(THREE, a, b) {
+  const out = new THREE.BufferGeometry();
+  for (const [name, { array, itemSize }] of Object.entries(a.attributes)) {
+    const all = new Float32Array(array.length + b.attributes[name].array.length);
+    all.set(array);
+    all.set(b.attributes[name].array, array.length);
+    out.setAttribute(name, new THREE.BufferAttribute(all, itemSize));
+  }
+  return out;
+}
+
+/** 零件的幾何：車身的零件＋引擎＋卡鉗＋角色 */
 function geometriesFor(THREE, loadout, low) {
   const kind = low ? 'low' : 'high';
   const store = cache[kind];
-  const key = `${loadout.char}|${loadout.body}|${loadout.engine}|${loadout.tyre}|${loadout.glider}`;
+  const key = `${loadout.char}|${loadout.body}|${loadout.engine}|${loadout.tyre}`;
   let found = store.get(key);
   if (found) {
     store.delete(key); // 移到最後面，代表最近用過
     store.set(key, found);
     return found;
   }
-  const paint = builder(THREE, low);
+  const car = BODIES[loadout.body];
+  const shell = shellFor(THREE, loadout.body, low);
   const detail = builder(THREE, low);
-  const glider = builder(THREE, low);
-  BODIES[loadout.body](paint, detail);
-  detail.box(DARK, [20, 2, 11], [-1, 3.6, 0]); // 底盤大樑
-  ENGINES[loadout.engine](detail);
-  wheels(detail, loadout.tyre);
+  ENGINES[loadout.engine](detail, car.bay);
+  exhaust(detail, car.exhaust, loadout.engine);
+  calipers(detail, loadout.tyre);
   detail.kind = 'fabric';
+  detail.xf = seated(THREE);
   CHARS[loadout.char](detail);
-  glider.kind = 'fabric';
-  for (const s of [-1, 1]) glider.box(METAL, [1, WING_Y - 13, 1], [-6, (WING_Y + 13) / 2 - 1, 7.5 * s], [-0.18 * s, 0, 0]);
-  GLIDERS[loadout.glider](glider);
-  found = { paint: paint.build(), detail: detail.build(), glider: glider.build() };
+  found = joined(THREE, shell.detail, detail.build());
   store.set(key, found);
   while (store.size > CACHE_LIMIT[kind]) {
     const [oldest, geo] = store.entries().next().value;
     store.delete(oldest);
-    for (const g of Object.values(geo)) g.dispose(); // 還在畫面上的車會自動重傳
+    geo.dispose(); // 還在畫面上的車會自動重傳
   }
   return found;
 }
 
+/** 角色縮到 0.78 倍、往下坐進座艙：肩膀在車門腰線附近，頭從擋風玻璃上緣露出一半（原本的胸口 (-3, 13) 移到 (-2.6, 11.1)） */
+const SEAT_SCALE = 0.78;
+const seated = (THREE) => new THREE.Matrix4().makeTranslation(-2.6, 11.1, 0)
+  .multiply(new THREE.Matrix4().makeScale(SEAT_SCALE, SEAT_SCALE, SEAT_SCALE))
+  .multiply(new THREE.Matrix4().makeTranslation(3, -13, 0));
+
+/** 一個輪子的幾何（6 種 × 2 種畫質，不會長大） */
+function wheelFor(THREE, tyre, low) {
+  const key = `${tyre}|${low}`;
+  if (!wheelCache.has(key)) {
+    const w = builder(THREE, low);
+    wheelParts(w, tyre);
+    wheelCache.set(key, w.build());
+  }
+  return wheelCache.get(key);
+}
+
+/** 四個輪子在車上的位置：[x, z, 是否前輪] */
+const WHEEL_AT = [[WHEEL.front, 1, true], [WHEEL.front, -1, true], [WHEEL.rear, 1, false], [WHEEL.rear, -1, false]];
+const STEER = 0.42; // 方向盤打到底時前輪轉幾度（弧度）
+
+/** 輪子滾動與前輪轉向：spin 是輪子轉過的角度，steer -1～1（正的是往左轉，跟 k.wheel 同向） */
+function placeWheels(root) {
+  const u = root.userData;
+  const { THREE } = u;
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const one = new THREE.Vector3(1, 1, 1);
+  WHEEL_AT.forEach(([x, s, front], i) => {
+    // 外側朝 +z 的幾何，左邊的輪子轉半圈；滾動方向跟著反過來
+    e.set(0, (s > 0 ? 0 : Math.PI) - (front ? u.steer * STEER : 0), s > 0 ? -u.spin : u.spin, 'YXZ');
+    m.compose(new THREE.Vector3(x, WHEEL.r, s * WHEEL.z), q.setFromEuler(e), one);
+    u.wheels.setMatrixAt(i, m);
+  });
+  u.wheels.instanceMatrix.needsUpdate = true;
+}
+
 /**
- * 兩支排氣管的火焰：外焰、藍白核心（有馬赫環）、淡淡的熱浪，各是一層錐形，尖端朝後（-x）
+ * 每幀轉輪子：速度換成滾動角度，前輪轉向慢慢跟上
+ * @param {any} root buildKart 回傳的車
+ * @param {number} speed 車速（每秒）
+ * @param {number} steer 轉向 -1～1
+ * @param {number} time 秒
+ */
+export function rollWheels(root, speed, steer, time) {
+  const u = root.userData;
+  const dt = u.wheelTime == null ? 1 / 60 : Math.max(0, Math.min(0.1, time - u.wheelTime));
+  u.wheelTime = time;
+  u.spin = (u.spin + (speed * dt) / WHEEL.r) % (Math.PI * 2);
+  u.steer += (Math.max(-1, Math.min(1, steer || 0)) - u.steer) * Math.min(1, dt * 12);
+  placeWheels(root);
+}
+
+/**
+ * 排氣管的火焰（zs 是每一道火焰的左右位置）：外焰、藍白核心（有馬赫環）、淡淡的熱浪，各是一層錐形，尖端朝後（-x）
  * aLayer 是層別，uv.x 是沿著火焰 0（噴口）到 1（尖端）
  */
-function flameGeometry(THREE, low) {
-  const [sides, rings] = low ? [4, 2] : [12, 5];
+function flameGeometry(THREE, low, zs) {
+  const [sides, rings] = low ? [4, 2] : [10, 4];
   const pos = [];
   const nor = [];
   const uv = [];
   const layer = [];
   const index = [];
-  for (const z of [-5, 5]) {
+  for (const z of zs) {
     for (const [which, radius, length] of [[0, 4.8, 30], [1, 2.6, 19], [2, 7, 38]].slice(0, low ? 2 : 3)) {
       const base = pos.length / 3;
       for (let r = 0; r <= rings; r++) {
@@ -601,14 +613,14 @@ export function animateFlame(root, boost, power, time) {
   flame.scale.set(size * (1 + Math.sin(time * 61) * 0.1 + Math.sin(time * 37) * 0.06), 0.55 + 0.45 * Math.min(1, u.burn), 0.55 + 0.45 * Math.min(1, u.burn));
 }
 
-/** 特效用的幾何（所有車共用） */
-function effectsFor(THREE, low) {
-  const key = `fx|${low}`;
+/** 特效用的幾何（同畫質、同排氣口間距的車共用） */
+function effectsFor(THREE, low, zs) {
+  const key = `fx|${low}|${zs}`;
   let found = effects.get(key);
   if (found) return found;
   found = {
-    shadow: new THREE.PlaneGeometry(52, 38),
-    flame: flameGeometry(THREE, low),
+    shadow: new THREE.PlaneGeometry(60, 32),
+    flame: flameGeometry(THREE, low, zs),
     shield: low ? new THREE.IcosahedronGeometry(27, 1) : new THREE.SphereGeometry(27, 18, 14),
   };
   effects.set(key, found);
@@ -616,21 +628,71 @@ function effectsFor(THREE, low) {
 }
 
 let partsMaterial = null;
-/** 零件共用的物理材質：頂點上的 surface 是 [粗糙度, 金屬度]，著色器改用它（每台車共用同一個） */
+let lowMaterial = null;
+/** 零件共用的物理材質：頂點上的 surface 是 [粗糙度, 金屬度, 自發光]，著色器改用它（每台車共用同一個） */
 function surfaceMaterial(THREE) {
   if (partsMaterial) return partsMaterial;
   partsMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   partsMaterial.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 surface;\nvarying vec2 vSurface;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 surface;\nvarying vec3 vSurface;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSurface;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSurface;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vSurface.x;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vSurface.y;');
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vSurface.y;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vSurface.z;');
   };
   partsMaterial.customProgramCacheKey = () => 'kart-surface';
   return partsMaterial;
+}
+
+let windowMaterial = null;
+/** 玻璃：所有車共用，深色半透明、反射環境 */
+function glassMaterial(THREE) {
+  windowMaterial ??= new THREE.MeshPhysicalMaterial({
+    color: 0x1a222c, transparent: true, opacity: 0.38, roughness: 0.03, metalness: 0.1,
+    envMapIntensity: 1.8, side: THREE.DoubleSide, depthWrite: false,
+  });
+  return windowMaterial;
+}
+
+/** 手機的零件材質：Lambert，只多一個自發光（尾燈、頭燈晚上看得清楚） */
+function glowMaterial(THREE) {
+  if (lowMaterial) return lowMaterial;
+  lowMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+  lowMaterial.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vGlow;');
+  };
+  lowMaterial.customProgramCacheKey = () => 'kart-glow';
+  return lowMaterial;
+}
+
+/** 精細版車漆：金屬片閃光（法線依位置小小亂跳）＋平滑的透明漆層 */
+function paintMaterial(THREE, color) {
+  // 玩家顏色偏亮，陽光加上漆面反光會泛白，車漆用深一點、飽和一點的同色
+  const deep = new THREE.Color(color);
+  const { h, s, l } = deep.getHSL({}, THREE.SRGBColorSpace);
+  if (s > 0.15) deep.setHSL(h, Math.min(1, s * 1.1), l * 0.82, THREE.SRGBColorSpace);
+  const m = new THREE.MeshPhysicalMaterial({ color: deep, side: THREE.DoubleSide, roughness: 0.34, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.04 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFlake;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlake = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFlake;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  vec3 flakeCell = floor( vFlake * 45.0 );
+  float flakeHash = fract( sin( dot( flakeCell, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
+  normal = normalize( normal + ( vec3( fract( flakeHash * 13.1 ), fract( flakeHash * 71.7 ), fract( flakeHash * 37.3 ) ) - 0.5 ) * 0.018 );`);
+  };
+  m.customProgramCacheKey = () => 'kart-paint';
+  return m;
 }
 
 /**
@@ -640,28 +702,41 @@ function surfaceMaterial(THREE) {
  */
 export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high', shadowMap = null } = {}) {
   const low = quality === 'low';
-  const geo = geometriesFor(THREE, cleanLoadout(loadout), low);
-  const fx = effectsFor(THREE, low);
+  const clean = cleanLoadout(loadout);
+  const car = BODIES[clean.body];
+  const geo = { ...shellFor(THREE, clean.body, low), detail: geometriesFor(THREE, clean, low) };
+  // 火焰對準排氣口：中央排氣一道、左右排氣各一道（成對的尾管取中間）
+  const tips = car.exhaust.tips;
+  const zs = car.exhaust.center ? [0] : [-1, 1].map((s) => {
+    const side = tips.filter((t) => t[2] * s > 0);
+    return Math.round((side.reduce((a, t) => a + t[2], 0) / side.length) * 10) / 10;
+  });
+  const fx = effectsFor(THREE, low, zs);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
   // 只有車身色的材質每台獨立（斷線時要變半透明）
-  // 精細版：車漆是帶透明漆層的物理材質，其他零件依頂點裡的粗糙度與金屬度反射場景的環境圖；手機用簡單的材質
-  const paint = low
-    ? new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })
-    : new THREE.MeshPhysicalMaterial({ color, side: THREE.DoubleSide, roughness: 0.4, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06 });
-  const solid = low ? new THREE.MeshLambertMaterial({ vertexColors: true }) : surfaceMaterial(THREE);
+  // 精細版：車漆是帶金屬片與透明漆層的物理材質，其他零件依頂點裡的粗糙度、金屬度、自發光反射場景的環境圖；手機用簡單的材質
+  const paint = low ? new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }) : paintMaterial(THREE, color);
+  const solid = low ? glowMaterial(THREE) : surfaceMaterial(THREE);
   const paintMesh = new THREE.Mesh(geo.paint, paint);
   paintMesh.name = 'kart-paint';
   const detailMesh = new THREE.Mesh(geo.detail, solid);
   detailMesh.name = 'kart-detail';
-  const glider = new THREE.Mesh(geo.glider, solid);
-  glider.name = 'kart-glider';
-  glider.visible = false;
-  body.add(paintMesh, detailMesh, glider);
+  // 四個輪子共用一個幾何、一次畫完；位置每幀由 rollWheels 更新
+  const wheels = new THREE.InstancedMesh(wheelFor(THREE, clean.tyre, low), solid, 4);
+  wheels.name = 'kart-wheels';
+  body.add(paintMesh, detailMesh, wheels);
+  // 精細版：擋風玻璃、引擎室玻璃蓋、燈罩合成一個半透明網格（深色、高反射、不寫深度）
+  if (geo.glass) {
+    const glass = new THREE.Mesh(geo.glass, glassMaterial(THREE));
+    glass.name = 'kart-glass';
+    glass.renderOrder = 2;
+    body.add(glass);
+  }
 
-  const shadow = new THREE.Mesh(fx.shadow, new THREE.MeshBasicMaterial({ color: 0x000000, map: shadowMap, transparent: true, opacity: 0.62, depthWrite: false }));
+  const shadow = new THREE.Mesh(fx.shadow, new THREE.MeshBasicMaterial({ color: 0x000000, map: shadowMap, transparent: true, opacity: 0.5, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 1;
   shadow.renderOrder = 3;
@@ -672,7 +747,8 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
     vertexShader: FLAME_VERTEX, fragmentShader: FLAME_FRAGMENT,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
-  flame.position.set(-24, 9, 0);
+  const back = Math.min(...tips.map((t) => t[0]));
+  flame.position.set(back - 0.4, tips.reduce((a, t) => a + t[1], 0) / tips.length, 0);
   flame.renderOrder = 8;
   flame.visible = false;
   body.add(flame);
@@ -682,6 +758,10 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   shield.visible = false;
   root.add(shield);
 
-  root.userData = { shadow, body, flame, shield, paint, glider, wheels: [], height: 41 };
+  root.userData = {
+    THREE, shadow, body, flame, shield, paint, wheels, tyre: clean.tyre, spin: 0, steer: 0, height: 34,
+    exhaust: tips.map(([x, y, z]) => ({ x, y, z })),
+  };
+  placeWheels(root);
   return root;
 }

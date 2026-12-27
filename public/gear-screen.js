@@ -164,7 +164,7 @@ export function createGearScreen({ root, THREE, onAct }) {
         }
       }
       const shown = root.dataset.size === 'tiny' ? [] : players;
-      view?.sync(shown.map((p) => ({ id: p.id, canvas: cards.get(p.id).canvas, color: p.color, loadout: p.loadout, gliding: !p.ready && SLOTS[p.at] === 'glider' })));
+      view?.sync(shown.map((p) => ({ id: p.id, canvas: cards.get(p.id).canvas, color: p.color, loadout: p.loadout, slot: p.ready ? 'body' : SLOTS[p.at] })));
     },
     /** 離開這一步：3D 要先放掉，比賽才有資源可用 */
     stop() {

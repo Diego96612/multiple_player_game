@@ -97,8 +97,6 @@ test('每種道具和特效都畫得出來，結束後會收起來', () => {
   const all = ['trap-gum', 'trap-frost', 'fly-orb', 'fly-marble', 'fly-disc', 'fly-comet', 'wave', 'rope', 'cloud', 'drone'];
   for (const name of [...all, 'coins']) assert.ok(on.has(name), `沒畫出 ${name}`);
   assert.equal(world.karts.get(5).userData.shield.visible, true, '極光');
-  assert.equal(world.karts.get(6).userData.glider.visible, true, '飛起來會打開滑翔翼');
-  assert.equal(world.karts.get(1).userData.glider.visible, false);
 
   race.traps = [];
   race.orbs = [];
@@ -109,7 +107,6 @@ test('每種道具和特效都畫得出來，結束後會收起來', () => {
   for (let i = 0; i < 40; i++) world.update(viewFromRace(race), 1 + i / 60);
   const off = shown();
   for (const name of all) assert.ok(!off.has(name), `${name} 沒收起來`);
-  assert.equal(world.karts.get(6).userData.glider.visible, false);
 });
 
 test('50 台車加上角色和配備，手機畫質整個場景仍在 50 萬三角形以內', () => {

@@ -1,18 +1,20 @@
-// 車子模型在 Node 裡建（沒有 document），檢查面數、繪圖呼叫、外觀差異和快取
+// 超跑模型在 Node 裡建（沒有 document），檢查面數、繪圖呼叫、外觀差異、輪子、燈和快取
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { animateFlame, buildKart, cacheSize, CACHE_LIMIT } from '../../public/games/kart/kart-models.js';
+import { animateFlame, buildKart, cacheSize, CACHE_LIMIT, rollWheels } from '../../public/games/kart/kart-models.js';
 import { SLOTS, DEFAULT_LOADOUT, optionsOf, randomLoadout } from '../../public/games/kart/loadout.js';
+import { BODIES, WHEEL } from '../../public/games/kart/car-bodies.js';
 
 const meshes = (root) => {
   const out = [];
   root.traverse((o) => o.isMesh && out.push(o));
   return out;
 };
-const triangles = (mesh) => (mesh.geometry.index ?? mesh.geometry.attributes.position).count / 3;
-const total = (root) => meshes(root).reduce((s, m) => s + triangles(m), 0);
+const triangles = (mesh) => ((mesh.geometry.index ?? mesh.geometry.attributes.position).count / 3) * (mesh.isInstancedMesh ? mesh.count : 1);
+const total = (root, visible = false) => meshes(root).filter((m) => !visible || m.visible).reduce((s, m) => s + triangles(m), 0);
 const kart = (change = {}, quality = 'high') => buildKart(THREE, { color: '#ff0000', loadout: { ...DEFAULT_LOADOUT, ...change }, quality });
+const named = (root, name) => meshes(root).find((m) => m.name === name);
 
 /** 面數最多的組合：每一欄各挑最貴的那件（各欄互不影響，可以直接相加） */
 function heaviest(quality) {
@@ -23,31 +25,56 @@ function heaviest(quality) {
   return kart(pick, quality);
 }
 
-test('userData 和原本的車一樣，另外有滑翔翼、輪子、名牌高度', () => {
+/** 第 i 個輪子在車上的外框 */
+function wheelBox(root, i) {
+  const w = root.userData.wheels;
+  w.geometry.computeBoundingBox();
+  const m = new THREE.Matrix4();
+  w.getMatrixAt(i, m);
+  return w.geometry.boundingBox.clone().applyMatrix4(m);
+}
+
+test('userData 有車身、輪子、排氣口、火焰、護盾、名牌高度；沒有滑翔翼', () => {
   const root = kart();
   const u = root.userData;
-  for (const key of ['shadow', 'body', 'flame', 'shield', 'paint', 'glider']) assert.ok(u[key], key);
-  assert.deepEqual(u.wheels, []);
+  for (const key of ['shadow', 'body', 'flame', 'shield', 'paint', 'wheels', 'exhaust']) assert.ok(u[key], key);
   assert.ok(u.height > 30);
-  for (const o of [u.flame, u.shield, u.glider]) assert.equal(o.visible, false);
-  assert.equal(u.paint.color.getHexString(), 'ff0000');
+  for (const o of [u.flame, u.shield]) assert.equal(o.visible, false);
+  // 車漆是玩家顏色，色相不變，只是深一點，陽光下才不會泛白
+  assert.match(u.paint.color.getHexString(), /^[c-f][0-9a-f]0000$/);
+  assert.equal(u.glider, undefined);
+  assert.ok(!meshes(root).some((m) => /glider/.test(m.name)), '不可以有滑翔翼網格');
   assert.ok(buildKart(THREE).userData.body, '沒給參數也能建');
 });
 
-test('低畫質每台 1,200 三角形以內、高畫質 6,000 以內（含隱藏的特效）', () => {
-  const low = total(heaviest('low'));
+test('面數：手機每台 1,700 三角形以內（看得到的部分）、精細版 24,000 以內（含隱藏的特效）', () => {
+  const low = heaviest('low');
   const high = total(heaviest('high'));
-  assert.ok(low <= 1200, `low ${low}`);
-  assert.ok(high <= 6000, `high ${high}`);
+  assert.ok(total(low, true) <= 1700, `low ${total(low, true)}`);
+  assert.ok(high <= 24000, `high ${high}`);
   assert.ok(total(kart({}, 'low')) < total(kart()));
 });
 
-test('平常看得到 3 個繪圖呼叫，滑翔時 4 個', () => {
-  const root = kart({}, 'low');
-  const visible = () => meshes(root).filter((m) => m.visible).length;
-  assert.equal(visible(), 3);
-  root.userData.glider.visible = true;
-  assert.equal(visible(), 4);
+test('繪圖呼叫：手機平常 4 個（車身色、零件、四輪、影子），精細版多一個半透明玻璃、不超過 8 個', () => {
+  const visible = (root) => meshes(root).filter((m) => m.visible).length;
+  assert.equal(visible(kart({}, 'low')), 4);
+  assert.ok(visible(kart()) <= 8);
+  const glass = named(kart(), 'kart-glass');
+  assert.ok(glass.material.transparent && glass.material.opacity < 0.6 && !glass.material.depthWrite, '玻璃半透明、不寫深度');
+  assert.ok(!named(kart({}, 'low'), 'kart-glass'), '手機省略玻璃');
+  assert.ok(named(kart(), 'kart-wheels').isInstancedMesh);
+});
+
+test('建一台車夠快：精細版 40 ms、手機 8 ms 以內（沒有快取的組合）', () => {
+  const chars = optionsOf('char').map((o) => o.id);
+  for (const [quality, limit] of [['high', 40], ['low', 8]]) {
+    const times = optionsOf('body').map((b, i) => {
+      const t = performance.now();
+      kart({ body: b.id, char: chars[(i + 3) % chars.length], engine: 'flat', tyre: 'drift' }, quality);
+      return performance.now() - t;
+    }).sort((a, b) => a - b);
+    assert.ok(times[2] <= limit, `${quality} ${times[2].toFixed(1)} ms`);
+  }
 });
 
 test('每一件角色和配備的造型都不一樣，座標都是正常數字', () => {
@@ -69,25 +96,113 @@ test('每一件角色和配備的造型都不一樣，座標都是正常數字',
   }
 });
 
-test('車身大小跟碰撞半徑相稱，車頭朝 +x', () => {
+test('五台車外形互不相同，比例像超跑：長 54～58、寬 31 以內（含後視鏡）、車身（含駝峰）不高於 15', () => {
+  const shapes = new Set();
+  for (const option of optionsOf('body')) {
+    const paint = named(kart({ body: option.id }), 'kart-paint').geometry;
+    paint.computeBoundingBox();
+    const box = paint.boundingBox;
+    assert.ok(box.max.x - box.min.x > 54 && box.max.x - box.min.x < 58.5, `${option.id} 長 ${box.min.x}..${box.max.x}`);
+    assert.ok(box.max.x > 20, `${option.id} 車頭朝 +x`);
+    assert.ok(box.max.z < 15.5 && box.min.z > -15.5, `${option.id} 寬 ${box.max.z}`);
+    assert.ok(box.min.y > 1 && box.max.y < 15, `${option.id} 高 ${box.min.y}..${box.max.y}`);
+    shapes.add(Array.from(paint.attributes.position.array.slice(0, 600), (v) => v.toFixed(1)).join());
+  }
+  assert.equal(shapes.size, 5);
+  assert.ok(WHEEL.front - WHEEL.rear > 30 && WHEEL.r * 2 > 8.8 && WHEEL.r * 2 < 9.4, '軸距約 32、輪胎直徑約 9');
+});
+
+test('車門腰線不可以凹下去：車門中段的腰線高度 ≥ 前葉子板頂 − 1', () => {
+  /** x 範圍內、車身外側（|z| > 10）車身色的最高點 */
+  const topOf = (geo, x0, x1) => {
+    const pos = geo.attributes.position;
+    let top = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      if (x >= x0 && x <= x1 && Math.abs(pos.getZ(i)) > 10) top = Math.max(top, pos.getY(i));
+    }
+    return top;
+  };
+  for (const option of optionsOf('body')) {
+    const geo = named(kart({ body: option.id }), 'kart-paint').geometry;
+    const fender = topOf(geo, WHEEL.front - 2, WHEEL.front + 2);
+    const door = topOf(geo, -4, 2);
+    assert.ok(door >= fender - 1, `${option.id} 腰線 ${door.toFixed(2)}、葉子板 ${fender.toFixed(2)}`);
+    assert.ok(fender > 10 && fender < 11.6, `${option.id} 前葉子板頂 ${fender.toFixed(2)}`);
+  }
+});
+
+test('角色縮小坐進座艙：頭頂不會高出車身太多，名牌高度跟著變', () => {
+  for (const char of optionsOf('char').map((o) => o.id)) {
+    const geo = named(kart({ char }), 'kart-detail').geometry;
+    geo.computeBoundingBox();
+    assert.ok(geo.boundingBox.max.y < 36, `${char} 頂 ${geo.boundingBox.max.y}`);
+  }
+  assert.ok(kart().userData.height < 36);
+});
+
+test('四個輪子貼地、在車身兩側；前輪會轉向，四輪都會滾動', () => {
+  const root = kart();
+  for (let i = 0; i < 4; i++) {
+    const box = wheelBox(root, i);
+    assert.ok(Math.abs(box.min.y) < 0.35, `輪子 ${i} 底部 ${box.min.y}`);
+    assert.ok(Math.abs(box.max.z) > 8 || Math.abs(box.min.z) > 8, `輪子 ${i} 在兩側`);
+  }
+  const matrix = (i) => {
+    const m = new THREE.Matrix4();
+    root.userData.wheels.getMatrixAt(i, m);
+    return m.elements.slice();
+  };
+  const before = [0, 1, 2, 3].map(matrix);
+  rollWheels(root, 300, 0, 0);
+  rollWheels(root, 300, 0, 1 / 30);
+  const rolled = [0, 1, 2, 3].map(matrix);
+  for (let i = 0; i < 4; i++) assert.notDeepEqual(rolled[i], before[i], `輪子 ${i} 要滾動`);
+  // 只轉方向、不前進：前輪轉向，後輪不動
+  for (let t = 1; t < 40; t++) rollWheels(root, 0, 1, 1 / 30 + t / 60);
+  const steered = [0, 1, 2, 3].map(matrix);
+  const yaw = (e) => Math.atan2(e[8], e[10]);
+  assert.ok(Math.abs(yaw(steered[0]) - yaw(rolled[0])) > 0.3, '前輪會轉向');
+  assert.deepEqual(steered[2], rolled[2], '後輪不轉向');
+});
+
+test('尾燈和頭燈自己會發光（精細版與手機都是），位置在車尾和車頭', () => {
+  for (const quality of ['high', 'low']) {
+    const geo = named(kart({}, quality), 'kart-detail').geometry;
+    const glow = quality === 'high' ? geo.attributes.surface : geo.attributes.glow;
+    const pos = geo.attributes.position;
+    const col = geo.attributes.color;
+    let rear = 0;
+    let front = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const g = quality === 'high' ? glow.getZ(i) : glow.getX(i);
+      if (g <= 0) continue;
+      if (pos.getX(i) < -20 && col.getX(i) > col.getY(i) * 3) rear++;
+      if (pos.getX(i) > 15) front++;
+    }
+    assert.ok(rear > 0, `${quality} 紅色尾燈`);
+    assert.ok(front > 0, `${quality} 頭燈`);
+  }
+});
+
+test('火焰對準排氣口：中央三管一道火、左右排氣分兩道', () => {
   for (const option of optionsOf('body')) {
     const root = kart({ body: option.id });
-    const box = new THREE.Box3();
-    for (const m of meshes(root).filter((o) => o.name === 'kart-paint' || o.name === 'kart-detail')) {
-      m.geometry.computeBoundingBox();
-      box.union(m.geometry.boundingBox);
-    }
-    assert.ok(box.max.x > 13 && box.max.x < 32 && box.min.x > -32, `${option.id} x ${box.min.x}..${box.max.x}`);
-    assert.ok(box.max.z < 23 && box.min.z > -23, `${option.id} z`);
-    assert.ok(box.min.y > -2, `${option.id} y`);
+    const { flame, exhaust } = root.userData;
+    assert.deepEqual(exhaust.map((e) => [e.x, e.y, e.z]), BODIES[option.id].exhaust.tips);
+    assert.ok(Math.abs(flame.position.x - Math.min(...exhaust.map((e) => e.x))) < 1.5, option.id);
+    flame.geometry.computeBoundingBox();
+    const { min, max } = flame.geometry.boundingBox;
+    if (option.id === 'f458') assert.ok(max.z < 6 && min.z > -6, '中央排氣只有一道');
+    else assert.ok(max.z > 6 && min.z < -6, `${option.id} 左右兩道`);
   }
+  assert.ok(WHEEL.r > 4 && WHEEL.z > 9);
 });
 
 test('同一組配備共用幾何；車身色材質各自獨立；dispose 後還能繼續用', () => {
   const a = kart();
   const b = kart();
-  const [pa, pb] = [a, b].map((r) => meshes(r).find((m) => m.name === 'kart-paint'));
-  assert.equal(pa.geometry, pb.geometry);
+  for (const name of ['kart-paint', 'kart-wheels']) assert.equal(named(a, name).geometry, named(b, name).geometry);
   assert.notEqual(a.userData.paint, b.userData.paint);
   for (const m of meshes(a)) {
     m.geometry.dispose();
@@ -98,7 +213,7 @@ test('同一組配備共用幾何；車身色材質各自獨立；dispose 後還
 });
 
 test('幾何快取有上限，丟掉的會 dispose，常用的留著', () => {
-  const geometryOf = (root) => meshes(root).find((m) => m.name === 'kart-detail').geometry;
+  const geometryOf = (root) => named(root, 'kart-detail').geometry;
   let n = 0;
   const rng = () => {
     n = (n * 1103515245 + 12345) % 2147483648;
@@ -121,17 +236,19 @@ test('幾何快取有上限，丟掉的會 dispose，常用的留著', () => {
   assert.ok(CACHE_LIMIT.low >= 50, '50 台車的比賽要放得下');
 });
 
-test('精細版車漆有透明漆層、零件依頂點區分金屬和橡膠；手機維持便宜材質', () => {
+test('精細版車漆有透明漆層、零件依頂點區分金屬、橡膠、玻璃、燈；手機維持便宜材質', () => {
   const high = kart({}, 'high');
   const low = kart({}, 'low');
   assert.ok(high.userData.paint.isMeshPhysicalMaterial && high.userData.paint.clearcoat > 0.5);
   assert.ok(low.userData.paint.isMeshLambertMaterial);
-  const detail = meshes(high).find((m) => m.name === 'kart-detail');
+  const detail = named(high, 'kart-detail');
   const surface = detail.geometry.attributes.surface;
   assert.equal(surface.count, detail.geometry.attributes.position.count);
   const rough = new Set(Array.from({ length: surface.count }, (_, i) => surface.getX(i).toFixed(2)));
-  assert.ok(rough.size >= 4, '金屬、橡膠、塑膠、布料的粗糙度不同');
-  assert.ok(!meshes(low).find((m) => m.name === 'kart-detail').geometry.attributes.surface);
+  assert.ok(rough.size >= 5, '金屬、橡膠、塑膠、布料、玻璃的粗糙度不同');
+  const lowDetail = named(low, 'kart-detail');
+  assert.ok(!lowDetail.geometry.attributes.surface);
+  assert.ok(lowDetail.material.isMeshLambertMaterial);
 });
 
 test('噴射火焰：點火伸出來，熄火時慢慢縮回去再消失', () => {

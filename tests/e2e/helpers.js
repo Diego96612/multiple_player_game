@@ -1,4 +1,5 @@
 // 瀏覽器測試共用：開伺服器、主畫面和手機
+import { SLOTS } from '../../public/games/kart/loadout.js';
 import { after, before } from 'node:test';
 import { createRequire } from 'node:module';
 import { createApp } from '../../server/app.js';
@@ -19,10 +20,10 @@ export async function goTo(leader, screen, step) {
   await leader.waitForFunction((s) => window.__pad.lobby?.step === s, step);
 }
 
-/** 用手機把角色、車身、引擎、輪胎、滑翔翼一項一項按過去，最後按「準備好」 */
+/** 用手機把角色、車身、引擎、輪胎輪圈一項一項按過去，最後按「準備好」 */
 export async function finishGear(phone) {
   await phone.waitForFunction(() => window.__pad.lobby?.gear);
-  for (let at = await phone.evaluate(() => window.__pad.lobby.gear.at); at < 5; at++) {
+  for (let at = await phone.evaluate(() => window.__pad.lobby.gear.at); at < SLOTS.length; at++) {
     await phone.waitForFunction((n) => window.__pad.lobby?.gear?.at === n, at);
     await phone.click('#pickOk');
   }

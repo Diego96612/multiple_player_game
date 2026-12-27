@@ -63,8 +63,8 @@ test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回�
   await b.click('#pickPrev');
   await screen.waitForFunction(() => document.querySelectorAll('.gear-card')[1].querySelector('.gear-choice').textContent === '阿焰');
   await b.click('#pickOk');
-  await b.waitForFunction(() => /選車身 2\/5/.test(document.getElementById('pickTitle').textContent));
-  await screen.waitForFunction(() => /車身 2\/5/.test(document.querySelectorAll('.gear-page')[1].textContent));
+  await b.waitForFunction(() => /選車身 2\/4/.test(document.getElementById('pickTitle').textContent));
+  await screen.waitForFunction(() => /車身 2\/4/.test(document.querySelectorAll('.gear-page')[1].textContent));
   await finishGear(b);
   await screen.waitForFunction(() => document.querySelectorAll('.gear-card.ready').length === 1);
   assert.match(await screen.textContent('.gear-card.ready'), /阿焰/);

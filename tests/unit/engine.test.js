@@ -98,6 +98,10 @@ test('起跑格：50 人也不會重疊，而且都在起跑線後面', () => {
     for (let j = i + 1; j < slots.length; j++) {
       const d = Math.hypot(slots[i].x - slots[j].x, slots[i].y - slots[j].y);
       assert.ok(d >= CONFIG.kartRadius * 1.5, `slot ${i} & ${j} too close: ${d}`);
+      // 車長約 57、寬約 28：不是左右錯開，就是前後錯開
+      const [c, s] = [Math.cos(slots[i].angle), Math.sin(slots[i].angle)];
+      const [dx, dy] = [slots[j].x - slots[i].x, slots[j].y - slots[i].y];
+      if (d < 80) assert.ok(Math.abs(dy * c - dx * s) >= 28 || Math.abs(dx * c + dy * s) >= 52, `slot ${i} & ${j} 重疊`);
     }
   }
 });
@@ -295,6 +299,19 @@ test('兩台車重疊會被推開', () => {
   b.y = a.y;
   runSteps(race, 1);
   assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= CONFIG.kartRadius * 2 - 0.01);
+});
+
+test('車子是長的：從後面追撞時，車頭不會插進前車', () => {
+  const race = createRace({ track: TRACKS[0], players: P(2), seed: 1 });
+  skipCountdown(race);
+  const [a, b] = race.karts;
+  Object.assign(b, { x: a.x - Math.cos(a.angle) * 30, y: a.y - Math.sin(a.angle) * 30, z: a.z, angle: a.angle, seg: a.seg });
+  runSteps(race, 1);
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 50);
+  // 並排時照樣只看車寬，不會被推得老遠
+  Object.assign(b, { x: a.x + Math.sin(a.angle) * 30, y: a.y - Math.cos(a.angle) * 30, z: a.z, angle: a.angle });
+  runSteps(race, 1);
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 32);
 });
 
 test('吃到道具箱會抽道具，抽完才拿得到，而且箱子會重生', () => {
@@ -920,11 +937,11 @@ test('重的車推開輕的車', () => {
   assert.ok(Math.abs(b.x - bx) > Math.abs(a.x - ax) * 1.8);
 });
 
-test('滑翔：下墜時滑翔翼托住車子，滑翔值高的飛比較遠', () => {
-  const fly = (glideFall) => {
+test('空中下墜的重力倍率越小，飛得越久', () => {
+  const fly = (airFall) => {
     const race = lineUp(1);
     const k = race.karts[0];
-    k.cfg = { ...k.cfg, glideFall };
+    k.cfg = { ...k.cfg, airFall };
     give(race, 1, 'spring');
     let n = 0;
     while ((k.hop > 0 || k.vz > 0) && n < 600) {

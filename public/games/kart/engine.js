@@ -23,6 +23,7 @@ export const CONFIG = {
   gripNormal: 14,
   gripDrift: 3.2,
   kartRadius: 13,
+  kartReach: 13, // 車子是長的：車跟車碰撞時，前後各放一個圓，離車身中心這麼遠
   driftMinSpeed: 140,
   driftLevel1: 0.55,
   driftLevel2: 1.35,
@@ -54,7 +55,7 @@ export const CONFIG = {
   // 以下幾項會被角色和配備調整
   mass: 1, // 越重越不容易被撞開
   driftCharge: 1, // 甩尾蓄力的速度
-  glideFall: 0.45, // 打開滑翔翼後，下墜時的重力倍率
+  airFall: 0.45, // 空中下墜時的重力倍率（跳台的飛行手感）
   airTurn: 0.7, // 空中轉向的倍率
   // 道具
   slipTime: 1.8,
@@ -111,24 +112,30 @@ export function angleDiff(a, b) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+const ROW_GAP = 58; // 起跑格前後兩排至少隔這麼遠（車長約 57）
+
 /** 起跑格位置：在終點線後方排排站，人數多就往後多排幾排 */
 export function gridSlot(track, index, total) {
   const cols = total > 24 ? 4 : 3;
   const row = Math.floor(index / cols);
-  const col = index % cols;
-  const back = 3 + row * 3;
-  const i = (((-back) % track.n) + track.n) % track.n;
-  const p = track.pts[i];
-  const lane = (col - (cols - 1) / 2) * (track.width / (cols + 0.6));
-  const stagger = row % 2 ? 6 : -6;
-  return {
-    x: p.x + p.nx * (lane + stagger),
-    y: p.y + p.ny * (lane + stagger),
-    z: p.z,
-    angle: p.angle,
-    seg: i,
-    progress: -back,
-  };
+  const edge = ((cols - 1) / 2) * (track.width / (cols + 0.6)) + 6;
+  const at = (back) => track.pts[(((-back) % track.n) + track.n) % track.n];
+  const spot = (p, side) => [p.x + p.nx * side, p.y + p.ny * side];
+  // 一排一排往後找，彎道內側的車道比較短，兩側都要隔得夠遠才放下一排
+  let back = 3;
+  for (let r = 0; r < row; r++) {
+    const front = at(back);
+    do back++;
+    while ([-edge, edge].some((side) => {
+      const [ax, ay] = spot(front, side);
+      const [bx, by] = spot(at(back), side);
+      return Math.hypot(ax - bx, ay - by) < ROW_GAP;
+    }));
+  }
+  const p = at(back);
+  const lane = (index % cols - (cols - 1) / 2) * (track.width / (cols + 0.6)) + (row % 2 ? 6 : -6);
+  const [x, y] = spot(p, lane);
+  return { x, y, z: p.z, angle: p.angle, seg: track.pts.indexOf(p), progress: -back };
 }
 
 function makeKart(p, slot, cfg) {
@@ -547,8 +554,8 @@ function driveKart(race, k, dt, events) {
   // 飛在空中：按甩尾鍵做特技，落地就有加速
   if (k.hop > 0 || k.vz > 0) {
     k.hop += k.vz * dt;
-    // 往下掉時滑翔翼會托住車子
-    k.vz -= cfg.gravity * (k.vz < 0 ? cfg.glideFall : 1) * dt;
+    // 往下掉時重力打折，飛得比較飄
+    k.vz -= cfg.gravity * (k.vz < 0 ? cfg.airFall : 1) * dt;
     if (inp.drift && !k.trick) {
       k.trick = true;
       events.push({ type: 'trick', id: k.id });
@@ -678,17 +685,35 @@ function apart(race, a, b) {
   return Math.abs((a.z ?? 0) + (a.hop ?? 0) - (b.z ?? 0) - (b.hop ?? 0)) > race.cfg.layerGap;
 }
 
+/** 兩台車前後共四個圓，找出靠得最近的一對（由 a 指向 b 的位移） */
+function closest(a, b, reach) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const [ax, ay, bx, by] = [Math.cos(a.angle) * reach, Math.sin(a.angle) * reach, Math.cos(b.angle) * reach, Math.sin(b.angle) * reach];
+  let best = null;
+  for (const s of [1, -1]) {
+    for (const t of [1, -1]) {
+      const x = dx + bx * t - ax * s;
+      const y = dy + by * t - ay * s;
+      const d2 = x * x + y * y;
+      if (!best || d2 < best.d2) best = { dx: x, dy: y, d2 };
+    }
+  }
+  return best;
+}
+
 function collideKarts(race, events) {
   const r2 = race.cfg.kartRadius * 2;
+  const reach = race.cfg.kartReach;
+  const far = (r2 + reach * 2) ** 2;
   const ks = race.karts;
   for (let i = 0; i < ks.length; i++) {
     for (let j = i + 1; j < ks.length; j++) {
       const a = ks[i];
       const b = ks[j];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 >= r2 * r2 || apart(race, a, b)) continue;
+      if ((b.x - a.x) ** 2 + (b.y - a.y) ** 2 >= far || apart(race, a, b)) continue;
+      const { dx, dy, d2 } = closest(a, b, reach);
+      if (d2 >= r2 * r2) continue;
       const d = Math.sqrt(d2) || 0.01;
       // 無敵的車撞到誰，誰就打轉
       const strong = [a, b].map((k) => k.cloakTime > 0 || k.pilotTime > 0);

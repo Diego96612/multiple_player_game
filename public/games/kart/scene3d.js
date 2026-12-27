@@ -6,7 +6,7 @@ import { createDaylight } from './daylight.js';
 import { markReflective } from './post.js';
 import { softSpot } from './textures.js';
 import { fadeNear } from './parts.js';
-import { animateFlame, buildKart } from './kart-models.js';
+import { animateFlame, buildKart, rollWheels } from './kart-models.js';
 import { BOOST_POWER, createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
 import { effectModels, flyingModels, trapModels } from './item-models.js';
@@ -391,12 +391,8 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         u.wasCloak = !!k.cloak;
         if (k.pilot) pilots.push(mesh.position);
         if (k.storm) rained.push(mesh.position);
-        // 滑翔翼：飛得夠高才打開，慢慢展開
-        const open = k.hop > 14 ? 1 : 0;
-        u.open = (u.open ?? 0) + (open - (u.open ?? 0)) * 0.2;
-        u.glider.visible = u.open > 0.05;
-        u.glider.scale.setScalar(Math.max(0.05, u.open));
-        for (const w of u.wheels) w.rotation.z -= (k.speed || 0) * 0.0035;
+        // 四輪滾動、前輪轉向：有方向盤角度就用，手機快照沒有就用轉向速度推估
+        rollWheels(mesh, k.speed || 0, k.wheel ?? swing * 0.4, time);
         if (k.wave) waves.push([mesh, k.id]);
         if (k.pull != null && karts.has(k.pull)) pulls.push([mesh.position, karts.get(k.pull).position]);
         u.paint.transparent = !k.connected;

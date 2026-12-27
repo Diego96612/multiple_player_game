@@ -3,6 +3,20 @@
 import { buildKart } from './kart-models.js';
 
 const PER_FRAME = 4; // 人多時每一幀只重畫幾台，輪流畫，才不會拖慢電腦
+const FRONT_VIEW = 0.65; // 車頭朝 +x，從前方偏側 3/4 看（弧度，從 +x 轉向 +z）
+const EASE = 5; // 鏡頭追上目標的速度（每秒）
+
+/**
+ * 各項目的取景：看的位置、畫面至少要容下的半寬與半高、仰角、固定的環繞角（null 代表慢慢轉）
+ * 看整台車時，看的高度和半高依車上最高的地方（每個角色不一樣高）決定
+ */
+const SHOTS = {
+  whole: { at: [0, 0, 0], wide: 29, tall: 0, tilt: 0.2, az: null },
+  engine: { at: [-17, 8, 0], wide: 17, tall: 11, tilt: 0.62, az: Math.PI },
+  tyre: { at: [16.4, 6, 8], wide: 14, tall: 9, tilt: 0.2, az: 1.05 },
+};
+const shotOf = (slot) => SHOTS[slot === 'engine' ? 'engine' : slot === 'tyre' ? 'tyre' : 'whole'];
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createGearView(THREE) {
   const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: true, alpha: true });
@@ -40,7 +54,7 @@ export function createGearView(THREE) {
     };
     canvas.onpointermove = (e) => {
       if (from == null) return;
-      car.angle += (e.clientX - from) * 0.012;
+      car.drag -= (e.clientX - from) * 0.012;
       from = e.clientX;
     };
     canvas.onpointerup = canvas.onpointercancel = () => {
@@ -49,7 +63,7 @@ export function createGearView(THREE) {
     };
   }
 
-  /** @param {{id: number, canvas: HTMLCanvasElement, color: string, loadout: object, gliding: boolean}[]} list */
+  /** @param {{id: number, canvas: HTMLCanvasElement, color: string, loadout: object, slot: string}[]} list */
   function sync(list) {
     const ids = new Set(list.map((p) => p.id));
     for (const [id, car] of cars) {
@@ -60,7 +74,7 @@ export function createGearView(THREE) {
     for (const p of list) {
       let car = cars.get(p.id);
       if (!car) {
-        car = { angle: 2.5, held: false, key: '', kart: null, canvas: null }; // 一開始從斜後方看，跟比賽中的視角接近
+        car = { spin: 0, drag: 0, held: false, key: '', kart: null, canvas: null, slot: p.slot, cam: null };
         cars.set(p.id, car);
       }
       if (car.canvas !== p.canvas) {
@@ -73,15 +87,17 @@ export function createGearView(THREE) {
         car.key = key;
         car.kart = buildKart(THREE, { color: p.color, loadout: p.loadout, quality: 'high' });
         car.kart.userData.shadow.visible = false;
+        const { geometry } = car.kart.getObjectByName('kart-detail');
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        car.top = geometry.boundingBox.max.y;
       }
-      car.gliding = p.gliding;
-      car.kart.userData.glider.visible = p.gliding;
+      car.slot = p.slot;
     }
     stats.cars = cars.size;
   }
 
-  function draw(car) {
-    const { canvas, kart, gliding } = car;
+  function draw(car, now) {
+    const { canvas, kart } = car;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(canvas.clientWidth * ratio);
     const h = Math.round(canvas.clientHeight * ratio);
@@ -95,15 +111,30 @@ export function createGearView(THREE) {
       size.h = Math.max(size.h, h);
       renderer.setSize(size.w, size.h, false);
     }
-    // 要看得到整台車（打開滑翔翼時更高更寬）；畫面越窄鏡頭退越遠
-    const radius = gliding ? 36 : 29;
-    const center = gliding ? 21 : 11;
+    // 鏡頭在車旁邊繞：看車身時整台車慢慢轉，看引擎、輪胎時平滑移到那個位置；畫面越窄鏡頭退越遠
+    const shot = shotOf(car.slot);
+    const turning = shot.az == null;
+    const az = (turning ? FRONT_VIEW + car.spin : shot.az + Math.sin(car.spin * 0.7) * 0.18) + car.drag;
+    const want = { x: shot.at[0], y: shot.at[1], z: shot.at[2], wide: shot.wide, tall: shot.tall, tilt: shot.tilt, az };
+    if (shot.tall === 0) {
+      want.y = car.top * 0.47;
+      want.tall = car.top * 0.52 + 6;
+    }
+    if (!car.cam) car.cam = { ...want };
+    const cam = car.cam;
+    const k = 1 - Math.exp(-EASE * Math.min(0.1, (now - (car.drawn ?? now)) / 1000));
+    car.drawn = now;
+    for (const key of ['x', 'y', 'z', 'wide', 'tall', 'tilt']) cam[key] += (want[key] - cam[key]) * k;
+    cam.az += wrap(want.az - cam.az) * k;
     camera.aspect = w / h;
-    const dist = radius / (Math.tan((camera.fov * Math.PI) / 360) * Math.min(1, camera.aspect));
-    camera.position.set(0, center + dist * 0.38, dist * 0.93);
-    camera.lookAt(0, center, 0);
+    const dist = Math.max(cam.tall, cam.wide / camera.aspect) / Math.tan((camera.fov * Math.PI) / 360);
+    camera.position.set(
+      cam.x + dist * Math.cos(cam.tilt) * Math.cos(cam.az),
+      cam.y + dist * Math.sin(cam.tilt),
+      cam.z + dist * Math.cos(cam.tilt) * Math.sin(cam.az),
+    );
+    camera.lookAt(cam.x, cam.y, cam.z);
     camera.updateProjectionMatrix();
-    kart.rotation.y = car.angle;
     scene.add(kart);
     renderer.setViewport(0, size.h - h, w, h);
     renderer.render(scene, camera);
@@ -118,8 +149,8 @@ export function createGearView(THREE) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     const list = [...cars.values()];
-    for (const car of list) if (!car.held) car.angle += dt * 0.4;
-    for (let i = 0; i < Math.min(PER_FRAME, list.length); i++) draw(list[turn++ % list.length]);
+    for (const car of list) if (!car.held) car.spin += dt * 0.4;
+    for (let i = 0; i < Math.min(PER_FRAME, list.length); i++) draw(list[turn++ % list.length], now);
     stats.frames++;
     stats.triangles = renderer.info.render.triangles;
     stats.geometries = renderer.info.memory.geometries;

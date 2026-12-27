@@ -16,7 +16,7 @@ test('左右切換會循環，只改正在選的那一種', () => {
   assert.deepEqual(body.loadout, { ...DEFAULT_LOADOUT, body: PARTS.body[1].id });
 });
 
-test('一定要走過角色、車身、引擎、輪胎、滑翔翼，最後才準備好', () => {
+test('一定要走過角色、車身、引擎、輪胎輪圈，最後才準備好', () => {
   let now = start();
   for (let i = 0; i < SLOTS.length; i++) {
     assert.equal(now.ready, false);
@@ -40,7 +40,7 @@ test('上一項、隨機、直接點選', () => {
   assert.deepEqual(lucky.loadout, cleanLoadout(lucky.loadout));
   assert.equal(lucky.loadout.char, CHARACTERS.at(-1).id);
   assert.equal(applyGear(start(), { act: 'set', id: 'owl' }).loadout.char, 'owl');
-  assert.equal(applyGear(top, { act: 'set', id: 'ox' }), top, '車身不能塞進角色');
+  assert.equal(applyGear(top, { act: 'set', id: 'r8' }), top, '車身不能塞進角色');
 });
 
 test('沿用上次：有上次的搭配才能用，改過就不再出現', () => {
@@ -62,5 +62,5 @@ test('準備好之後要先按再改一下；亂傳的值沒有作用', () => {
 
 test('加減寫成文字', () => {
   assert.equal(effectText(PARTS.engine[0].stats), '各項持平');
-  assert.equal(effectText(PARTS.body[0].stats), '操控+1 滑翔-1');
+  assert.equal(effectText(PARTS.body[0].stats), '重量-1 操控+1');
 });

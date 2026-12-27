@@ -70,7 +70,7 @@ test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子�
   assert.equal(await phone.locator('#remoteView canvas').count(), 0, '手機只是遙控器');
   assert.equal(await phone.isVisible('#pickReuse'), false, '第一次玩沒有上次的搭配');
   assert.equal(await screen.locator('.gear-options .option').count(), 10);
-  assert.deepEqual(await screen.$$eval('.gear-stats b', (els) => els.map((e) => e.textContent)), Array(7).fill('6'));
+  assert.deepEqual(await screen.$$eval('.gear-stats b', (els) => els.map((e) => e.textContent)), Array(6).fill('6'));
 
   // 3D 車子真的畫在那一格裡
   const lit = await screen.evaluate(() => {
@@ -85,17 +85,17 @@ test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子�
   await phone.waitForFunction(() => document.getElementById('pickName').textContent === '鐵罐');
   assert.equal(await screen.locator('.gear-stats .stat[data-stat="speed"] b').textContent(), '8');
   await screen.click('.gear-foot .ok');
-  await screen.click('.option[data-id="ox"]');
+  await screen.click('.option[data-id="huracan"]');
   // 換手機遙控
   await phone.waitForFunction(() => window.__pad.lobby.gear.at === 1);
   await phone.click('#pickOk');
   await phone.waitForFunction(() => window.__pad.lobby.gear.at === 2);
   await phone.click('#pickNext');
-  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].engine === 'buzz');
+  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].engine === 'v8');
   assert.equal(await screen.locator('.gear-options .option').count(), 6);
   await phone.click('#pickBack');
   await phone.waitForFunction(() => window.__pad.lobby.gear.at === 1);
-  assert.equal((await pickOf(screen)).body, 'ox');
+  assert.equal((await pickOf(screen)).body, 'huracan');
 
   // 拖曳可以轉車子；一直換裝，顯示卡上的幾何數量不會跟著增加
   const box = await screen.locator('.gear-stage canvas').boundingBox();
@@ -186,7 +186,7 @@ test('亂傳的配備和速度等級不會弄壞主畫面', async () => {
     ws.send(JSON.stringify({ t: 'set', cc: 300 }));
   }, code);
   await screen.waitForFunction(() => window.__party.settings.cc === 300);
-  assert.deepEqual(await pickOf(screen), { char: 'bear', body: 'top', engine: 'stock', tyre: 'balloon', glider: 'kite' });
+  assert.deepEqual(await pickOf(screen), { char: 'bear', body: 'f458', engine: 'v6', tyre: 'forged' });
   assert.equal(await screen.locator('.cc-card[data-cc="300"]').getAttribute('aria-pressed'), 'true');
   await phone.context().close();
   await screen.context().close();
