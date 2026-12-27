@@ -387,3 +387,7 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
 ## 授權
 
 MIT
+
+## 開發進度
+
+目前做到哪裡、還有哪些沒做完，寫在 [docs/HANDOFF.md](docs/HANDOFF.md)。
