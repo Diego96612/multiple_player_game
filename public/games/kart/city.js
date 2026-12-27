@@ -5,6 +5,9 @@ import { glowing, instances, ribbon, wordTexture } from './parts.js';
 import { buildFireworks } from './themes.js';
 import { CURB, GRID, Mesher, NIGHT, buildStreets, cityPlan, surface, toGrid, toWorld } from './streets.js';
 import { buildBuildings } from './city-buildings.js';
+import { sceneryKit } from './scenery-models.js';
+import { object, place } from './kit.js';
+import { HALL_NAME, STATION_NAME } from './sign-text.js';
 
 /** 高架捷運：沿著 v = 1015 的大道，車站在起跑線南邊 */
 const METRO = { v: 1015, from: -900, to: 3900, deck: 70, station: 1760, speed: 120, dwell: 7 };
@@ -26,6 +29,9 @@ function lampHeadGeo(THREE) {
 /** 摩天輪：兩圈鋼構輪框（內外圈加斜撐）、鋼索輻條、A 字腳架與 32 個吊艙 */
 function buildWheel(ctx, at) {
   const { THREE, group, tick, q } = ctx;
+  // 高、中畫質用 Blender 版（輪、腳架、吊艙），手機或模型沒載到時用下面程式拼的版本
+  const fine = q.crowd === 1 && sceneryKit(THREE, 'wheel') && sceneryKit(THREE, 'wheel-legs') && sceneryKit(THREE, 'gondola');
+  if (fine) return buildModelWheel(ctx, at);
   const R = 165;
   const hub = R + 32;
   const side = 11;
@@ -112,10 +118,73 @@ function buildWheel(ctx, at) {
   });
 }
 
+/** Blender 版摩天輪：輪框的燈條換成會變色的材質，吊艙一樣保持水平、輕輕擺動 */
+function buildModelWheel(ctx, at) {
+  const { THREE, group, tick, q } = ctx;
+  const R = 165;
+  const hub = R + 32;
+  const ang = 0.38;
+  const wheel = new THREE.Group();
+  wheel.name = 'wheel';
+  const spin = new THREE.Group();
+  const kit = sceneryKit(THREE, 'wheel');
+  const frame = object(ctx, kit, 'wheel-frame');
+  // 輪圈內外兩圈燈條（glow）整組換色；輻條光點和輪轂燈盤（glow^）是固定的霓虹漸層
+  const rim = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: 0xbfe6ff });
+  const strips = kit.geometries().glow;
+  for (const m of frame.children) if (m.geometry === strips) m.material = rim;
+  spin.add(frame);
+  wheel.add(spin);
+  const tones = [0xd84a7a, 0x3a8ad8, 0xe8a83a, 0x2ab8a0];
+  const cabins = place(ctx, sceneryKit(THREE, 'gondola'), Array.from({ length: 32 }, () => ({ x: 0, y: 0 })), { tint: (_, i) => tones[i % 4], name: 'gondolas' });
+  for (const m of cabins) {
+    m.frustumCulled = false;
+    m.castShadow = false;
+    wheel.add(m);
+  }
+  wheel.position.set(at.x, hub, at.y);
+  wheel.rotation.y = -ang;
+  group.add(wheel);
+  const legs = object(ctx, sceneryKit(THREE, 'wheel-legs'), 'wheel-legs');
+  legs.position.set(at.x, 0, at.y);
+  legs.rotation.y = -ang;
+  const m = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const one = new THREE.Vector3(1.3, 1.3, 1.3); // 吊艙放大 1.3 倍：寬 17.6，仍在兩面輪圈（±9.8）之間
+  const rot = new THREE.Quaternion();
+  const z = new THREE.Vector3(0, 0, 1);
+  tick.push((t) => {
+    const turn = t * 0.05;
+    spin.rotation.z = turn;
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2 + turn;
+      rot.setFromAxisAngle(z, Math.sin(t * 0.8 + i) * 0.04);
+      m.compose(pos.set(Math.cos(a) * R, Math.sin(a) * R, 0), rot, one);
+      for (const c of cabins) c.setMatrixAt(i, m);
+    }
+    for (const c of cabins) c.instanceMatrix.needsUpdate = true;
+    rim.color.setHSL((t * 0.02) % 1, q.pbr ? 0.55 : 0.45, 0.7);
+  });
+}
+
 /** 現代音樂廳：橢圓玻璃廳體加上起伏的白色屋頂，前面是階梯廣場 */
 function buildHall(ctx, site, at) {
-  const { THREE, group } = ctx;
+  const { THREE } = ctx;
   const [u, v] = toGrid(at.x, at.y);
+  const model = ctx.q.crowd === 1 && sceneryKit(THREE, 'hall');
+  if (model) {
+    // Blender 版：起伏屋頂、玻璃大廳、大階梯、廣場一起做好，正面（+z）朝名牌
+    const o = object(ctx, model, 'concert-hall');
+    o.position.set(at.x, 0, at.y);
+    o.rotation.y = -GRID.angle + Math.PI;
+  } else buildHallParts(ctx, site, at, u, v);
+  site.pools.push({ x: at.x, z: at.y, size: 380, color: 0xffd8a0, y: CURB + 2.8 });
+  hallName(ctx, site, u, v);
+}
+
+/** 程式拼的音樂廳（手機、模型沒載到時用） */
+function buildHallParts(ctx, site, at, u, v) {
+  const { THREE, group } = ctx;
   site.mass(u, v, 210, 140, 0, 64, 'cyl', 0, { floor: 32, bay: 16, seed: 0.37, lit: 0.95, shop: 0, tint: 2, color: 0xd8dde2 });
   // 廣場與階梯
   site.concrete.cylinder(at.x, 0, at.y, at.r + 8, at.r + 8, CURB + 1.2, 40, 0xb7b0a4);
@@ -151,21 +220,43 @@ function buildHall(ctx, site, at) {
     site.metal.cylinder(x, CURB, z, 1.6, 1.6, top(0.86, a) - 8, 8, 0xe0e4e8);
     site.glow.box(x, CURB + 2.6, z, 3, 1, 3, 0xffe8c0);
   }
-  site.pools.push({ x: at.x, z: at.y, size: 380, color: 0xffd8a0, y: CURB + 2.8 });
-  // 廣場前的名牌
-  const name = wordTexture(THREE, 1024, 160, '城市音樂廳　CITY CONCERT HALL', { back: '#14161c', front: '#ffe2b0', size: 70 });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(120, 19), name ? new THREE.MeshBasicMaterial({ map: name, toneMapped: false }) : glowing(THREE, { color: 0x664422 }));
+}
+
+/** 廣場前的名牌 */
+function hallName(ctx, site, u, v) {
+  const { THREE, group } = ctx;
+  // 高、中畫質用 Blender 的立體背光金屬字（含矮基座），手機或模型沒載到時用畫布字
   const [sx, sz] = toWorld(u, v - 150);
-  sign.position.set(sx, CURB + 14, sz);
-  sign.rotation.y = -GRID.angle + Math.PI;
-  group.add(sign);
-  site.dark.box(sx, CURB, sz, 124, 4, 3, 0x22252a);
+  const solidName = ctx.q.crowd === 1 && sceneryKit(THREE, 'hall-name');
+  if (solidName) {
+    const plate = object(ctx, solidName, 'hall-name');
+    plate.position.set(sx, CURB, sz);
+    plate.rotation.y = -GRID.angle + Math.PI;
+  } else {
+    const name = wordTexture(THREE, 1024, 160, HALL_NAME, { back: '#14161c', front: '#ffe2b0', size: 70 });
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(120, 19), name ? new THREE.MeshBasicMaterial({ map: name, toneMapped: false }) : glowing(THREE, { color: 0x664422 }));
+    sign.position.set(sx, CURB + 14, sz);
+    sign.rotation.y = -GRID.angle + Math.PI;
+    group.add(sign);
+    site.dark.box(sx, CURB, sz, 124, 4, 3, 0x22252a);
+  }
 }
 
 /** 現代電視塔：三腳基座、收細的混凝土塔身、玻璃觀景台、鋼構天線 */
 function buildTower(ctx, site, at) {
   const { THREE, group } = ctx;
   const shaft = 560;
+  const model = ctx.q.crowd === 1 && sceneryKit(THREE, 'tower');
+  if (model) {
+    // Blender 版：扶壁筒身、觀景台、天線桁架、塔基大廳都在模型裡，入口大廳朝路網 +u
+    const o = object(ctx, model, 'tower');
+    o.position.set(at.x, 0, at.y);
+    o.rotation.y = -GRID.angle;
+    for (const y of [shaft + 134, shaft + 284]) site.beacons.push(at.x, y, at.y);
+    for (let k = 0; k < 4; k++) site.beacons.push(at.x + Math.cos(k * 1.57) * 54, shaft - 40, at.y + Math.sin(k * 1.57) * 54);
+    site.pools.push({ x: at.x, z: at.y, size: 260, color: 0xcfe0ff, y: CURB + 1.2 });
+    return;
+  }
   const parts = new THREE.Group();
   parts.name = 'tower';
   const lathe = (line, segs = 32) => new THREE.LatheGeometry(line.map(([r, y]) => new THREE.Vector2(r, y)), segs);
@@ -214,8 +305,123 @@ function buildMetro(ctx, site) {
   const { THREE, group, tick, track } = ctx;
   const { half } = trackInfo(track);
   const { v, from, to, deck, station } = METRO;
+  const at = (u, dv = 0) => toWorld(u, v + dv);
+  const fine = ctx.q.crowd === 1 && ['metro-beam', 'metro-pier', 'metro-station', 'metro-car', 'metro-car-head'].every((k) => sceneryKit(THREE, k));
+  const [su, sv] = [station, v];
+  // 墩柱：每 110 一支，站在大道分隔島上
+  const piers = [];
+  for (let u = from + 40; u < to; u += 110) {
+    const [x, z] = at(u);
+    if (trackDistance(track, x, z).d < half + 40) continue;
+    piers.push({ u, x, z });
+  }
+  if (fine) {
+    // Blender 版：一段 60 長的箱型梁重複排、T 形墩柱、車站整座
+    const segs = [];
+    for (let u = from + 30; u < to; u += 60) {
+      const [x, z] = at(u);
+      segs.push({ x, y: z, h: 0, rot: -GRID.angle });
+    }
+    place(ctx, sceneryKit(THREE, 'metro-beam'), segs, { name: 'metro' });
+    place(ctx, sceneryKit(THREE, 'metro-pier'), piers.map((p) => ({ x: p.x, y: p.z, h: 0, rot: -GRID.angle })), { name: 'metro-piers' });
+    const o = object(ctx, sceneryKit(THREE, 'metro-station'), 'metro-station');
+    const [x, z] = toWorld(su, sv);
+    o.position.set(x, 0, z);
+    o.rotation.y = -GRID.angle;
+  } else buildMetroParts(ctx, site, piers);
+  // 站名燈箱：高、中畫質用 Blender 的立體燈箱，其他用畫布字
+  const solidStation = ctx.q.crowd === 1 && sceneryKit(THREE, 'station-name');
+  const sign = solidStation ? null : wordTexture(ctx.THREE, 512, 128, STATION_NAME, { back: '#0b3a6a', front: '#ffffff', size: 54 });
+  if (solidStation) {
+    for (const s of [-1, 1]) {
+      const plate = object(ctx, solidStation, 'station-name');
+      const [x, z] = toWorld(su, sv + s * 33);
+      plate.position.set(x, deck + 20, z);
+      plate.rotation.y = -GRID.angle + (s > 0 ? 0 : Math.PI);
+    }
+  }
+  if (sign) {
+    for (const s of [-1, 1]) {
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(64, 16), new THREE.MeshBasicMaterial({ map: sign, toneMapped: false }));
+      const [x, z] = toWorld(su, sv + s * 33);
+      plate.position.set(x, deck + 20, z);
+      plate.rotation.y = -GRID.angle + (s > 0 ? 0 : Math.PI);
+      group.add(plate);
+    }
+  }
+
+  // 列車：4 節；Blender 版是流線車頭＋兩節中間車＋反向的車頭，程式版是白色方盒加藍色腰帶
+  const makeTrain = fine ? modelTrain : boxTrain(THREE, ctx);
+  const len = to - from;
+  const cycle = len / METRO.speed + METRO.dwell;
+  const stopAt = station - from;
+  const along = (t) => {
+    const k = ((t % cycle) + cycle) % cycle;
+    const arrive = stopAt / METRO.speed;
+    if (k < arrive) return k * METRO.speed;
+    if (k < arrive + METRO.dwell) return stopAt;
+    return stopAt + (k - arrive - METRO.dwell) * METRO.speed;
+  };
+  const trains = [1, -1].map((dir) => {
+    const g = makeTrain(ctx);
+    g.name = 'metro-trains';
+    group.add(g);
+    return { g, dir };
+  });
+  tick.push((t) => {
+    for (const { g, dir } of trains) {
+      const s = along(t + (dir > 0 ? 0 : cycle * 0.5));
+      const u = dir > 0 ? from + s : to - s;
+      const [x, z] = at(u, dir * -7);
+      g.position.set(x, deck + 0.5, z);
+      g.rotation.y = -GRID.angle + (dir > 0 ? 0 : Math.PI);
+    }
+  });
+}
+
+/** 程式拼的列車：白色方盒、藍色腰帶、亮著的車窗 */
+function boxTrain(THREE, ctx) {
+  const body = new Mesher(THREE, 0.6);
+  const lit = new Mesher(THREE);
+  for (let k = 0; k < 4; k++) {
+    const x = -k * 62;
+    body.box(x, 0, 0, 60, 17, 14, 0xe8eaec, 1, 0, true);
+    body.box(x, 4, 0, 60.2, 1.6, 14.2, 0x2a6ac8, 1, 0);
+    for (const s of [-1, 1]) lit.box(x, 8, s * 7.05, 54, 6, 0.2, 0xfff4dc, 1, 0);
+  }
+  lit.box(29, 3, -4, 2.2, 2, 3, 0xffffff, 1, 0);
+  lit.box(29, 3, 4, 2.2, 2, 3, 0xffffff, 1, 0);
+  const trainBody = body.geometry();
+  const trainLit = lit.geometry();
+  return () => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(trainBody, surface(ctx, 'painted')));
+    g.add(new THREE.Mesh(trainLit, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })));
+    return g;
+  };
+}
+
+/** Blender 版列車：車輪踩在軌面上（模型的車身底在 1.6，往上墊 2.6） */
+function modelTrain(ctx) {
+  const { THREE } = ctx;
+  const g = new THREE.Group();
+  for (let k = 0; k < 4; k++) {
+    const end = k === 0 || k === 3;
+    const car = object(ctx, sceneryKit(THREE, end ? 'metro-car-head' : 'metro-car'), 'metro-car');
+    car.position.set(-k * 62, 2.1, 0);
+    if (k === 3) car.rotation.y = Math.PI;
+    g.add(car);
+  }
+  return g;
+}
+
+/** 程式拼的軌道梁、墩柱與車站（手機、模型沒載到時用） */
+function buildMetroParts(ctx, site, piers) {
+  const { THREE, group } = ctx;
+  const { v, from, to, deck, station } = METRO;
   const W = 34;
   const at = (u, dv = 0) => toWorld(u, v + dv);
+  const [su, sv] = [station, v];
   const [cx, cz] = at((from + to) / 2);
   const beam = new Mesher(THREE, NIGHT);
   // 箱型梁與兩側矮牆
@@ -230,10 +436,8 @@ function buildMetro(ctx, site) {
       site.metal.box(x, deck, z, to - from, 1, 0.8, 0x6a6e74);
     }
   }
-  // 墩柱：每 110 一支，站在大道分隔島上
-  for (let u = from + 40; u < to; u += 110) {
-    const [x, z] = at(u);
-    if (trackDistance(track, x, z).d < half + 40) continue;
+  // 墩柱
+  for (const { x, z } of piers) {
     beam.box(x, 0, z, 9, deck - 14, 9, 0xbcb8b0);
     beam.box(x, deck - 14, z, 14, 7, W - 6, 0xbcb8b0, Math.cos(GRID.angle), Math.sin(GRID.angle));
   }
@@ -243,7 +447,6 @@ function buildMetro(ctx, site) {
     site.glow.box(x, deck - 7.5, z, to - from, 0.8, 0.6, 0x7ab8ff);
   }
   // 車站：架在梁上的玻璃量體與弧形頂棚，兩端樓梯下到人行道
-  const [su, sv] = [station, v];
   site.mass(su, sv, 260, 64, deck - 16, 44, 'box', 0, { floor: 22, bay: 12, seed: 0.55, lit: 0.95, tint: 3, base: deck - 16, color: 0xd0d4d8 });
   site.mass(su, sv, 270, 72, deck + 28, 16, 'vault', 0, { floor: 30, bay: 14, seed: 0.2, lit: 0.1, tint: 3, color: 0xe0e4e8 });
   for (const e of [-1, 1]) {
@@ -252,59 +455,8 @@ function buildMetro(ctx, site) {
       site.concrete.box(x, 0, z, 40, deck - 16, 14, 0xb8b4ac, Math.cos(GRID.angle), Math.sin(GRID.angle));
     }
   }
-  const sign = wordTexture(ctx.THREE, 512, 128, '城心站 City Center', { back: '#0b3a6a', front: '#ffffff', size: 54 });
-  if (sign) {
-    for (const s of [-1, 1]) {
-      const plate = new THREE.Mesh(new THREE.PlaneGeometry(64, 16), new THREE.MeshBasicMaterial({ map: sign, toneMapped: false }));
-      const [x, z] = toWorld(su, sv + s * 33);
-      plate.position.set(x, deck + 20, z);
-      plate.rotation.y = -GRID.angle + (s > 0 ? 0 : Math.PI);
-      group.add(plate);
-    }
-  }
   const rail = beam.mesh(group, surface(ctx, 'concrete'), 'metro', true);
   rail.receiveShadow = true;
-
-  // 列車：4 節，白色車身、藍色腰帶、亮著的車窗
-  const body = new Mesher(THREE, 0.6);
-  const lit = new Mesher(THREE);
-  for (let k = 0; k < 4; k++) {
-    const x = -k * 62;
-    body.box(x, 0, 0, 60, 17, 14, 0xe8eaec, 1, 0, true);
-    body.box(x, 4, 0, 60.2, 1.6, 14.2, 0x2a6ac8, 1, 0);
-    for (const s of [-1, 1]) lit.box(x, 8, s * 7.05, 54, 6, 0.2, 0xfff4dc, 1, 0);
-  }
-  lit.box(29, 3, -4, 2.2, 2, 3, 0xffffff, 1, 0);
-  lit.box(29, 3, 4, 2.2, 2, 3, 0xffffff, 1, 0);
-  const trainBody = body.geometry();
-  const trainLit = lit.geometry();
-  const len = to - from;
-  const cycle = len / METRO.speed + METRO.dwell;
-  const stopAt = station - from;
-  const along = (t) => {
-    const k = ((t % cycle) + cycle) % cycle;
-    const arrive = stopAt / METRO.speed;
-    if (k < arrive) return k * METRO.speed;
-    if (k < arrive + METRO.dwell) return stopAt;
-    return stopAt + (k - arrive - METRO.dwell) * METRO.speed;
-  };
-  const trains = [1, -1].map((dir) => {
-    const g = new THREE.Group();
-    g.name = 'metro-trains';
-    g.add(new THREE.Mesh(trainBody, surface(ctx, 'painted')));
-    g.add(new THREE.Mesh(trainLit, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })));
-    group.add(g);
-    return { g, dir };
-  });
-  tick.push((t) => {
-    for (const { g, dir } of trains) {
-      const s = along(t + (dir > 0 ? 0 : cycle * 0.5));
-      const u = dir > 0 ? from + s : to - s;
-      const [x, z] = at(u, dir * -7);
-      g.position.set(x, deck + 0.5, z);
-      g.rotation.y = -GRID.angle + (dir > 0 ? 0 : Math.PI);
-    }
-  });
 }
 
 /** 公園的水池：深色水面倒映天光，石砌池緣 */
@@ -341,6 +493,26 @@ function buildPond(ctx, site) {
   group.add(pond);
 }
 
+/** 音樂廳正面（名牌與大階梯那側）±40 度、離中心 330 以內的行道樹縮成 0，不擋視線；樹是 streets.js 種的，這裡只改實例矩陣 */
+function clearHallFront(ctx, at) {
+  const { THREE, group } = ctx;
+  const front = [Math.sin(GRID.angle), -Math.cos(GRID.angle)]; // 音樂廳模型的 +z 轉到世界座標
+  const m = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  group.traverse((o) => {
+    if (!o.isInstancedMesh || !/^street-(trunks|crowns)/.test(o.name)) return;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m);
+      const [dx, dz] = [p.x - at.x, p.z - at.y];
+      const d = Math.hypot(dx, dz);
+      if (d < 330 && (dx * front[0] + dz * front[1]) / Math.max(d, 1e-6) > Math.cos((40 * Math.PI) / 180)) o.setMatrixAt(i, zero);
+    }
+    o.instanceMatrix.needsUpdate = true;
+  });
+}
+
 export function buildCity(ctx) {
   const { THREE, track, q, group } = ctx;
   const { half, landmarks } = trackInfo(track);
@@ -355,6 +527,7 @@ export function buildCity(ctx) {
     buildPond(ctx, site);
   });
   const { lamps } = buildStreets(ctx, plan, built);
+  clearHallFront(ctx, landmarks.find((m) => m.type === 'opera'));
   buildWheel(ctx, landmarks.find((m) => m.type === 'wheel'));
 
   // 護欄在路面上灑出的淡淡光暈（護欄本身在 road.js）

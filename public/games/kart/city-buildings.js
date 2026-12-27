@@ -1,7 +1,11 @@
 // 城市建築：玻璃帷幕摩天樓、圓筒塔、石材辦公樓、飯店、住宅大樓、騎樓街屋、停車塔、工地
 // 量體用 instancing 的方塊，窗格、亮燈、窗簾與室內視差由立面著色器依世界座標算出；靠近賽道的再加上真的凹凸細部
 import { lerp, rand } from './terrain.js';
-import { FONT, paint, pick, signTexture } from './parts.js';
+import { paint, pick, signTexture } from './parts.js';
+import { ADS, LONG, UPRIGHT } from './sign-text.js';
+import { STROKES } from './strokes-data.js';
+import { sceneryKit } from './scenery-models.js';
+import { object } from './kit.js';
 import { GRID, Mesher, NIGHT, dusk, surface, toWorld } from './streets.js';
 
 const C = Math.cos(GRID.angle);
@@ -195,17 +199,59 @@ function shapeGeometry(THREE, shape) {
   return g;
 }
 
-/** 招牌字：直式掛在牆上的、橫式貼在騎樓上方的（全部原創的店名類別） */
-const UPRIGHT = ['牙科診所', '眼鏡', '小吃', '麵包', '中藥行', '書局', '咖啡', '火鍋', '藥局', '卡拉OK', '旅館', '美髮', '鐘錶', '電器', '補習班', '診所'];
-const LONG = ['早餐店', '滷肉飯', '手搖飲', '超商 24H', '五金行', '水果行', '花店', '洗衣店', '牛肉麵', '便當', '鍋貼', '豆花', '麻辣燙', '珍珠奶茶', '日式拉麵', '健身房',
-  '瑜珈教室', '房屋仲介', '手機維修', '寵物美容', '停車場 P', '銀行 ATM', '牙醫', '烘焙坊', '冰店', '素食', '燒肉', '麵線', '滷味', '咖啡館', '書店', '雲頂酒店'];
 const SIGN_COLORS = [['#c8211b', '#fff4d6'], ['#f4f1e8', '#b01818'], ['#f2c21b', '#2a1a10'], ['#1b4fa0', '#ffffff'], ['#16794a', '#fff8e0'], ['#222222', '#ffd35a'], ['#ffffff', '#1d3f8a'], ['#e85a1b', '#ffffff']];
 
-/** 招牌圖集：上半部 16 個直式（64×512）、下半部 32 個橫式（256×64） */
+/** 字寬（以字高為 1）：中文 1、英數 0.62、標點與空白更窄 */
+const charWidth = (ch) => (ch === ' ' || ch === '\u3000' ? 0.45 : ch === '·' || ch === '.' ? 0.4 : ch.charCodeAt(0) < 0x2e80 ? 0.62 : 1);
+
+/** 一行字的總寬（字高 size、字距 gap） */
+export function strokeWidth(text, size, gap = 1.1) {
+  return [...text.toUpperCase()].reduce((w, ch) => w + charWidth(ch) * size * gap, 0);
+}
+
+/**
+ * 用 strokes.py 匯出的筆畫在畫布上寫字（粗圓頭線，不用字型）：(x, y) 是整行的中心
+ * @param {CanvasRenderingContext2D} c
+ * @param {{vertical?:boolean, weight?:number, gap?:number, max?:number}} [o] weight 是筆寬比例，max 是最大寬度（超過就整體縮小）
+ */
+export function strokeText(c, text, x, y, size, { vertical = false, weight = 0.11, gap = 1.1, max = Infinity } = {}) {
+  const chars = [...text.toUpperCase()];
+  const total = strokeWidth(text, size, gap);
+  if (!vertical && total > max) size *= max / total;
+  let at = vertical ? y - (chars.length * size * gap) / 2 : x - Math.min(total, max) / 2;
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (const ch of chars) {
+    const k = vertical ? 1 : charWidth(ch);
+    const adv = k * size * gap;
+    const data = STROKES[ch];
+    if (data) {
+      const ox = vertical ? x - (k * size) / 2 : at + (adv - k * size) / 2;
+      const oy = vertical ? at + (adv - size) / 2 : y - size / 2;
+      const busy = data.split(' ').length;
+      c.lineWidth = size * weight * (busy < 14 ? 1 : busy < 26 ? 0.85 : 0.72);
+      c.beginPath();
+      for (const line of data.split('|')) {
+        line.split(' ').forEach((p, i) => {
+          const [px, py] = p.split(',').map(Number);
+          const X = ox + (px / 200) * k * size;
+          const Y = oy + (py / 200) * size;
+          if (i) c.lineTo(X, Y);
+          else c.moveTo(X, Y);
+        });
+      }
+      c.stroke();
+    }
+    at += adv;
+  }
+  c.restore();
+  return size;
+}
+
+/** 招牌圖集（平面版，中畫質、遠處和手機用）：上半部 16 個直式（64×512）、下半部 32 個橫式（256×64），全部用筆畫畫 */
 function signAtlas(THREE) {
   return signTexture(THREE, 1024, 1024, (c) => {
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
     UPRIGHT.forEach((text, i) => {
       const [back, front] = SIGN_COLORS[i % SIGN_COLORS.length];
       const x = i * 64;
@@ -214,11 +260,8 @@ function signAtlas(THREE) {
       c.strokeStyle = front;
       c.lineWidth = 3;
       c.strokeRect(x + 6, 6, 52, 500);
-      c.fillStyle = front;
-      const chars = [...text];
-      const size = Math.min(50, 460 / chars.length);
-      c.font = `900 ${size}px ${FONT}`;
-      chars.forEach((ch, k) => c.fillText(ch, x + 32, 256 + (k - (chars.length - 1) / 2) * size * 1.05));
+      const size = Math.min(46, 440 / [...text].length);
+      strokeText(c, text, x + 32, 256, size, { vertical: true, weight: 0.12 });
     });
     LONG.forEach((text, i) => {
       const [back, front] = SIGN_COLORS[(i * 3 + 1) % SIGN_COLORS.length];
@@ -226,9 +269,8 @@ function signAtlas(THREE) {
       const y = 512 + Math.floor(i / 4) * 64;
       c.fillStyle = back;
       c.fillRect(x + 2, y + 2, 252, 60);
-      c.fillStyle = front;
-      c.font = `900 40px ${FONT}`;
-      c.fillText(text, x + 128, y + 34, 236);
+      c.strokeStyle = front;
+      strokeText(c, text, x + 128, y + 32, 40, { max: 232, weight: 0.12 });
     });
   });
 }
@@ -241,45 +283,187 @@ const longCell = (i) => {
   const y = 1 - (0.5 + (Math.floor(k / 4) + 1) / 16);
   return [x + 0.002, x + 0.25 - 0.002, y + 0.002, y + 1 / 16 - 0.002];
 };
+/** 平面版的格子 → 立體招牌模型的名稱 */
+const uprightModel = (i) => `sign-u${i % 16}`;
+const longModel = (i) => `sign-l${i % 32}`;
 
-/** LED 看板的輪播內容：8 張原創廣告（2 欄 × 4 列，每張 512×256） */
-const ADS = [
-  ['旋風汽水', 'WHIRL SODA · 冰涼加倍', '#0a3d8f', '#36c6ff', '#ffffff'], ['夜光跑鞋', 'RUN THE NIGHT', '#120a24', '#ff4fa3', '#ffe14d'],
-  ['雲端銀行', 'CLOUD BANK 24H', '#062a2a', '#2fe0b0', '#ffffff'], ['城市音樂節', 'CITY BEATS 12.31', '#2a0636', '#ff7a2f', '#ffffff'],
-  ['光速網路', 'LIGHTSPEED 6G', '#03101f', '#3d8bff', '#e8f4ff'], ['綠能電車', 'GO GREEN · 搭捷運', '#0b2a12', '#7be35a', '#ffffff'],
-  ['星河百貨', '週年慶 全館 8 折', '#3a0a0a', '#ffcf40', '#ffffff'], ['極光手機', 'AURORA X', '#05051a', '#a07bff', '#ffffff'],
-];
+/** LED 廣告的圖形主體（畫布向量畫）：中心 (x, y)、大小 r */
+const ART = {
+  soda(c, x, y, r, a) {
+    c.fillStyle = a;
+    c.beginPath();
+    c.moveTo(x - r * 0.12, y - r);
+    c.lineTo(x + r * 0.12, y - r);
+    c.lineTo(x + r * 0.14, y - r * 0.6);
+    c.bezierCurveTo(x + r * 0.42, y - r * 0.4, x + r * 0.36, y - r * 0.1, x + r * 0.36, y + r * 0.1);
+    c.lineTo(x + r * 0.36, y + r * 0.9);
+    c.quadraticCurveTo(x, y + r * 1.02, x - r * 0.36, y + r * 0.9);
+    c.lineTo(x - r * 0.36, y + r * 0.1);
+    c.bezierCurveTo(x - r * 0.36, y - r * 0.1, x - r * 0.42, y - r * 0.4, x - r * 0.14, y - r * 0.6);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#ffffff';
+    c.fillRect(x - r * 0.36, y + r * 0.1, r * 0.72, r * 0.28);
+    c.globalAlpha = 0.7;
+    for (let k = 0; k < 9; k++) {
+      c.beginPath();
+      c.arc(x + Math.sin(k * 2.3) * r * 0.6, y - r * 0.4 - k * r * 0.09, r * (0.03 + (k % 3) * 0.015), 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+  },
+  shoe(c, x, y, r, a) {
+    c.fillStyle = a;
+    c.beginPath();
+    c.moveTo(x - r, y + r * 0.3);
+    c.quadraticCurveTo(x - r * 0.9, y - r * 0.4, x - r * 0.4, y - r * 0.45);
+    c.lineTo(x - r * 0.1, y - r * 0.1);
+    c.quadraticCurveTo(x + r * 0.5, y - r * 0.05, x + r, y + r * 0.2);
+    c.lineTo(x + r, y + r * 0.45);
+    c.lineTo(x - r, y + r * 0.45);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#ffffff';
+    c.fillRect(x - r, y + r * 0.32, r * 2, r * 0.13);
+    c.lineWidth = r * 0.06;
+    for (let k = 0; k < 3; k++) {
+      c.beginPath();
+      c.moveTo(x - r * 1.35 + k * r * 0.1, y - r * 0.2 + k * r * 0.25);
+      c.lineTo(x - r * 1.05, y - r * 0.2 + k * r * 0.25);
+      c.stroke();
+    }
+  },
+  cloud(c, x, y, r, a) {
+    c.fillStyle = a;
+    c.beginPath();
+    for (const [dx, dy, s] of [[-0.5, 0.1, 0.42], [0, -0.15, 0.55], [0.5, 0.1, 0.4], [0.05, 0.25, 0.45]]) {
+      c.moveTo(x + dx * r + s * r, y + dy * r);
+      c.arc(x + dx * r, y + dy * r, s * r, 0, Math.PI * 2);
+    }
+    c.fill();
+    c.fillStyle = '#ffffff';
+    c.fillRect(x - r * 0.06, y - r * 0.3, r * 0.12, r * 0.6);
+    c.fillRect(x - r * 0.25, y - r * 0.06, r * 0.5, r * 0.12);
+  },
+  note(c, x, y, r, a) {
+    c.fillStyle = a;
+    c.lineWidth = r * 0.1;
+    c.beginPath();
+    c.ellipse(x - r * 0.45, y + r * 0.6, r * 0.28, r * 0.2, -0.4, 0, Math.PI * 2);
+    c.ellipse(x + r * 0.45, y + r * 0.45, r * 0.28, r * 0.2, -0.4, 0, Math.PI * 2);
+    c.fill();
+    c.fillRect(x - r * 0.25, y - r * 0.7, r * 0.1, r * 1.3);
+    c.fillRect(x + r * 0.65, y - r * 0.85, r * 0.1, r * 1.3);
+    c.beginPath();
+    c.moveTo(x - r * 0.25, y - r * 0.7);
+    c.lineTo(x + r * 0.75, y - r * 0.85);
+    c.lineTo(x + r * 0.75, y - r * 0.6);
+    c.lineTo(x - r * 0.25, y - r * 0.45);
+    c.fill();
+  },
+  beam(c, x, y, r, a) {
+    for (let k = 0; k < 5; k++) {
+      const g = c.createLinearGradient(x - r * 1.4, 0, x + r, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(1, a);
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.lineTo(x - r * 1.4, y - r * (0.9 - k * 0.42));
+      c.lineTo(x - r * 1.4, y - r * (0.75 - k * 0.42));
+      c.fill();
+    }
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.arc(x + r, y, r * 0.16, 0, Math.PI * 2);
+    c.fill();
+  },
+  tram(c, x, y, r, a) {
+    c.fillStyle = a;
+    c.beginPath();
+    c.roundRect(x - r * 1.2, y - r * 0.5, r * 2.4, r * 0.9, r * 0.25);
+    c.fill();
+    c.fillStyle = '#e8fff0';
+    for (let k = 0; k < 4; k++) c.fillRect(x - r * 1.05 + k * r * 0.55, y - r * 0.35, r * 0.42, r * 0.32);
+    c.fillStyle = '#ffffff';
+    c.fillRect(x - r * 1.2, y + r * 0.08, r * 2.4, r * 0.07);
+    c.fillRect(x - r * 1.6, y + r * 0.52, r * 3.2, r * 0.05);
+    c.beginPath();
+    c.moveTo(x, y - r * 0.5);
+    c.lineTo(x - r * 0.3, y - r * 0.85);
+    c.lineTo(x + r * 0.3, y - r * 0.85);
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = r * 0.04;
+    c.stroke();
+  },
+  fireworks(c, x, y, r, a) {
+    c.lineWidth = r * 0.05;
+    for (const [dx, dy, s, col] of [[0, -0.2, 1, a], [-0.9, 0.2, 0.6, '#ffffff'], [0.9, 0.3, 0.55, '#ff6a8a']]) {
+      c.strokeStyle = col;
+      for (let k = 0; k < 12; k++) {
+        const t = (k / 12) * Math.PI * 2;
+        c.beginPath();
+        c.moveTo(x + dx * r + Math.cos(t) * r * 0.25 * s, y + dy * r + Math.sin(t) * r * 0.25 * s);
+        c.lineTo(x + dx * r + Math.cos(t) * r * 0.75 * s, y + dy * r + Math.sin(t) * r * 0.75 * s);
+        c.stroke();
+      }
+    }
+  },
+  phone(c, x, y, r, a) {
+    c.fillStyle = '#d8dce4';
+    c.beginPath();
+    c.roundRect(x - r * 0.45, y - r * 0.95, r * 0.9, r * 1.9, r * 0.14);
+    c.fill();
+    const g = c.createLinearGradient(x, y - r, x, y + r);
+    g.addColorStop(0, a);
+    g.addColorStop(1, '#2fe0b0');
+    c.fillStyle = g;
+    c.beginPath();
+    c.roundRect(x - r * 0.38, y - r * 0.86, r * 0.76, r * 1.72, r * 0.1);
+    c.fill();
+    c.fillStyle = '#111111';
+    c.fillRect(x - r * 0.1, y - r * 0.82, r * 0.2, r * 0.05);
+  },
+};
+
+/** LED 看板的輪播內容：8 張原創廣告（2 欄 × 4 列，每張 1024×512），左邊圖形主體、右邊筆畫字 */
+/** 在畫布上畫 8 則廣告（2 欄 × 4 列，每張 W×H），檢查工具也會單獨呼叫這一支截圖 */
+export function drawAds(c, W = 1024, H = 512) {
+    ADS.forEach(([title, sub, back, accent, text, art], i) => {
+      const x = (i % 2) * W;
+      const y = Math.floor(i / 2) * H;
+      c.save();
+      c.beginPath();
+      c.rect(x, y, W, H);
+      c.clip();
+      const grad = c.createLinearGradient(x, y, x + W, y + H);
+      grad.addColorStop(0, back);
+      grad.addColorStop(1, '#000000');
+      c.fillStyle = grad;
+      c.fillRect(x, y, W, H);
+      // 背景的放射光
+      const glow = c.createRadialGradient(x + 260, y + 256, 10, x + 260, y + 256, 300);
+      glow.addColorStop(0, accent);
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      c.globalAlpha = 0.45;
+      c.fillStyle = glow;
+      c.fillRect(x, y, W, H);
+      c.globalAlpha = 1;
+      c.strokeStyle = accent;
+      ART[art](c, x + 250, y + 256, art === 'tram' ? 120 : art === 'shoe' ? 150 : 170, accent);
+      // 右邊的標題、色條、副標
+      c.strokeStyle = text;
+      strokeText(c, title, x + 700, y + 200, 120, { max: 560, weight: 0.13 });
+      c.fillStyle = accent;
+      c.fillRect(x + 470, y + 300, 460, 8);
+      c.strokeStyle = accent;
+      strokeText(c, sub, x + 700, y + 380, 56, { max: 560, weight: 0.12 });
+      c.restore();
+    });
+}
 
 function adAtlas(THREE) {
-  const tex = signTexture(THREE, 1024, 1024, (c) => {
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    ADS.forEach(([title, sub, back, accent, text], i) => {
-      const x = (i % 2) * 512;
-      const y = Math.floor(i / 2) * 256;
-      const grad = c.createLinearGradient(x, y, x + 512, y + 256);
-      grad.addColorStop(0, back);
-      grad.addColorStop(1, accent);
-      c.fillStyle = grad;
-      c.fillRect(x, y, 512, 256);
-      c.globalAlpha = 0.25;
-      c.fillStyle = '#ffffff';
-      for (let k = 0; k < 5; k++) {
-        c.beginPath();
-        c.arc(x + 60 + k * 100, y + 220 - (k % 2) * 160, 30 + k * 9, 0, Math.PI * 2);
-        c.fill();
-      }
-      c.globalAlpha = 1;
-      c.fillStyle = text;
-      c.font = `900 96px ${FONT}`;
-      c.fillText(title, x + 256, y + 110, 470);
-      c.fillStyle = accent;
-      c.fillRect(x + 96, y + 170, 320, 4);
-      c.fillStyle = text;
-      c.font = `700 40px ${FONT}`;
-      c.fillText(sub, x + 256, y + 208, 470);
-    });
-  });
+  const tex = signTexture(THREE, 2048, 2048, (c) => drawAds(c));
   if (tex) return tex;
   // 測試環境沒有 canvas：用色塊代替
   return paint(THREE, 16, 16, (x, y) => [40 + x * 12, 60 + y * 10, 200, 255]);
@@ -326,6 +510,12 @@ export class Site {
     this.signs = new Mesher(THREE);
     this.screens = new Mesher(THREE);
     this.screenIds = [];
+    this.solidSigns = [];
+    // 高、中畫質有 Blender 招牌模型時，離路近的街屋招牌用立體版：高畫質 420 以內、中畫質 260 以內
+    // （霓虹高架路邊第一排都是廣場，140 以內沒有街屋、250 以內只有 6 塊地，所以範圍放寬）
+    this.solid = ctx.q.crowd === 1 && sceneryKit(ctx.THREE, 'sign-u0') !== null;
+    this.reach = ctx.q.detail > 1 ? 420 : 260;
+    this.near = false;
     this.balconies = [];
     this.ac = [];
     this.laundry = [];
@@ -340,10 +530,26 @@ export class Site {
     this.masses.push({ u, v, du, dv, y, h, shape, style: [floor, bay, face, seed], style2: [lit, shop, base, tint], color });
   }
 
-  /** 路網座標上的直式或橫式招牌：中心 (u, v)、高度 y0~y1；out 是招牌面朝的方向 [du, dv] */
-  sign(u, v, y0, y1, width, out, cell, both = false) {
+  /**
+   * 路網座標上的直式或橫式招牌：中心 (u, v)、高度 y0~y1；out 是招牌面朝的方向 [du, dv]
+   * solid 有值且這一塊地夠近時改用 Blender 的立體招牌：{ name, size: [標準寬, 標準高], back: 往牆退多少, wall?: 直式的牆在哪個方向 [du, dv] }
+   */
+  sign(u, v, y0, y1, width, out, cell, both = false, solid = null) {
     const [x, z] = toWorld(u, v);
     const [ox, oz] = [out[0] * C - out[1] * S, out[0] * S + out[1] * C];
+    if (solid && this.solid && this.near) {
+      // 等比例縮放：直式照高度、橫式照寬度，字不會被拉扁
+      const [w0, h0] = solid.size;
+      const s = solid.wall ? Math.min(1.15, (y1 - y0) / h0) : width / w0;
+      let rot = Math.atan2(ox, oz);
+      if (solid.wall) {
+        const [wx, wz] = [solid.wall[0] * C - solid.wall[1] * S, solid.wall[0] * S + solid.wall[1] * C];
+        rot = Math.atan2(wz, -wx);
+      }
+      const back = solid.back ?? 0;
+      this.solidSigns.push({ name: solid.name, x: x - ox * back, y: y0, z: z - oz * back, rot, s });
+      return;
+    }
     // 招牌的橫向：站在正面看過去的右手邊
     const tx = oz;
     const tz = -ox;
@@ -662,14 +868,38 @@ function shophouses(site, lot, fine) {
     site.pools.push({ x: px, z: pz, size: 60, color: 0xffd9a0 });
     // 橫式招牌貼在騎樓上方，直式招牌垂直伸出牆面
     const [hu, hv] = uv(mid(s0, s1), front + dir * 0.6);
-    site.sign(hu, hv, ground + 2, ground + 11, w - 6, out, longCell(Math.floor(rand(uid, 8) * 31)));
+    const li = Math.floor(rand(uid, 8) * 31);
+    site.sign(hu, hv, ground + 2, ground + 11, w - 6, out, longCell(li), false, { name: longModel(li), size: [48, 9], back: 0.6 });
+    const along = alongU ? [1, 0] : [0, 1];
+    // 立體版的直式是標準的 10×56，牆在 -dir 那一側
+    const wall = alongU ? [0, -dir] : [-dir, 0];
+    const ui = Math.floor(rand(uid, 11) * 16);
     if (floors > 2 && rand(uid, 9) < 0.8) {
       const [vu, vv] = uv(s0 + 5, front + dir * 6);
-      const along = alongU ? [1, 0] : [0, 1];
-      site.sign(vu, vv, ground + 8, Math.min(top - 4, ground + 8 + 48 + rand(uid, 10) * 22), 10, along, uprightCell(Math.floor(rand(uid, 11) * 16)), true);
+      // 從騎樓橫招牌上緣再往上一點開始，支架才不會穿過橫招牌
+      const y1 = Math.min(top - 4, ground + 15 + 48 + rand(uid, 10) * 22);
+      site.sign(vu, vv, ground + 15, y1, 10, along, uprightCell(ui), true, { name: uprightModel(ui), size: [10, 56], wall });
+    }
+    // 立體版才加密（亞洲夜街：二三樓外牆再一塊直式、部分二樓一塊橫式大招牌），大小有變化、同一間不重複
+    if (site.solid && site.near && floors > 2) {
+      if (w >= 40 && rand(uid, 21) < 0.6) {
+        const u2 = (ui + 1 + Math.floor(rand(uid, 22) * 14)) % 16;
+        const [vu, vv] = uv(s1 - 5, front + dir * 6);
+        const y0 = ground + 17 + rand(uid, 23) * 8;
+        const y1 = Math.min(top - 4, y0 + 40 + rand(uid, 24) * 20);
+        site.sign(vu, vv, y0, y1, 10, along, uprightCell(u2), true, { name: uprightModel(u2), size: [10, 56], wall });
+      }
+      if (rand(uid, 25) < 0.5) {
+        const l2 = (li + 1 + Math.floor(rand(uid, 26) * 29)) % 31;
+        const width = Math.min(w - 18, 30 + rand(uid, 27) * 14);
+        const [bu, bv] = uv(mid(s0, s1), front + dir * 0.6);
+        site.sign(bu, bv, ground + 15, ground + 15 + (width * 9) / 48, width, out, longCell(l2), false, { name: longModel(l2), size: [48, 9], back: 0.6 });
+      }
     }
     // 冷氣、鐵窗外推
     for (let fl = 1; fl < floors; fl++) {
+      // 立體招牌的那一段（騎樓上方）不放冷氣，免得擋住招牌
+      if (fl === 1 && site.solid && site.near) continue;
       if (rand(uid * 7 + fl, 12) < 0.55) {
         const [au, av] = uv(lerp(s0, s1, 0.25 + rand(uid + fl, 13) * 0.5), front);
         const [x, z] = toWorld(au, av);
@@ -731,7 +961,7 @@ function parking(site, lot, fine) {
     }
   }
   // 停車場標誌
-  site.sign(u0 - 1.5, cv, h - 22, h - 2, 20, [-1, 0], longCell(20));
+  site.sign(u0 - 1.5, cv, h - 22, h - 2, 20, [-1, 0], longCell(20), false, { name: 'sign-park', size: [20, 20], back: 1.5 });
 }
 
 /** 工地：蓋到一半的混凝土骨架、圍籬、塔吊 */
@@ -808,7 +1038,7 @@ function hotel(site, lot, fine) {
   // 屋頂的名字面向寬的那一面
   const out = alongU ? [0, -1] : [-1, 0];
   const [nu, nv] = alongU ? [mid(r[0], r[1]), r[2] - 1] : [r[0] - 1, mid(r[2], r[3])];
-  site.sign(nu, nv, podium + h + 4, podium + h + 26, Math.min(r[1] - r[0], r[3] - r[2]) * 0.9, out, longCell(31));
+  site.sign(nu, nv, podium + h + 4, podium + h + 26, Math.min(r[1] - r[0], r[3] - r[2]) * 0.9, out, longCell(31), false, { name: longModel(31), size: [100, 22], back: 4 });
   // 裙樓轉角的大型 LED 看板
   const sw = Math.min(alongU ? du : dv, 130) * 0.8;
   const [su, sv] = alongU ? [mid(u0, u1), v0 - 1.5] : [u0 - 1.5, mid(v0, v1)];
@@ -877,6 +1107,70 @@ function scatterMesh(THREE, geo, mat, list, name, shadow = false) {
 }
 
 /**
+ * 立體招牌：每塊招牌的模型照位置、朝向、縮放轉好，同一種材質全部併成一個網格（幾百塊招牌只多幾次繪製）
+ * @param {any} ctx
+ * @param {{name:string, x:number, y:number, z:number, rot:number, s:number}[]} list
+ */
+export function solidSigns(ctx, list) {
+  const { THREE } = ctx;
+  if (!list.length) return null;
+  const bins = new Map();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const n3 = new THREE.Matrix3();
+  for (const o of list) {
+    const kit = sceneryKit(THREE, o.name);
+    if (!kit) continue;
+    m.compose(new THREE.Vector3(o.x, o.y, o.z), q.setFromAxisAngle(up, o.rot), new THREE.Vector3(o.s, o.s, o.s));
+    n3.getNormalMatrix(m);
+    for (const [key, g] of Object.entries(kit.geometries())) {
+      if (!bins.has(key)) bins.set(key, []);
+      bins.get(key).push({ g, m: m.clone(), n: n3.clone() });
+    }
+  }
+  const out = {};
+  const v = new THREE.Vector3();
+  for (const [key, parts] of bins) {
+    let verts = 0;
+    let idx = 0;
+    for (const { g } of parts) {
+      verts += g.attributes.position.count;
+      idx += g.index.count;
+    }
+    const pos = new Float32Array(verts * 3);
+    const nor = new Float32Array(verts * 3);
+    const col = new Float32Array(verts * 3);
+    const index = new Uint32Array(idx);
+    let vo = 0;
+    let io = 0;
+    for (const { g, m: mat, n } of parts) {
+      const P = g.attributes.position;
+      const N = g.attributes.normal;
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(mat).toArray(pos, (vo + i) * 3);
+        v.fromBufferAttribute(N, i).applyMatrix3(n).normalize().toArray(nor, (vo + i) * 3);
+      }
+      col.set(g.attributes.color.array, vo * 3);
+      for (let i = 0; i < g.index.count; i++) index[io + i] = g.index.array[i] + vo;
+      vo += P.count;
+      io += g.index.count;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(verts * 2), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    geo.computeBoundingSphere();
+    out[key] = geo;
+  }
+  const g = object(ctx, { geometries: () => out }, 'shop-signs-3d');
+  g.userData.spots = list; // 每塊招牌的位置與朝向（看圖工具用）
+  return g;
+}
+
+/**
  * 蓋整座城的建築
  * @param {any} ctx scenery 的 ctx
  * @param {ReturnType<import('./streets.js').cityPlan>} plan
@@ -887,7 +1181,11 @@ export function buildBuildings(ctx, plan, more) {
   const { THREE, q, group, tick } = ctx;
   const site = new Site(ctx);
   const reach = q.detail > 1 ? 720 : q.pbr ? 560 : 360;
-  for (const lot of plan.lots) BUILD[lot.kind](site, lot, lot.dist < reach);
+  for (const lot of plan.lots) {
+    site.near = lot.dist < site.reach;
+    BUILD[lot.kind](site, lot, lot.dist < reach);
+  }
+  site.near = false;
   more?.(site);
 
   // 量體：每種形狀一個 InstancedMesh，共用立面材質
@@ -928,6 +1226,7 @@ export function buildBuildings(ctx, plan, more) {
   site.glow.mesh(group, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 'city-lights', false);
   const atlas = signAtlas(THREE);
   site.signs.mesh(group, new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, toneMapped: false, color: atlas ? 0xd8d8d8 : 0xb05a50 }), 'shop-signs', false);
+  solidSigns(ctx, site.solidSigns);
   const screens = site.screens.mesh(group, ledMaterial(ctx), 'led-screens', false);
   if (screens) screens.geometry.setAttribute('aScreen', new THREE.Float32BufferAttribute(site.screenIds, 2));
 

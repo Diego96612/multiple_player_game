@@ -10,7 +10,8 @@ import { writeForged } from './write.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { SCENES } from '../../public/games/kart/scenery-models.js';
 import { FORGE_FILES } from '../../public/games/kart/forged.js';
-import { AD_TEXT, GATE_TEXT, bannerText } from '../../public/games/kart/sign-text.js';
+import { AD_TEXT, GATE_TEXT, HALL_NAME, LONG, STATION_NAME, UPRIGHT, bannerText } from '../../public/games/kart/sign-text.js';
+import { writeStrokeData } from './stroke-data.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(HERE, '../../public/games/kart/models');
@@ -47,8 +48,13 @@ for (const t of TRACKS) {
 }
 const sizeFile = path.join(work, 'sizes.json');
 fs.writeFileSync(sizeFile, JSON.stringify(sizes));
+// 霓虹高架的招牌字（citysigns.py 用）
+const cityFile = path.join(work, 'city-text.json');
+fs.writeFileSync(cityFile, JSON.stringify({ upright: UPRIGHT, long: LONG, hall: HALL_NAME, station: STATION_NAME }));
+// 畫布用的筆畫資料（LED 看板、平面版招牌），不需要 Blender
+writeStrokeData();
 for (const name of scenes) {
-  run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, `${name}.py`), '--', path.join(work, `${name}.scene.json`), sizeFile]);
+  run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, `${name}.py`), '--', path.join(work, `${name}.scene.json`), name === 'citysigns' ? cityFile : sizeFile]);
 }
 
 if (!sceneArg) run(process.execPath, [path.join(HERE, 'dump.js'), work]);

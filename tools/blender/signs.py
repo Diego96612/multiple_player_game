@@ -454,8 +454,9 @@ def surfboards(words, center, turn, cell, half, back=None):
         plate("painted", colors[i % len(colors)], outline, -half, half, turn, center, 0.6)
         for t in both(turn):
             uu = u if t == turn else -u
+            word = ch if t == turn else words[-1 - i]  # 背面從另一頭讀，字也要倒著取，順序才對
             plate("painted", 0xfdf6e3, [(uu - cell * 0.03, v - cell * 0.62), (uu + cell * 0.03, v - cell * 0.62), (uu + cell * 0.03, v - cell * 0.45), (uu - cell * 0.03, v - cell * 0.45)], half, half + 0.3, t, center, 0)
-            text(ch, "kai", cell * 0.8, cell * 0.74, face(t, center, uu, v + cell * 0.03, half + 0.4), t, 0xfffaf0, depth=0.8)
+            text(word, "kai", cell * 0.8, cell * 0.74, face(t, center, uu, v + cell * 0.03, half + 0.4), t, 0xfffaf0, depth=0.8)
 
 
 def log_slices(words, center, turn, cell, half):
@@ -465,12 +466,13 @@ def log_slices(words, center, turn, cell, half):
         plate("bark", 0x6a472c, circle(cell * 0.52, 22, 0.05, i + 3, u), -half, half, turn, center, 0.7)
         for t in both(turn):
             uu = u if t == turn else -u
+            word = ch if t == turn else words[-1 - i]  # 背面從另一頭讀，字也要倒著取，順序才對
             plate("wood", 0xe0bd86, circle(cell * 0.43, 24, 0.035, i + 7, uu), half, half + 0.5, t, center, 0)
             for r in (0.33, 0.2):
                 pts = circle(cell * r, 24, 0.05, i + int(r * 10), uu)
                 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
                     rod("wood", 0xc59a63, face(t, center, x0, y0, half + 0.45), face(t, center, x1, y1, half + 0.45), cell * 0.008, 3)
-            text(ch, "kai", cell * 0.64, cell * 0.64, face(t, center, uu, 0, half + 0.9), t, 0x23331c, depth=0.8)
+            text(word, "kai", cell * 0.64, cell * 0.64, face(t, center, uu, 0, half + 0.9), t, 0x23331c, depth=0.8)
 
 
 def red_lanterns(words, center, turn, cell, half):
@@ -495,7 +497,8 @@ def red_lanterns(words, center, turn, cell, half):
         rod("painted", 0x2a1a12, face(turn, center, u, r * 0.98, 0), face(turn, center, u, r * 1.35, 0), r * 0.025, 4)
         for t in both(turn):
             uu = u if t == turn else -u
-            text(ch, "kai", r * 1.2, r * 1.2, face(t, center, uu, 0, depth + 0.45), t, 0x1c0e08, depth=0.7)
+            word = ch if t == turn else words[-1 - i]  # 背面從另一頭讀，字也要倒著取，順序才對
+            text(word, "kai", r * 1.2, r * 1.2, face(t, center, uu, 0, depth + 0.45), t, 0x1c0e08, depth=0.7)
 
 
 def burnt_plank(words, center, turn, cell, half):
@@ -530,13 +533,14 @@ def neon_discs(words, center, turn, cell, half, arc=0.0):
         plate("painted", 0x11121c, circle(r, 28, 0, 0, u, v), -half, half, turn, center, 0.6)
         for t in both(turn):
             uu = u if t == turn else -u
+            word = ch if t == turn else words[-1 - i]  # 背面從另一頭讀，字也要倒著取，順序才對
             for rr, tube, col in ((0.93, 0.06, color),):
                 pts = circle(r * rr, 28, 0, 0, uu, v)
                 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
                     rod("glow", col, face(t, center, x0, y0, half + r * 0.08), face(t, center, x1, y1, half + r * 0.08), r * tube, 5)
             for x0, y0 in circle(r * 1.0, 20, 0, 0, uu, v):
                 add("glow", 0xfff2b0, c.capsule("b", face(t, center, x0, y0, half), face(t, center, x0, y0, half + r * 0.08), r * 0.055, 0, 6))
-            text(ch, "hei", r * 1.3, r * 1.16, face(t, center, uu, v, half + r * 0.1), t, 0xffffff, tube=r * 0.062, key="glow")
+            text(word, "hei", r * 1.3, r * 1.16, face(t, center, uu, v, half + r * 0.1), t, 0xffffff, tube=r * 0.062, key="glow")
 
 
 CARRIER = {"water": surfboards, "trees": log_slices, "lantern": red_lanterns, "valley": burnt_plank, "neon": neon_discs}

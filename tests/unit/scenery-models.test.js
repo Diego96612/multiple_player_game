@@ -1,9 +1,10 @@
-// Blender 建好的場景模型：海灣的八個模型、天燈山城的八個模型（老街房屋、廟、塔、涼亭、石燈籠、燈籠柱）、五條賽道的大門／龍門架／看板架與立體字都載得到，尺寸合理；高畫質場景會用到立體字，低畫質仍用畫布字
+// Blender 建好的場景模型：霓虹高架的四個地標（摩天輪、音樂廳、電視塔、捷運）、立體招牌與名牌、裂谷峭壁與森林的建築、海灣的八個模型、天燈山城的八個模型（老街房屋、廟、塔、涼亭、石燈籠、燈籠柱）、五條賽道的大門／龍門架／看板架與立體字都載得到，尺寸合理；高畫質場景會用到立體字，低畫質仍用畫布字
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-models.js';
-import { AD_TEXT, GATE_TEXT } from '../../public/games/kart/sign-text.js';
+import { AD_TEXT, GATE_TEXT, LONG, UPRIGHT, signChars } from '../../public/games/kart/sign-text.js';
+import { STROKES } from '../../public/games/kart/strokes-data.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 
@@ -210,4 +211,139 @@ test('森林S彎用高畫質建場景不丟錯，小木屋、瞭望樹屋、帳�
   createKartScene(THREE, { track, players: P, quality: 'low' }).scene.traverse((o) => low.add(o.name));
   assert.ok(!low.has('bridge-tower'));
   assert.ok(low.has('boardwalk') && low.has('watermill'));
+});
+
+test('霓虹高架每個直式、橫式招牌和停車場、音樂廳、車站名牌都有立體模型，面數有節制', async () => {
+  await loadSceneryModels();
+  const names = [...UPRIGHT.map((_, i) => `sign-u${i}`), ...LONG.map((_, i) => `sign-l${i}`), 'sign-park'];
+  assert.equal(UPRIGHT.length, 16);
+  assert.equal(LONG.length, 32);
+  for (const name of [...names, 'hall-name', 'station-name']) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+    }
+    assert.ok(triangles > 150, `${name} 太少：${triangles}`);
+    assert.ok(triangles <= (names.includes(name) ? 3000 : 90000), `${name} 太多：${triangles}`);
+  }
+});
+
+test('招牌用到的每個字都有筆畫，strokes-data.js 涵蓋所有用字，而且每一筆都在 0～200 的格子裡', () => {
+  const chars = signChars();
+  assert.ok(chars.length > 200);
+  for (const ch of chars) {
+    assert.ok(STROKES[ch], `strokes-data.js 少了「${ch}」，請跑 node tools/blender/stroke-data.js`);
+    for (const line of STROKES[ch].split('|')) {
+      const pts = line.split(' ').map((p) => p.split(',').map(Number));
+      assert.ok(pts.length >= 2, `「${ch}」有一筆只有一個點`);
+      for (const [x, y] of pts) assert.ok(x >= 0 && x <= 200 && y >= 0 && y <= 200, `「${ch}」超出格子`);
+    }
+  }
+});
+
+test('霓虹高架高、中畫質用立體招牌（合併成少數幾個網格，中畫質範圍較小）、音樂廳與車站用立體名牌', async () => {
+  await loadSceneryModels();
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const track = TRACKS.find((t) => t.theme.deco === 'neon');
+  const look = (quality) => {
+    const { scene } = createKartScene(THREE, { track, players: P, quality });
+    const found = { signs: 0, triangles: 0, hall: 0, station: 0 };
+    scene.traverse((o) => {
+      if (o.name === 'hall-name') found.hall++;
+      if (o.name === 'station-name') found.station++;
+      if (o.isMesh && o.parent?.name === 'shop-signs-3d') {
+        found.signs++;
+        found.triangles += o.geometry.index.count / 3;
+      }
+    });
+    return found;
+  };
+  const high = look('high');
+  assert.ok(high.signs > 0 && high.signs <= 8, `立體招牌的繪製次數：${high.signs}`);
+  assert.ok(high.triangles > 50000 && high.triangles < 350000, `立體招牌的三角形：${high.triangles}`);
+  assert.equal(high.hall, 1);
+  assert.equal(high.station, 2);
+  const mid = look('mid');
+  assert.ok(mid.signs > 0 && mid.triangles < high.triangles, `中畫質的立體招牌：${mid.triangles}`);
+});
+
+test('霓虹高架的四個地標（摩天輪、音樂廳、電視塔、捷運）都有 Blender 模型，面數在上限內', async () => {
+  await loadSceneryModels();
+  const limits = {
+    wheel: 90000, 'wheel-legs': 90000, gondola: 1500, hall: 90000, tower: 90000,
+    'metro-station': 90000, 'metro-pier': 3500, 'metro-beam': 3500, 'metro-car-head': 3500, 'metro-car': 3500,
+  };
+  for (const [name, max] of Object.entries(limits)) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+    }
+    assert.ok(triangles > 150, `${name} 太少：${triangles}`);
+    assert.ok(triangles <= max, `${name} 太多：${triangles}`);
+  }
+  // 吊艙的色帶吃主色，摩天輪有燈條（發光的部分會換色）
+  assert.ok(sceneryKit(THREE, 'gondola').geometries()['painted*']);
+  assert.ok(sceneryKit(THREE, 'wheel').geometries().glow);
+  // 電視塔的天線頂到 844 左右，障礙燈才掛得上去
+  let top = 0;
+  for (const g of Object.values(sceneryKit(THREE, 'tower').geometries())) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) top = Math.max(top, p.getY(i));
+  }
+  assert.ok(top > 830 && top < 860, `天線頂 ${top}`);
+});
+
+test('霓虹高架高畫質用 Blender 地標，摩天輪會轉、吊艙保持水平；低畫質仍用程式版', async () => {
+  await loadSceneryModels();
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const track = TRACKS.find((t) => t.theme.deco === 'neon');
+  const names = (quality) => {
+    const world = createKartScene(THREE, { track, players: P, quality });
+    const found = new Set();
+    world.scene.traverse((o) => found.add(o.name));
+    return { found, world };
+  };
+  const { found, world } = names('high');
+  for (const name of ['wheel', 'wheel-frame', 'wheel-legs', 'gondolas', 'concert-hall', 'tower', 'metro-station', 'metro-piers', 'metro-car', 'hall-name', 'station-name']) assert.ok(found.has(name), `場景裡少了 ${name}`);
+  let wheel = null;
+  world.scene.traverse((o) => {
+    if (o.name === 'wheel') wheel = o;
+  });
+  const cabins = wheel.children.filter((o) => o.name === 'gondolas');
+  assert.ok(cabins.length > 0);
+  // 建場景時已經跑過一次動畫：吊艙掛在半徑 165 的輪圈上，只有輕微擺動（保持水平）
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const at = new THREE.Vector3();
+  for (const i of [0, 5, 13, 27]) {
+    cabins[0].getMatrixAt(i, m);
+    m.decompose(at, q, new THREE.Vector3());
+    assert.ok(Math.abs(new THREE.Euler().setFromQuaternion(q).z) <= 0.041, '吊艙要保持水平');
+    assert.ok(Math.abs(Math.hypot(at.x, at.y) - 165) < 0.01);
+  }
+  const low = names('low').found;
+  assert.ok(!low.has('wheel-frame') && !low.has('metro-station') && !low.has('wheel-legs'), '低畫質要用程式版');
+  assert.ok(low.has('wheel'));
+});
+
+test('大門的字從兩個行車方向讀起來順序都一樣（背面等於正面繞著大門轉半圈）', async () => {
+  await loadSceneryModels();
+  for (const [name, key] of [['gatetext-neon-0', 'glow'], ['gatetext-trees-0', 'painted'], ['gatetext-lantern-0', 'painted']]) {
+    const p = sceneryKit(THREE, name).geometries()[key].attributes.position;
+    const cell = (x, y, z) => `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
+    const seen = new Set();
+    for (let i = 0; i < p.count; i++) seen.add(cell(p.getX(i), p.getY(i), p.getZ(i)));
+    let hit = 0;
+    for (let i = 0; i < p.count; i++) {
+      const [x, y, z] = [-p.getX(i), p.getY(i), -p.getZ(i)];
+      hit += [-0.3, 0.3].some((a) => [-0.3, 0.3].some((b) => [-0.3, 0.3].some((c) => seen.has(cell(x + a, y + b, z + c))))) ? 1 : 0;
+    }
+    assert.ok(hit / p.count > 0.97, `${name} 背面的字順序不對：只有 ${Math.round((hit / p.count) * 100)}% 對得上`);
+  }
 });
