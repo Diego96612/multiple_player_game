@@ -47,7 +47,7 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
   - **字**：`strokes.py` 補到 200 多字，含 A–Z、0–9。LED 廣告 8 則和平面版招牌改用 `strokes-data.js`（由 `stroke-data.js` 從 `strokes.py` 產生）的筆畫畫，不用字型
   - **地標**（`tools/blender/neon.py` → `models/neon.bin`）：摩天輪與吊艙、音樂廳、電視塔、捷運站（電扶梯落在人行道、用天橋接車站）、墩柱、軌道梁、列車
 - **大門背面的字順序**：海灣、森林、天燈山城、霓虹的大門，原本從背面看順序是反的，已修正並加上測試
-- 測試：單元 237、功能 10、瀏覽器 19 全數通過，覆蓋率約 97%，配備平衡最大差距 0.89%
+- 測試：單元 246、功能 10、瀏覽器 19 全數通過，覆蓋率約 97%，配備平衡最大差距 0.89%
 
 ## 進行中：真實造景與加長地圖
 
@@ -73,11 +73,33 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 | 階段 | 內容 | 狀態 |
 |---|---|---|
 | 1 | 加速板 `padBoost` 0.75 → 1.6 秒。地圖：`WORLD` 和控制點的平面座標都放大 2 倍（高度、路寬不變），彎的數量不變、直線變長、彎變大。加速板、道具箱、跳台、大門的數量跟著加倍。寫死座標的地方要一起改：`terrain.js`（河道、島、峽谷壁）、`valley.js`、`sites.js`、`streets.js`、`foliage.js`、小地圖、`maxRaceTime`。放大後佈景密度不能變稀，近路的地面網格不能變粗 | 進行中：只做完加速板 1.6 秒（含測試）。草稿在本機分支 `long`（commit `88ab339`，沒推），下一步是 `tracks.js` 放大 2 倍。續做的人如果本機沒有這個分支，就從 main 重新做，改動很小 |
-| 2 | 照片材質：下載工具（寫明來源與授權）、載入器、地面多層混合（岩、碎石、沙、草、路面），岩壁用三向投影，加上打散重複的處理。手機低畫質用小尺寸 | 未開始 |
+| 2 | 照片材質：下載工具（寫明來源與授權）、載入器、地面多層混合（岩、碎石、沙、草、路面），岩壁用三向投影，加上打散重複的處理。手機低畫質用小尺寸 | 已完成（見下面「照片材質系統」） |
 | 3 | 裂谷峭壁照上面那張照片重做：崖壁和岩柱用 Blender 建模、碎石坡、河、灌木、遠景平頂山和藍霧 | 未開始 |
 | 4 | 海灣、森林、天燈山城、霓虹（五張地圖全部都要改，不是只改峽谷）：各選照片，換材質、地形、植物、遠景 | 未開始 |
 
-工人只用兩個：Opus 5 和 Sonnet 5（`.claude/agents/worker-opus.md`、`worker-sonnet.md`），不派 Haiku；監管用 Opus 5.5。
+### 照片材質系統（階段 2，已完成）
+
+- **下載工具** `tools/textures/fetch.mjs`（清單在 `tools/textures/recipe.js`）：只連 `api.polyhaven.com` 與 `dl.polyhaven.org`，
+  User-Agent 是 `kart-texture-fetch/1.0`，不帶個人資料。原始檔放系統暫存資料夾，重跑會沿用。
+  下載顏色、法線、arm（AO＋粗糙度）、高度，用 Playwright 的 Chromium 縮圖與重新打包（沒有新增套件）。
+- **七組材質**（都是 CC0）：岩壁 `cliff_side`、岩階 `dry_riverbed_rock`、碎石坡 `rocks_ground_03`、河岸沙 `damp_sand`、
+  乾草地 `grass_ground`、草地 `leafy_grass`、柏油 `asphalt_02`。來源逐筆寫在 `public/games/kart/textures/SOURCES.md`。
+- **打包方式**：每組只出兩張圖，省一半貼圖單位 ——
+  `*_col_*.jpg` 顏色（AO 已乘進去）、`*_nrh_*.jpg`（R、G 是法線 X、Y，B 是高度）；粗糙度取平均寫進 `textures.json`。
+  電腦 1024、手機 512，28 個檔合計 **7.53 MB**（上限 40 MB）。
+- **載入器** `public/games/kart/photo-materials.js`：載入時機比照 `scenery-models.js`（大廳就下載，開賽同步取用）。
+  `loadPhotoTextures()` 不會丟錯，失敗只寫一行警告並回傳 false；`photoKit()` 回傳 null 時 `ground.js`、`road.js`
+  自動退回原本程式算出來的貼圖。Node 沒有辦法解 jpg，所以不像 `scenery-models.js` 那樣在 Node 自動載入。
+- **地面**（`ground.js`）：五層（主地面、次地面、水邊、岩壁、岩階），權重看坡度、高度、離河距離、離路距離；
+  交界用高度圖決定誰蓋過誰；陡的地方三向投影，垂直面貼岩壁、水平面貼岩階；每層兩種尺度、各自旋轉，
+  比重由低頻雜訊決定，看不出重複；法線強度隨距離淡掉，加上 mipmap 與各向異性，遠看不閃爍。
+- **路面**（`road.js`）：照片柏油當底，程式畫的貼圖只當明暗調變（修補、胎痕、油漬、接縫），標線從 data 的 B 通道
+  當遮罩原樣蓋上去，所以標線沒有被照片蓋掉。
+- **配方**一張地圖一份（`GROUND_RECIPES`、`ROAD_RECIPES`）。這一版只把 valley 調到最接近照片，其他四張是合理預設。
+- 測試：`tests/unit/photo-materials.test.js` 9 項（檔案齊全、合計大小、來源每筆 CC0、配方、載入器、退回機制、手機路徑、五張地圖都能建）。
+- **還沒做**：遠處的平頂山與雪峰、河面、針葉樹仍是舊的（階段 3）；石拱等 Blender 模型還用程式算的岩石材質。
+
+工人只派兩個（`.claude/agents/` 裡的兩份設定，這兩份不推上 GitHub），不派第三個。
 
 每一階段看過圖、三種測試全過才推 `main`，做完一張就把照片和成品並排給需求方看。
 

@@ -9,11 +9,12 @@ import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, i
 import { createPost } from './post.js';
 import { loadForged } from './forged.js';
 import { loadSceneryModels } from './scenery-models.js';
+import { loadPhotoTextures } from './photo-materials.js';
 import { sfx } from '../../sound.js';
 
 // 鑄造的車身模型在大廳時就先下載（精細＋手機版），開賽時 buildKart 才能同步建車；失敗就記下原因
 let models = '車子模型還在下載';
-Promise.all([loadForged('high'), loadForged('low'), loadSceneryModels()]).then(() => { models = null; }, (err) => {
+Promise.all([loadForged('high'), loadForged('low'), loadSceneryModels(), loadPhotoTextures('high')]).then(() => { models = null; }, (err) => {
   models = err.message;
   console.error(err);
 });

@@ -1,7 +1,10 @@
-// 地面網格與水面（電腦用 PBR：草地、泥土、岩石、砂依坡度和地點混合；手機用 Lambert）
+// 地面網格與水面
+// 電腦（PBR）優先用照片材質：依坡度、高度、離河與離路的距離混合五層，陡的地方三向投影；
+// 載不到照片材質時退回原本程式算出來的四層細節圖，手機用 Lambert
 import { WORLD } from './tracks.js';
 import { STRATA, WATER_LEVEL, clamp01, fbm, groundColor, groundDistance, groundSample, rand, rockColor, smooth, trackInfo, waterLine } from './terrain.js';
 import { addDetail, chain, detailTexture } from './materials.js';
+import { groundRecipe, photoKit } from './photo-materials.js';
 import * as tex from './textures.js';
 
 /** 中間密、外面疏的格線座標 */
@@ -195,6 +198,175 @@ const TERRAIN_BLEND = `
   float groundRough = mix( soft.b * mix( 0.95, 0.5, vSurf.z ), r.b * 0.92, wr );
 `;
 
+/** 照片材質的地面著色器：五層（主地面、次地面、水邊、岩壁、岩階），
+ *  每層兩種尺度、各自旋轉，權重用低頻雜訊打散，所以看不出重複的格子；
+ *  陡的地方用三向投影，垂直面貼岩壁、水平面貼岩階 */
+const PHOTO_FRAGMENT = `
+  uniform sampler2D uColA, uNrhA, uColB, uNrhB, uColC, uNrhC, uColR, uNrhR, uColL, uNrhL;
+  uniform vec3 uTint[ 5 ];
+  uniform float uSize[ 5 ];
+  uniform float uAngle[ 5 ];
+  uniform float uRough[ 5 ];
+  uniform vec2 uSlope;
+  uniform vec3 uStrataLow, uStrataHigh;
+  uniform vec4 uStrata; // x 低 y 高 z 細層強度 w 開關
+  uniform float uStreak, uGain, uBump;
+  varying vec3 vSurf;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNor;
+  vec2 spin( vec2 p, float a ) {
+    float s = sin( a );
+    float c = cos( a );
+    return vec2( c * p.x - s * p.y, s * p.x + c * p.y );
+  }
+  /** 一層的取樣：回傳 rgb 顏色、a 高度，法線的 xy（已轉到世界的 x、z）用 out 帶回來 */
+  vec4 photoLayer( sampler2D col, sampler2D nrh, vec2 p, float size, float ang, float mw, out vec2 nxy ) {
+    vec2 u0 = spin( p, ang ) / size;
+    vec2 u1 = spin( p, ang + 2.4 ) / ( size * 2.9 ) + 0.37;
+    vec3 c = mix( texture2D( col, u0 ).rgb, texture2D( col, u1 ).rgb, mw );
+    vec3 n = texture2D( nrh, u0 ).rgb;
+    vec2 t = n.xy * 2.0 - 1.0;
+    nxy = spin( vec2( t.x, - t.y ), - ang );
+    return vec4( c, n.b );
+  }
+  /** 用高度在世界座標裡算凹凸（三向投影沒有切線，只能這樣算） */
+  vec3 worldBump( vec3 n, float h, vec3 p ) {
+    vec3 sx = dFdx( p );
+    vec3 sy = dFdy( p );
+    vec3 r1 = cross( sy, n );
+    vec3 r2 = cross( n, sx );
+    float det = dot( sx, r1 );
+    vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
+    return normalize( abs( det ) * n - grad );
+  }
+`;
+const PHOTO_BLEND = `
+  vec3 tn = normalize( vWorldNor );
+  float slope = sqrt( max( 0.0, 1.0 - tn.y * tn.y ) ) / max( tn.y, 0.05 );
+  vec2 xz = vWorldPos.xz;
+  // 低頻雜訊：兩種尺度的比重一直變，遠看才不會出現重複的方格
+  float mw = 0.26 + texture2D( uNrhB, xz / 1900.0 ).b * 0.46;
+  vec2 nA, nB, nC, nL;
+  vec4 lA = photoLayer( uColA, uNrhA, xz, uSize[ 0 ], uAngle[ 0 ], mw, nA );
+  vec4 lB = photoLayer( uColB, uNrhB, xz, uSize[ 1 ], uAngle[ 1 ], mw, nB );
+  vec4 lC = photoLayer( uColC, uNrhC, xz, uSize[ 2 ], uAngle[ 2 ], mw, nC );
+  vec4 lL = photoLayer( uColL, uNrhL, xz, uSize[ 4 ], uAngle[ 4 ], mw, nL );
+  // 高度混合：石子和草葉從交界處冒出來，交界不會是模糊的一片
+  float wC = vSurf.y;
+  float wB = vSurf.x;
+  float wA = max( 0.0, 1.0 - wB - wC );
+  vec3 hw = vec3( lA.a * 0.6 + wA, lB.a * 0.6 + wB, lC.a * 0.6 + wC );
+  vec3 bw = max( hw - max( max( hw.x, hw.y ), hw.z ) + 0.26, 0.0 );
+  bw /= bw.x + bw.y + bw.z;
+  vec3 softCol = lA.rgb * uTint[ 0 ] * bw.x + lB.rgb * uTint[ 1 ] * bw.y + lC.rgb * uTint[ 2 ] * bw.z;
+  vec2 softNor = nA * bw.x + nB * bw.y + nC * bw.z;
+  float softRough = uRough[ 0 ] * bw.x + uRough[ 1 ] * bw.y + uRough[ 2 ] * bw.z;
+  // 岩石：三向投影，兩個垂直面貼岩壁、水平面貼岩階
+  vec3 w3 = pow( abs( tn ), vec3( 4.0 ) );
+  w3 /= w3.x + w3.y + w3.z;
+  vec2 uzy = spin( vWorldPos.zy, uAngle[ 3 ] ) / uSize[ 3 ];
+  vec2 uxy = spin( vWorldPos.xy, uAngle[ 3 ] + 1.7 ) / uSize[ 3 ];
+  vec3 cliffCol = texture2D( uColR, uzy ).rgb * w3.x + texture2D( uColR, uxy ).rgb * w3.z;
+  vec3 cliffNrh = texture2D( uNrhR, uzy ).rgb * w3.x + texture2D( uNrhR, uxy ).rgb * w3.z;
+  vec3 rockCol = cliffCol * uTint[ 3 ] + lL.rgb * uTint[ 4 ] * w3.y;
+  float rockH = cliffNrh.b + lL.a * w3.y;
+  float rockRough = mix( uRough[ 3 ], uRough[ 4 ], w3.y );
+  if ( uStrata.w > 0.5 ) {
+    // 砂岩的層色：低處黃褐、高處紅褐，層與層之間有點起伏
+    float k = smoothstep( uStrata.x, uStrata.y, vWorldPos.y + ( cliffNrh.b - 0.5 ) * 46.0 );
+    rockCol *= mix( uStrataLow, uStrataHigh, k ) * ( 1.0 - uStrata.z * smoothstep( 0.35, 0.5, abs( fract( vWorldPos.y / 26.0 ) - 0.5 ) ) );
+  }
+  // 雨水沿著岩壁流下來留下的深色岩漆
+  float streak = texture2D( uNrhR, vec2( ( vWorldPos.x + vWorldPos.z ) / 110.0, vWorldPos.y / 420.0 ) ).b;
+  rockCol *= mix( 1.0, 1.0 - uStreak, smoothstep( 0.55, 0.85, streak ) );
+  float wr = smoothstep( 0.4, 0.62, smoothstep( uSlope.x, uSlope.y, slope ) + ( rockH - 0.5 ) * 0.4 );
+  diffuseColor.rgb *= mix( softCol, rockCol, wr ) * uGain * mix( 1.0, 0.72, vSurf.z );
+  // 近看要有法線細節，遠看要淡掉才不會閃爍（加上 mipmap 與各向異性）
+  float near = 1.0 / ( 1.0 + length( vWorldPos - cameraPosition ) * 0.0055 );
+  vec3 flatNor = normalize( tn + vec3( softNor.x, 0.0, softNor.y ) * uBump * near );
+  vec3 rockNor = worldBump( tn, rockH * 2.6 * near, vWorldPos );
+  vec3 worldNor = normalize( mix( flatNor, rockNor, wr ) );
+  float photoRough = mix( softRough, rockRough, wr ) * mix( 1.0, 0.45, vSurf.z );
+`;
+
+/** 照片材質的地面材質：把配方的五層貼圖和數值接到 MeshStandardMaterial 上 */
+function photoTerrainMaterial(THREE, kit, recipe) {
+  const slots = [recipe.a, recipe.b, recipe.c, recipe.rock, recipe.ledge];
+  const maps = slots.map((s) => kit.maps(s.slot));
+  const info = slots.map((s) => kit.info(s.slot));
+  const vec3 = ([r, g, b]) => new THREE.Vector3(r, g, b);
+  const st = recipe.strata;
+  const uniforms = {
+    uColA: { value: maps[0].col }, uNrhA: { value: maps[0].nrh },
+    uColB: { value: maps[1].col }, uNrhB: { value: maps[1].nrh },
+    uColC: { value: maps[2].col }, uNrhC: { value: maps[2].nrh },
+    uColR: { value: maps[3].col }, uNrhR: { value: maps[3].nrh },
+    uColL: { value: maps[4].col }, uNrhL: { value: maps[4].nrh },
+    uTint: { value: slots.map((s) => vec3(s.tint)) },
+    uSize: { value: slots.map((s) => s.size) },
+    uAngle: { value: slots.map((s) => s.angle) },
+    uRough: { value: info.map((m) => Math.min(1, Math.max(0.3, m.rough))) },
+    uSlope: { value: new THREE.Vector2(...recipe.slope) },
+    uStrataLow: { value: vec3(st ? st.low : [1, 1, 1]) },
+    uStrataHigh: { value: vec3(st ? st.high : [1, 1, 1]) },
+    uStrata: { value: new THREE.Vector4(st ? st.from : 0, st ? st.to : 1, st ? st.bands : 0, st ? 1 : 0) },
+    uStreak: { value: recipe.streak },
+    uGain: { value: recipe.gain ?? 1.22 },
+    uBump: { value: recipe.bump ?? 1.5 },
+  };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.5 });
+  mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
+  chain(mat, 'terrain-photo', (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = `attribute vec3 surf;\nvarying vec3 vSurf;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSurf = surf;\n  vWorldPos = position;\n  vWorldNor = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${PHOTO_FRAGMENT}\nvoid main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${PHOTO_BLEND}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = photoRough;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( worldNor, 0.0 ) ).xyz );');
+  });
+  return mat;
+}
+
+/** 照片顏色圖的亮度平均（線性），拿來正規化，疊上去才不會整片變暗 */
+function photoGain(THREE, kit, slot) {
+  const c = new THREE.Color().setRGB(...kit.info(slot).avg.map((v) => v / 255), THREE.SRGBColorSpace);
+  return 1 / Math.max(0.05, c.r * 0.299 + c.g * 0.587 + c.b * 0.114);
+}
+
+/** 霓虹城的鋪面：在程式畫的地磚上再乘一層柏油照片的顆粒 */
+function addPavedPhoto(THREE, mat, kit, recipe) {
+  const uniforms = { uPaved: { value: kit.maps(recipe.a.slot).col }, uPavedSize: { value: 1 / recipe.a.size }, uPavedGain: { value: photoGain(THREE, kit, recipe.a.slot) } };
+  Object.assign((mat.uniforms ??= {}), uniforms);
+  chain(mat, 'paved-photo', (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n  uniform sampler2D uPaved;\n  uniform float uPavedSize, uPavedGain;')
+      .replace('#include <roughnessmap_fragment>', `
+        vec2 pavedUv = vTriPos.xz * uPavedSize;
+        vec3 pavedCol = mix( texture2D( uPaved, pavedUv ).rgb, texture2D( uPaved, pavedUv * 0.33 + 0.21 ).rgb, 0.45 );
+        diffuseColor.rgb *= pavedCol * uPavedGain;
+        #include <roughnessmap_fragment>`);
+  });
+}
+
+/** 手機（Lambert）版的地面：照片顏色圖兩種大小混合，頂點色負責這一區的色調 */
+function photoLambertTerrain(THREE, kit, recipe, paved) {
+  const slot = recipe.a.slot;
+  const mat = new THREE.MeshLambertMaterial({ map: kit.maps(slot).col, vertexColors: true });
+  const gain = photoGain(THREE, kit, slot);
+  const scale = 150 / recipe.a.size; // 頂點的 uv 是世界座標除以 150
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec3 fineDetail = texture2D( map, vMapUv * ${scale.toFixed(4)} ).rgb;
+      vec3 wideDetail = texture2D( map, vMapUv * ${(scale * 0.31).toFixed(4)} + 0.21 ).rgb;
+      diffuseColor.rgb *= mix( fineDetail, wideDetail, 0.45 ) * ${gain.toFixed(3)};`);
+  };
+  mat.customProgramCacheKey = () => `terrain-photo-low${paved}`;
+  return mat;
+}
+
 export function buildTerrain(THREE, track, q) {
   const xs = axis(WORLD.w, q.fine);
   const zs = axis(WORLD.h, q.fine);
@@ -211,6 +383,9 @@ export function buildTerrain(THREE, track, q) {
   const deco = track.theme.deco;
   const paved = deco === 'neon';
   const pbr = q.pbr && !paved;
+  const kit = photoKit(THREE, q);
+  const recipe = groundRecipe(deco);
+  const photo = kit && pbr;
   const { half } = trackInfo(track);
   const p = geo.attributes.position;
   const n = geo.attributes.normal;
@@ -219,6 +394,11 @@ export function buildTerrain(THREE, track, q) {
   const surf = pbr ? new Float32Array(p.count * 3) : null;
   const depth = new Float32Array(p.count);
   const c = new THREE.Color();
+  // 照片材質的層權重照配方算：shore 是「離河多近、而且夠低」，dry 是「低頻雜訊畫出來的乾燥地帶」
+  const layerWeight = (w, x, z, h, shore) => (w.by === 'shore'
+    ? smooth(w.near, w.far, shore) * smooth(w.high, w.high * 0.5, h)
+    : smooth(w.at - 0.17, w.at + 0.13, fbm(x / w.scale, z / w.scale, 3, 441)) * w.max);
+  const mean = [0, 0, 0];
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i);
     const z = p.getZ(i);
@@ -228,22 +408,43 @@ export function buildTerrain(THREE, track, q) {
     const [r, g, b] = groundColor(track, x, z, h, nears[i], pbr ? 0 : Math.sqrt(1 - ny * ny) / ny);
     c.setRGB(clamp01(r / 255), clamp01(g / 255), clamp01(b / 255), THREE.SRGBColorSpace);
     col.set([c.r, c.g, c.b], i * 3);
+    mean[0] += c.r;
+    mean[1] += c.g;
+    mean[2] += c.b;
     if (uv) uv.set([x / 150, z / 150], i * 2);
     depth[i] = paved ? -9 : wet[i];
     if (surf) {
-      // 泥土：路邊被壓過的地、谷底的乾地；砂：水邊；濕：快碰到水的地方
       const d = nears[i].d;
       const shore = waterLine(track, x, z);
-      const dry = deco === 'valley' ? smooth(0.45, 0.7, fbm(x / 210, z / 210, 3, 441)) * 0.75 : smooth(0.62, 0.8, fbm(x / 260, z / 260, 3, 441)) * 0.5;
-      const sand = deco === 'water' ? smooth(-120, -70, shore) * smooth(30, 16, h) : smooth(-50, -20, shore) * smooth(24, 12, h);
-      const dirt = Math.max(smooth(half + 46, half + 8, d), dry) * (1 - sand);
+      let dirt;
+      let sand;
+      if (photo) {
+        // 配方版：c 是水邊那一層，b 是次地面（河邊綠帶或乾燥高地），兩層不重疊
+        sand = layerWeight(recipe.c.weight, x, z, h, shore);
+        dirt = layerWeight(recipe.b.weight, x, z, h, shore);
+        if (recipe.roadDust) dirt = Math.max(dirt, smooth(half + recipe.roadDust, half + 8, d));
+        dirt *= 1 - sand;
+      } else {
+        // 泥土：路邊被壓過的地、谷底的乾地；砂：水邊；濕：快碰到水的地方
+        const dry = deco === 'valley' ? smooth(0.45, 0.7, fbm(x / 210, z / 210, 3, 441)) * 0.75 : smooth(0.62, 0.8, fbm(x / 260, z / 260, 3, 441)) * 0.5;
+        sand = deco === 'water' ? smooth(-120, -70, shore) * smooth(30, 16, h) : smooth(-50, -20, shore) * smooth(24, 12, h);
+        dirt = Math.max(smooth(half + 46, half + 8, d), dry) * (1 - sand);
+      }
       surf.set([dirt, sand, smooth(-6, -0.5, depth[i])], i * 3);
     }
+  }
+  // 照片材質接手顏色以後，頂點色只留「這一區偏哪個色調」，所以除掉整張圖的平均
+  if (photo) {
+    for (let k = 0; k < 3; k++) mean[k] = Math.max(0.02, mean[k] / p.count);
+    for (let i = 0; i < col.length; i++) col[i] = Math.min(1.8, Math.max(0.5, col[i] / mean[i % 3]));
   }
   if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   let mat;
-  if (pbr) {
+  if (photo) {
+    geo.setAttribute('surf', new THREE.BufferAttribute(surf, 3));
+    mat = photoTerrainMaterial(THREE, kit, recipe);
+  } else if (pbr) {
     geo.setAttribute('surf', new THREE.BufferAttribute(surf, 3));
     const layers = groundLayers(THREE, q.small, q.aniso);
     const linear = ([r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
@@ -265,9 +466,13 @@ export function buildTerrain(THREE, track, q) {
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = terrainBump( normal, groundBump, faceDirection );');
     });
   } else if (paved && q.pbr) {
-    // 霓虹城的人行地面：平實的地磚
+    // 霓虹城的人行地面：平實的地磚，載得到照片材質就再疊一層柏油的顆粒
     mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, envMapIntensity: 0.8 });
     addDetail(THREE, mat, detailTexture(THREE, 'paving', q.small, q.aniso), 48, 0.5);
+    if (kit) addPavedPhoto(THREE, mat, kit, recipe);
+  } else if (kit) {
+    // 手機：一張照片顏色圖當細節，兩種大小混合，頂點色負責這一區的色調
+    mat = photoLambertTerrain(THREE, kit, recipe, paved);
   } else {
     mat = new THREE.MeshLambertMaterial({ map: tex.groundDetail(THREE, q.tex, q.aniso, paved), vertexColors: true });
     // 同一張細節圖用兩種大小相乘，遠看才不會有重複的格子

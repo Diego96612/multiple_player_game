@@ -7,6 +7,7 @@ import { fadeNear, glowing, instances, paint, pick, ribbon } from './parts.js';
 import { chain, material } from './materials.js';
 import { place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
+import { photoKit, roadRecipe } from './photo-materials.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
@@ -21,6 +22,58 @@ const KERBS = {
 };
 
 const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+
+/** 照片柏油模式下，程式畫的路面貼圖用這個中灰當底色，著色器再除掉它，只留修補、胎痕、油漬的明暗 */
+const ROAD_BASE = 108;
+
+/**
+ * 照片柏油的路面材質：照片當底，程式畫的貼圖只當明暗調變，標線（data 的 B 通道）原樣蓋上去
+ * 近看有照片的顆粒與法線細節，遠看靠 mipmap 與各向異性，淡掉凹凸才不會閃爍
+ */
+function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
+  const recipe = roadRecipe(deco);
+  const photo = kit.maps(recipe.slot);
+  const base = new THREE.Color().setRGB(ROAD_BASE / 255, ROAD_BASE / 255, ROAD_BASE / 255, THREE.SRGBColorSpace).r;
+  const uniforms = {
+    uRoadCol: { value: photo.col },
+    uRoadNrh: { value: photo.nrh },
+    uRoadScale: { value: track.width / recipe.size },
+    uRoadTint: { value: new THREE.Vector3(...recipe.tint) },
+    uRoadBase: { value: base },
+  };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: false, roughness: 1, metalness: 0, ...extra });
+  Object.assign(mat, { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data });
+  mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
+  chain(mat, 'road-photo', (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uRoadCol, uRoadNrh;
+        uniform float uRoadScale, uRoadBase;
+        uniform vec3 uRoadTint;
+        vec3 roadBump( vec3 n, float h, float face ) {
+          vec3 sx = dFdx( - vViewPosition );
+          vec3 sy = dFdy( - vViewPosition );
+          vec3 r1 = cross( sy, n );
+          vec3 r2 = cross( n, sx );
+          float det = dot( sx, r1 ) * face;
+          vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
+          return normalize( abs( det ) * n - grad );
+        }`)
+      .replace('#include <map_fragment>', `
+        vec2 roadUv = vMapUv * uRoadScale;
+        vec3 roadPhoto = mix( texture2D( uRoadCol, roadUv ).rgb, texture2D( uRoadCol, roadUv.yx * 0.37 + 0.19 ).rgb, 0.42 ) * uRoadTint;
+        vec4 roadProc = texture2D( map, vMapUv );
+        float roadLine = texture2D( bumpMap, vMapUv ).b;
+        // 柏油＝照片 × 程式貼圖的相對明暗（修補、胎痕、油漬、接縫）；標線原樣蓋上去
+        diffuseColor.rgb *= mix( roadPhoto * ( roadProc.rgb / uRoadBase ), roadProc.rgb, roadLine );
+        float roadHeight = texture2D( uRoadNrh, roadUv ).b;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        float roadNear = 1.0 / ( 1.0 + length( vViewPosition ) * 0.006 );
+        normal = roadBump( normal, roadHeight * 1.6 * roadNear * ( 1.0 - roadLine ), faceDirection );`);
+  });
+  return mat;
+}
 
 function dataTexture(THREE, data, size, aniso, srgb) {
   const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -37,9 +90,10 @@ function dataTexture(THREE, data, size, aniso, srgb) {
 /**
  * 路面貼圖：u 橫跨整條路、v 沿著前進方向，一張圖蓋一個路寬見方。
  * 柏油顆粒、細裂縫、灌縫膠、修補過的方塊、常走的兩條線、油漬、煞車胎痕、磨損的標線。
- * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度
+ * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度、B 是標線遮罩
+ * photo 為真時底色改成平的中灰，顏色圖只剩「相對明暗」，照片柏油才不會被乘兩次顆粒
  */
-function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr) {
+function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, photo = false) {
   const col = new Uint8Array(size * size * 4);
   const dat = pbr ? new Uint8Array(size * size * 4) : null;
   const patches = [0, 1, 2].map((k) => {
@@ -57,10 +111,10 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr) 
       const v = (y + 0.5) / size;
       const old = fbm(u * 6, v * 6, 4, 60, 6);
       const grit = rand(y * size + x, 65);
-      let t = 72 + old * 30 + (grit - 0.5) * 30;
+      let t = photo ? ROAD_BASE : 72 + old * 30 + (grit - 0.5) * 30;
       let hgt = 0.5 + (grit - 0.5) * 0.45;
       let rough = 0.92 + (grit - 0.5) * 0.08;
-      if (grit > 0.982) {
+      if (grit > 0.982 && !photo) {
         // 露出來的亮色碎石
         t += 38;
         hgt += 0.25;
@@ -80,7 +134,7 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr) 
         }
       }
       // 舊路面上的細裂縫
-      if (old > 0.5 && Math.abs(fbm(u * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
+      if (old > 0.5 && !photo && Math.abs(fbm(u * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
         t -= 26;
         hgt -= 0.45;
       }
@@ -131,8 +185,10 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr) 
       }
       // 標線：磨損的地方露出底下的柏油
       const line = (rim > 0.022 && rim < 0.045 ? 1 : 0) || (Math.abs(u - 0.5) < 0.0095 && v < 0.42 ? 0.92 : 0);
+      let lineMask = 0;
       if (line) {
         const k = line * (0.62 + smooth(0.3, 0.55, fbm(u * 60, v * 60, 2, 73, 60)) * 0.34);
+        lineMask = k;
         const c = rim < 0.05 ? edge : center;
         r = lerp(r, c[0], k);
         g = lerp(g, c[1], k);
@@ -148,6 +204,7 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr) 
       if (dat) {
         dat[q] = Math.max(0, Math.min(1, hgt)) * 255;
         dat[q + 1] = Math.max(0.05, Math.min(1, rough)) * 255;
+        dat[q + 2] = Math.max(0, Math.min(1, lineMask)) * 255;
         dat[q + 3] = 255;
       }
     }
@@ -163,12 +220,19 @@ function buildSurface(ctx) {
   const n = track.pts.length;
   const lay = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
   const flat = () => [-1, -0.5, 0, 0.5, 1].map((k) => [k * half, 0.35, (k + 1) / 2]);
-  const maps = roadMaps(THREE, q.tex, q.aniso, LINES[deco], q.pbr);
+  const kit = photoKit(THREE, q);
+  const usePhoto = Boolean(kit) && q.pbr;
+  // 照片模式下底色改成平的中灰、不加程式顆粒，著色器再把照片乘上來
+  const lines = usePhoto ? { ...LINES[deco], tint: [1, 1, 1] } : LINES[deco];
+  const maps = roadMaps(THREE, q.tex, q.aniso, lines, q.pbr, usePhoto);
   // 霓虹路面像剛下過雨：粗糙度低、反射強
   // 貼圖在建好材質以後才指定（material() 會把參數轉成字串當快取的鍵）
-  const asphalt = q.pbr
-    ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.5 : 1, envMapIntensity: neon ? 1.6 : 0.8, ...lay }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
-    : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });
+  const shine = { bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.5 : 1, envMapIntensity: neon ? 1.6 : 0.8, ...lay };
+  const asphalt = usePhoto
+    ? photoRoadMaterial(THREE, kit, deco, maps, track, shine)
+    : q.pbr
+      ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, ...shine }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
+      : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });
   const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / track.width) }), asphalt);
   road.name = 'asphalt';
   group.add(road);

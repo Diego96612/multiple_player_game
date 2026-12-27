@@ -1,4 +1,4 @@
-// 端對端測試：電視的全特效畫面（體積雲、光束、SSR、泛光、煙）在真的瀏覽器裡編得過、畫得出來
+// 端對端測試：電視的全特效畫面（體積雲、光束、SSR、泛光、煙）與照片材質地面在真的瀏覽器裡編得過、畫得出來
 // 測試機沒有顯示卡，比賽會自動改用精簡畫質，所以這裡直接把場景建起來畫幾張
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +15,9 @@ for (const [id, quality] of [['neon', 'high'], ['valley', 'mid']]) {
     await page.goto(`${party.base}/`);
     const seen = await page.evaluate(async ([track, level]) => {
       const at = '/games/kart/';
-      const [THREE, { TRACKS }, scene3d, { createPost }] = await Promise.all([import('/vendor/three/three.module.js'), import(`${at}tracks.js`), import(`${at}scene3d.js`), import(`${at}post.js`)]);
+      const [THREE, { TRACKS }, scene3d, { createPost }, photo] = await Promise.all([import('/vendor/three/three.module.js'), import(`${at}tracks.js`), import(`${at}scene3d.js`), import(`${at}post.js`), import(`${at}photo-materials.js`)]);
+      // 峽谷這一組順便把照片材質載進來，確認照片版地面與路面的著色器在真的瀏覽器裡編得過；霓虹那組維持退回程式貼圖
+      if (track === 'valley' && !(await photo.loadPhotoTextures(level))) throw new Error('照片材質載不起來');
       const t = TRACKS.find((x) => x.id === track);
       const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
       renderer.setSize(320, 180, false);

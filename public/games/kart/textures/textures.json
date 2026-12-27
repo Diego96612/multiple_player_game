@@ -1,0 +1,335 @@
+{
+ "materials": {
+  "rockwall": {
+   "slot": "rockwall",
+   "zh": "岩壁",
+   "note": "紅褐色、有層理和直向裂縫的斷崖",
+   "asset": "cliff_side",
+   "name": "Cliff Side",
+   "authors": {
+    "James Ray Cock": "Photography",
+    "Jenelle van Heerden": "Processing",
+    "Dario Barresi": "Photography"
+   },
+   "url": "https://polyhaven.com/a/cliff_side",
+   "license": "CC0",
+   "metres": 1.83,
+   "rough": 0.86,
+   "roughSpread": 0.021,
+   "avg": [
+    120,
+    80,
+    48
+   ],
+   "files": {
+    "512": {
+     "col": "rockwall_col_512.jpg",
+     "nrh": "rockwall_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "rockwall_col_1024.jpg",
+     "nrh": "rockwall_nrh_1024.jpg"
+    }
+   }
+  },
+  "rockstep": {
+   "slot": "rockstep",
+   "zh": "岩階",
+   "note": "一層層往外退的黃褐岩階",
+   "asset": "dry_riverbed_rock",
+   "name": "Dry Riverbed Rock",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/dry_riverbed_rock",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.604,
+   "roughSpread": 0.042,
+   "avg": [
+    86,
+    72,
+    62
+   ],
+   "files": {
+    "512": {
+     "col": "rockstep_col_512.jpg",
+     "nrh": "rockstep_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "rockstep_col_1024.jpg",
+     "nrh": "rockstep_nrh_1024.jpg"
+    }
+   }
+  },
+  "scree": {
+   "slot": "scree",
+   "zh": "碎石坡",
+   "note": "黃綠色碎石坡，散布小石頭",
+   "asset": "rocks_ground_03",
+   "name": "Rocks Ground 03",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/rocks_ground_03",
+   "license": "CC0",
+   "metres": 3,
+   "rough": 0.826,
+   "roughSpread": 0.055,
+   "avg": [
+    94,
+    84,
+    65
+   ],
+   "files": {
+    "512": {
+     "col": "scree_col_512.jpg",
+     "nrh": "scree_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "scree_col_1024.jpg",
+     "nrh": "scree_nrh_1024.jpg"
+    }
+   }
+  },
+  "riversand": {
+   "slot": "riversand",
+   "zh": "河岸沙",
+   "note": "河床濕沙與沙洲",
+   "asset": "damp_sand",
+   "name": "Damp Sand",
+   "authors": {
+    "eye-candy.xyz": "All"
+   },
+   "url": "https://polyhaven.com/a/damp_sand",
+   "license": "CC0",
+   "metres": 2.04,
+   "rough": 0.896,
+   "roughSpread": 0.01,
+   "avg": [
+    117,
+    89,
+    52
+   ],
+   "files": {
+    "512": {
+     "col": "riversand_col_512.jpg",
+     "nrh": "riversand_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "riversand_col_1024.jpg",
+     "nrh": "riversand_nrh_1024.jpg"
+    }
+   }
+  },
+  "drygrass": {
+   "slot": "drygrass",
+   "zh": "乾草地",
+   "note": "乾黃的稀疏草地",
+   "asset": "grass_ground",
+   "name": "Grass Ground",
+   "authors": {
+    "Charlotte Baglioni": "All"
+   },
+   "url": "https://polyhaven.com/a/grass_ground",
+   "license": "CC0",
+   "metres": 2.51,
+   "rough": 0.935,
+   "roughSpread": 0.009,
+   "avg": [
+    94,
+    82,
+    53
+   ],
+   "files": {
+    "512": {
+     "col": "drygrass_col_512.jpg",
+     "nrh": "drygrass_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "drygrass_col_1024.jpg",
+     "nrh": "drygrass_nrh_1024.jpg"
+    }
+   }
+  },
+  "grass": {
+   "slot": "grass",
+   "zh": "草地",
+   "note": "河岸鮮綠的草",
+   "asset": "leafy_grass",
+   "name": "Leafy Grass",
+   "authors": {
+    "Charlotte Baglioni": "All"
+   },
+   "url": "https://polyhaven.com/a/leafy_grass",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.684,
+   "roughSpread": 0.016,
+   "avg": [
+    123,
+    107,
+    73
+   ],
+   "files": {
+    "512": {
+     "col": "grass_col_512.jpg",
+     "nrh": "grass_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "grass_col_1024.jpg",
+     "nrh": "grass_nrh_1024.jpg"
+    }
+   }
+  },
+  "asphalt": {
+   "slot": "asphalt",
+   "zh": "柏油",
+   "note": "有細裂縫的灰柏油路面",
+   "asset": "asphalt_02",
+   "name": "Asphalt 02",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/asphalt_02",
+   "license": "CC0",
+   "metres": 3,
+   "rough": 0.769,
+   "roughSpread": 0.065,
+   "avg": [
+    72,
+    72,
+    68
+   ],
+   "files": {
+    "512": {
+     "col": "asphalt_col_512.jpg",
+     "nrh": "asphalt_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "asphalt_col_1024.jpg",
+     "nrh": "asphalt_nrh_1024.jpg"
+    }
+   }
+  }
+ },
+ "sizes": [
+  1024,
+  512
+ ],
+ "generated": "2026-12-27",
+ "files": [
+  [
+   "asphalt_col_1024.jpg",
+   413767
+  ],
+  [
+   "asphalt_col_512.jpg",
+   92783
+  ],
+  [
+   "asphalt_nrh_1024.jpg",
+   531907
+  ],
+  [
+   "asphalt_nrh_512.jpg",
+   99499
+  ],
+  [
+   "drygrass_col_1024.jpg",
+   295172
+  ],
+  [
+   "drygrass_col_512.jpg",
+   64593
+  ],
+  [
+   "drygrass_nrh_1024.jpg",
+   604183
+  ],
+  [
+   "drygrass_nrh_512.jpg",
+   116013
+  ],
+  [
+   "grass_col_1024.jpg",
+   436859
+  ],
+  [
+   "grass_col_512.jpg",
+   106748
+  ],
+  [
+   "grass_nrh_1024.jpg",
+   708399
+  ],
+  [
+   "grass_nrh_512.jpg",
+   159227
+  ],
+  [
+   "riversand_col_1024.jpg",
+   311319
+  ],
+  [
+   "riversand_col_512.jpg",
+   62968
+  ],
+  [
+   "riversand_nrh_1024.jpg",
+   552741
+  ],
+  [
+   "riversand_nrh_512.jpg",
+   124382
+  ],
+  [
+   "rockstep_col_1024.jpg",
+   388861
+  ],
+  [
+   "rockstep_col_512.jpg",
+   95001
+  ],
+  [
+   "rockstep_nrh_1024.jpg",
+   414391
+  ],
+  [
+   "rockstep_nrh_512.jpg",
+   112337
+  ],
+  [
+   "rockwall_col_1024.jpg",
+   274204
+  ],
+  [
+   "rockwall_col_512.jpg",
+   71700
+  ],
+  [
+   "rockwall_nrh_1024.jpg",
+   413007
+  ],
+  [
+   "rockwall_nrh_512.jpg",
+   120963
+  ],
+  [
+   "scree_col_1024.jpg",
+   426027
+  ],
+  [
+   "scree_col_512.jpg",
+   101990
+  ],
+  [
+   "scree_nrh_1024.jpg",
+   652723
+  ],
+  [
+   "scree_nrh_512.jpg",
+   140499
+  ]
+ ]
+}

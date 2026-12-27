@@ -183,8 +183,9 @@
 
 ### 畫面特效
 
-全部由程式產生，沒有下載任何素材，電視上的主要效果有：
+除了地面與路面的照片材質（Poly Haven，CC0，見下面「照片材質」）以外，其餘全部由程式產生，電視上的主要效果有：
 
+- **照片材質地面**：岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油共七組實景材質，依坡度、高度、離河與離路的距離混合
 - **PBR 材質**：混凝土、磚、木頭、金屬、玻璃都有真實的粗糙感和反光
 - **脊狀碎形地形**：山脈的稜線尖銳，起伏有層次
 - **程式化植物**：樹、草、灌木和花都是程式長出來的，遠近分三級細緻度
@@ -198,12 +199,25 @@
 - **速度感**：跑得快時畫面邊緣會模糊、暗下來，色彩微微散開
 - **像素風介面**：大廳、選車畫面、手把和比賽 HUD 都是像素風
 
+### 照片材質
+
+地面和路面用 [Poly Haven](https://polyhaven.com/) 的實景材質，全部是 **CC0**（公眾領域）。圖檔在 `public/games/kart/textures/`，
+逐筆的材質名稱、作者、網址與授權寫在 [public/games/kart/textures/SOURCES.md](public/games/kart/textures/SOURCES.md)，合計約 7.5 MB。
+
+- 七組材質：岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油；每組兩張圖（顏色已含 AO、法線＋高度合併），電腦 1024、手機 512
+- 地面依坡度、高度、離河距離、離路距離混合五層，交界用高度圖決定誰蓋過誰，所以邊界自然；陡的地方用三向投影，垂直面貼岩壁、水平面貼岩階
+- 每一層都用兩種尺度、各自旋轉再混合，比重由低頻雜訊決定，所以看不出重複的格子；近看有法線細節，遠看靠 mipmap 與各向異性過濾，不會閃爍
+- 路面換成照片柏油，標線、修補、胎痕、油漬仍然由程式畫上去
+- 每張地圖一份配方（`public/games/kart/photo-materials.js`），這一版先把裂谷峭壁調到最接近實景照片
+- 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`）
+- **載不到圖檔時會自動退回原本程式算出來的貼圖**，比賽照常能開
+
 ### 畫質
 
 不用設定，會自動選：
 
 - 電視 1～2 人用高畫質，有全部特效；3 人以上（分割時 3～4 人）用中等畫質
-- 手機用精簡畫質，不做後製，樹和草較少、貼圖較小
+- 手機用精簡畫質，不做後製，樹和草較少、貼圖較小（照片材質用 512 的顏色圖，不算法線）
 - 電腦沒有顯示卡、改用軟體繪圖時，自動用精簡畫質
 
 如果跑不順，會依序自動降級：先關濕路面反射，再減少光束和雲的計算，最後降低解析度。順了會一級一級升回來。手機只會調解析度。
@@ -314,6 +328,7 @@ npm start
   - `particles.js`：粒子模擬：風場、阻力、重力、浮力、地面彈跳與車子經過的氣流
   - `materials.js`：PBR 材質：混凝土、磚、木頭、金屬、玻璃等，細節貼圖全部現算，手機改用便宜的 Lambert
   - `textures.js`：程式產生的貼圖：柏油、草地、樹葉、水波，全部現算，沒有外部圖檔
+  - `photo-materials.js`：照片材質（Poly Haven，CC0）的載入器與每張地圖的地面／路面配方；載不到就回傳 null，地面和路面改用 `textures.js` 的程式貼圖
   - `ground.js`：地面網格與水面，電腦用 PBR，手機用 Lambert
   - `terrain.js`：地形高度、地面顏色、彎道偵測、樹和地標的位置，2D 與 3D 共用
   - `road.js`：道路本體與跨在路上的構造物：路面、路緣、護欄、橋、隧道、加速帶、跳台
@@ -367,17 +382,17 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
 
 測試檔都在 `tests/` 底下：
 
-- **單元**（`tests/unit/`，21 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`scenery-models`、`streets`、`terrain`
+- **單元**（`tests/unit/`，22 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`photo-materials`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`scenery-models`、`streets`、`terrain`
 - **功能**（`tests/functional/`）：`server`，真的啟動伺服器，測房間、連線、心跳與人數上限
 - **端對端**（`tests/e2e/`）：
-  - `effects`：電視全特效的著色器，霓虹用高畫質、峽谷用中等畫質，檢查編得過、畫得出來
+  - `effects`：電視全特效的著色器，霓虹用高畫質（退回程式貼圖）、峽谷用中等畫質（載入照片材質），檢查編得過、畫得出來
   - `gear`：電腦上選角色和配備、手機遙控、手把畫面
   - `party`：掃碼加入、改名、斷線重連、中途觀戰、Esc 中止、有人離開
   - `views`：電視分割與手機 3D 畫面
   - `helpers.js` 是共用的開伺服器和開瀏覽器工具，不是測試
 - **工具**（`tests/tools/`）：`balance.mjs`，配備平衡檢查，不在 `npm test` 裡
 
-目前結果：單元 237 項、功能 10 項、端對端 19 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
+目前結果：單元 246 項、功能 10 項、端對端 19 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
 
 ## 已知限制
 
@@ -393,7 +408,10 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
 
 ## 授權
 
-MIT
+MIT。
+
+地面與路面的照片材質來自 [Poly Haven](https://polyhaven.com/)，授權為 CC0（公眾領域），逐筆列在
+[public/games/kart/textures/SOURCES.md](public/games/kart/textures/SOURCES.md)。其餘美術、音效、模型全部原創。
 
 ## 開發進度
 

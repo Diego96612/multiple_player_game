@@ -1,0 +1,191 @@
+// 照片材質（Poly Haven，CC0）：圖檔齊全且不超過上限、來源清單每一筆都是 CC0、
+// 載入器拿得到貼圖、載不到時地面與路面退回原本的程式貼圖
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
+import { GROUND_RECIPES, PHOTO_SIZES, ROAD_RECIPES, groundRecipe, loadPhotoTextures, photoKit, photoManifest, resetPhotoTextures, roadRecipe } from '../../public/games/kart/photo-materials.js';
+import { TRACKS } from '../../public/games/kart/tracks.js';
+import { createKartScene } from '../../public/games/kart/scene3d.js';
+
+const DIR = fileURLToPath(new URL('../../public/games/kart/textures/', import.meta.url));
+const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'textures.json'), 'utf8'));
+const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt'];
+const LIMIT = 40 * 1024 * 1024;
+
+/** 測試用的假解圖：不用真的解 jpg，只要有個物件讓 Three.js 包成貼圖 */
+const fakeDecode = async (name) => ({ name, width: 8, height: 8 });
+
+function terrainOf(track, quality) {
+  const { scene } = createKartScene(THREE, { track, players: [{ id: 1, name: 'P1', color: '#ff0000' }], quality });
+  let terrain = null;
+  let road = null;
+  scene.traverse((o) => {
+    if (o.name === 'terrain') terrain = o;
+    if (o.name === 'asphalt') road = o;
+  });
+  return { terrain, road };
+}
+
+test('七組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油）都有兩種尺寸的顏色與法線高度圖', () => {
+  assert.deepEqual(Object.keys(manifest.materials).sort(), [...SLOTS].sort());
+  for (const slot of SLOTS) {
+    for (const size of [1024, 512]) {
+      const files = manifest.materials[slot].files[size];
+      assert.ok(files, `${slot} 少了 ${size}`);
+      for (const kind of ['col', 'nrh']) {
+        const file = path.join(DIR, files[kind]);
+        assert.ok(fs.existsSync(file), `少了檔案 ${files[kind]}`);
+        assert.ok(fs.statSync(file).size > 10_000, `${files[kind]} 太小`);
+      }
+    }
+    const m = manifest.materials[slot];
+    assert.ok(m.rough > 0 && m.rough <= 1, `${slot} 的粗糙度不合理：${m.rough}`);
+    assert.equal(m.avg.length, 3);
+  }
+  assert.deepEqual(manifest.sizes, Object.values(PHOTO_SIZES).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => b - a));
+});
+
+test('全部圖檔合計不超過 40 MB，而且清單記的大小和實際一致', () => {
+  const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.jpg'));
+  let total = 0;
+  for (const f of files) total += fs.statSync(path.join(DIR, f)).size;
+  assert.ok(total <= LIMIT, `圖檔合計 ${(total / 1024 / 1024).toFixed(2)} MB，超過 40 MB`);
+  assert.equal(files.length, SLOTS.length * 4);
+  const listed = new Map(manifest.files);
+  for (const f of files) assert.equal(listed.get(f), fs.statSync(path.join(DIR, f)).size, `${f} 的大小和 textures.json 對不起來`);
+});
+
+test('來源清單每一筆都是 CC0、有作者、網址指向 Poly Haven，SOURCES.md 也逐筆列出來', () => {
+  const md = fs.readFileSync(path.join(DIR, 'SOURCES.md'), 'utf8');
+  assert.ok(md.includes('CC0'));
+  for (const slot of SLOTS) {
+    const m = manifest.materials[slot];
+    assert.equal(m.license, 'CC0', `${slot} 不是 CC0`);
+    assert.ok(Object.keys(m.authors).length > 0, `${slot} 沒有作者`);
+    assert.match(m.url, /^https:\/\/polyhaven\.com\/a\/[a-z0-9_]+$/);
+    assert.ok(md.includes(m.name), `SOURCES.md 少了 ${m.name}`);
+    assert.ok(md.includes(m.url), `SOURCES.md 少了 ${m.url}`);
+    for (const who of Object.keys(m.authors)) assert.ok(md.includes(who), `SOURCES.md 少了作者 ${who}`);
+  }
+  // 每一行材質都要寫 CC0
+  const rows = md.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));
+  assert.equal(rows.length, SLOTS.length);
+  for (const row of rows) assert.ok(row.trimEnd().endsWith('| CC0 |'), `這一筆沒有標 CC0：${row}`);
+});
+
+test('五張地圖各有一份配方，用到的材質槽位都在清單裡', () => {
+  assert.deepEqual(Object.keys(GROUND_RECIPES).sort(), ['lantern', 'neon', 'trees', 'valley', 'water']);
+  assert.deepEqual(Object.keys(ROAD_RECIPES).sort(), ['lantern', 'neon', 'trees', 'valley', 'water']);
+  for (const [deco, r] of Object.entries(GROUND_RECIPES)) {
+    for (const key of ['a', 'b', 'c', 'rock', 'ledge']) {
+      const layer = r[key];
+      assert.ok(SLOTS.includes(layer.slot), `${deco}.${key} 用了不存在的材質 ${layer.slot}`);
+      assert.ok(layer.size > 10 && layer.size < 400, `${deco}.${key} 的尺度不合理`);
+      assert.equal(layer.tint.length, 3);
+    }
+    for (const key of ['b', 'c']) assert.ok(['shore', 'dry'].includes(r[key].weight.by), `${deco}.${key} 的權重算法不認得`);
+    assert.ok(SLOTS.includes(ROAD_RECIPES[deco].slot));
+  }
+  assert.equal(groundRecipe('valley').rock.slot, 'rockwall');
+  assert.equal(groundRecipe('不存在'), GROUND_RECIPES.water);
+  assert.equal(roadRecipe('不存在'), ROAD_RECIPES.water);
+  // 七組材質每一組至少有一張地圖用到
+  const used = new Set(Object.values(GROUND_RECIPES).flatMap((r) => ['a', 'b', 'c', 'rock', 'ledge'].map((k) => r[k].slot)));
+  for (const slot of SLOTS) assert.ok(used.has(slot) || Object.values(ROAD_RECIPES).some((r) => r.slot === slot), `沒有地圖用到 ${slot}`);
+});
+
+test('載入器：載好以後 photoKit 給得出兩張貼圖，同一個零件庫共用、不同次給新的', async () => {
+  resetPhotoTextures();
+  assert.equal(photoKit(THREE, { photo: 1024 }), null, '還沒載就要回傳 null');
+  assert.equal(await loadPhotoTextures('high', { decode: fakeDecode }), true);
+  assert.ok(photoManifest());
+  const kit = photoKit(THREE, { photo: 1024, aniso: 8 });
+  assert.ok(kit);
+  assert.equal(kit.size, 1024);
+  const maps = kit.maps('rockwall');
+  assert.equal(maps, kit.maps('rockwall'), '同一個零件庫裡要共用');
+  assert.equal(maps.col.colorSpace, THREE.SRGBColorSpace);
+  assert.equal(maps.nrh.colorSpace, THREE.NoColorSpace);
+  assert.equal(maps.col.anisotropy, 8);
+  assert.equal(maps.col.minFilter, THREE.LinearMipmapLinearFilter);
+  assert.ok(maps.col.generateMipmaps);
+  assert.equal(maps.col.wrapS, THREE.RepeatWrapping);
+  assert.notEqual(photoKit(THREE, { photo: 1024 }).maps('rockwall').col, maps.col, '每次要給新的貼圖物件');
+  assert.equal(kit.info('rockwall').license, 'CC0');
+  assert.throws(() => kit.maps('不存在'), /沒有這組照片材質/);
+  // 大廳只下載一種尺寸，畫質要別的尺寸時用已經載好的那組
+  assert.equal(photoKit(THREE, { photo: 512 }).size, 1024);
+  resetPhotoTextures();
+});
+
+test('有照片材質時地面與路面改用照片，裂谷峭壁的岩壁、岩階、碎石坡都接上去了', async () => {
+  resetPhotoTextures();
+  await loadPhotoTextures('high', { decode: fakeDecode });
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  const { terrain, road } = terrainOf(track, 'high');
+  const u = terrain.material.uniforms;
+  assert.ok(u.uColA && u.uNrhA && u.uColR && u.uNrhR && u.uColL && u.uNrhL, '五層貼圖都要接上去');
+  assert.ok(!u.uGrass, '不應該再用程式畫的細節圖');
+  assert.equal(u.uStrata.value.w, 1, '裂谷峭壁要開砂岩層色');
+  assert.deepEqual(u.uSize.value, [52, 40, 44, 120, 96]);
+  // 兩種尺度的旋轉角不可以全部一樣，否則會看出重複
+  assert.equal(new Set(u.uAngle.value).size, u.uAngle.value.length);
+  for (const v of u.uRough.value) assert.ok(v > 0 && v <= 1);
+  assert.ok(terrain.geometry.attributes.surf, '混合權重要帶進頂點');
+  assert.ok(road.material.uniforms.uRoadCol, '路面要用照片柏油');
+  assert.ok(road.material.map && road.material.bumpMap, '標線與路面細節仍然用程式貼圖');
+  resetPhotoTextures();
+});
+
+test('載不到照片材質時：loadPhotoTextures 回傳 false，地面與路面退回原本的程式貼圖', async () => {
+  resetPhotoTextures();
+  const warned = [];
+  const before = console.warn;
+  console.warn = (m) => warned.push(m);
+  try {
+    assert.equal(await loadPhotoTextures('high', { decode: async () => { throw new Error('下載失敗'); } }), false);
+  } finally {
+    console.warn = before;
+  }
+  assert.equal(warned.length, 1);
+  assert.equal(photoKit(THREE, { photo: 1024 }), null);
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  const { terrain, road } = terrainOf(track, 'high');
+  assert.ok(terrain.material.uniforms.uGrass, '要退回程式畫的四層細節圖');
+  assert.ok(!terrain.material.uniforms.uColA);
+  assert.ok(!road.material.uniforms?.uRoadCol);
+  assert.ok(road.material.map, '路面還是有貼圖，比賽照常能開');
+  // 失敗以後可以重試
+  assert.equal(await loadPhotoTextures('high', { decode: fakeDecode }), true);
+  resetPhotoTextures();
+});
+
+test('手機（低畫質）用 512 的照片顏色圖，沒有照片時用原本的細節圖，兩種都不丟錯', async () => {
+  resetPhotoTextures();
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  const plain = terrainOf(track, 'low').terrain;
+  assert.ok(plain.material.isMeshLambertMaterial);
+  const plainMap = plain.material.map;
+  await loadPhotoTextures('low', { decode: fakeDecode });
+  const { terrain } = terrainOf(track, 'low');
+  assert.ok(terrain.material.isMeshLambertMaterial, '手機仍然用便宜的 Lambert');
+  assert.notEqual(terrain.material.map, plainMap);
+  assert.equal(terrain.material.map.image.name, manifest.materials[groundRecipe('valley').a.slot].files[512].col);
+  resetPhotoTextures();
+});
+
+test('五張地圖用照片材質建場景都不丟錯，霓虹的鋪面也疊得上去', async () => {
+  resetPhotoTextures();
+  await loadPhotoTextures('high', { decode: fakeDecode });
+  for (const track of TRACKS) {
+    const { terrain, road } = terrainOf(track, 'high');
+    assert.ok(terrain, `${track.name} 沒有地面`);
+    assert.ok(road.material.uniforms.uRoadCol, `${track.name} 的路面沒有用照片`);
+    if (track.theme.deco === 'neon') assert.ok(terrain.material.uniforms.uPaved, '霓虹的鋪面要疊柏油照片');
+    else assert.ok(terrain.material.uniforms.uColA, `${track.name} 的地面沒有用照片`);
+  }
+  resetPhotoTextures();
+});

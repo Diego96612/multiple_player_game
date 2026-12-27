@@ -1,0 +1,18 @@
+// 照片材質清單：每一組對應 Poly Haven（全站 CC0）的一個材質，名稱是遊戲裡用的槽位名
+// 挑選標準：和裂谷峭壁的實景照片（紅褐斷崖、黃褐岩階、黃綠碎石坡、河岸沙洲、乾草與綠草、柏油路）最接近
+// asset 是 Poly Haven 的代號，metres 是這張圖在真實世界蓋多大（公尺），遊戲端換算成世界單位時會用到
+export const TEXTURE_SET = Object.freeze([
+  { slot: 'rockwall', zh: '岩壁', asset: 'cliff_side', note: '紅褐色、有層理和直向裂縫的斷崖' },
+  { slot: 'rockstep', zh: '岩階', asset: 'dry_riverbed_rock', note: '一層層往外退的黃褐岩階' },
+  { slot: 'scree', zh: '碎石坡', asset: 'rocks_ground_03', note: '黃綠色碎石坡，散布小石頭' },
+  { slot: 'riversand', zh: '河岸沙', asset: 'damp_sand', note: '河床濕沙與沙洲' },
+  { slot: 'drygrass', zh: '乾草地', asset: 'grass_ground', note: '乾黃的稀疏草地' },
+  { slot: 'grass', zh: '草地', asset: 'leafy_grass', note: '河岸鮮綠的草' },
+  { slot: 'asphalt', zh: '柏油', asset: 'asphalt_02', note: '有細裂縫的灰柏油路面' },
+]);
+
+/** 輸出尺寸：電腦（高畫質）1024、手機與分割畫面 512 */
+export const SIZES = Object.freeze([1024, 512]);
+
+/** 下載來源的解析度：2k 縮到 1024 邊緣才乾淨 */
+export const SOURCE_RES = '2k';
