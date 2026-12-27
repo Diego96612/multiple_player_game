@@ -300,6 +300,7 @@ npm start
   - `sky.js`：天空：漸層、太陽與月亮、星星和雲（電視用有厚度的體積雲，手機用便宜的 2D 雲）
   - `kart-models.js`：把鑄造車身、輪子、引擎和角色組成一台車，還有玻璃、零件材質、火焰和會轉的輪子
   - `car-bodies.js`：五台敞篷超跑的造型：沿車長一排切面放樣，再加車燈、進氣口、擴散器、座艙（給建模工具用）
+  - `scenery-models.js`：載入 Blender 建好的場景模型（`models/bay.bin`，目前只有海灣環道的房子、小店、陽傘、碼頭、燈塔、修道院；手機仍用程式拼的版本，面數較少）
   - `forged.js`：載入建好的車身、輪圈、引擎模型（`models/cars.bin` 精細版、`cars-low.bin` 手機版）與材質編號表
   - `car-metal.js`：鑄造車身的金屬材質：金屬烤漆＋清漆、髮絲紋鋼、鑄鐵、拋光鋼、碳纖維，加程式算的攝影棚反射；手機是 Lambert 加假反光
   - `car-wheels.js`：六種輪胎輪圈、碟盤和卡鉗
@@ -363,7 +364,7 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
 
 測試檔都在 `tests/` 底下：
 
-- **單元**（`tests/unit/`，20 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`streets`、`terrain`
+- **單元**（`tests/unit/`，21 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`scenery-models`、`streets`、`terrain`
 - **功能**（`tests/functional/`）：`server`，真的啟動伺服器，測房間、連線、心跳與人數上限
 - **端對端**（`tests/e2e/`）：
   - `effects`：電視全特效的著色器，霓虹用高畫質、峽谷用中等畫質，檢查編得過、畫得出來
@@ -373,7 +374,7 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
   - `helpers.js` 是共用的開伺服器和開瀏覽器工具，不是測試
 - **工具**（`tests/tools/`）：`balance.mjs`，配備平衡檢查，不在 `npm test` 裡
 
-目前結果：單元 219 項、功能 10 項、端對端 19 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
+目前結果：單元 221 項、功能 10 項、端對端 19 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
 
 ## 已知限制
 

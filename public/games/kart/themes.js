@@ -4,6 +4,7 @@ import { WATER_LEVEL, groundHeight, lerp, outside, rand, scatter, smooth, trackD
 import * as tex from './textures.js';
 import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
+import { sceneryKit } from './scenery-models.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
@@ -118,10 +119,12 @@ export function buildBay(ctx) {
   const fine = q.crowd === 1;
   const marks = trackInfo(track).landmarks;
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // 電視用 Blender 建好的模型，手機（fine 為 false）沿用面數少的程式拼裝版
+  const built = (name, make) => (fine && sceneryKit(THREE, name)) || make();
 
   // 燈塔：塔頂有一道淡淡的旋轉光束
   const lightHouse = marks.find((m) => m.type === 'lighthouse');
-  const tower = object(ctx, lighthouseKit(THREE), 'lighthouse');
+  const tower = object(ctx, built('lighthouse', () => lighthouseKit(THREE)), 'lighthouse');
   tower.position.set(lightHouse.x, lightHouse.z - 1, lightHouse.y);
   const beams = new THREE.Group();
   beams.position.y = 146;
@@ -137,7 +140,7 @@ export function buildBay(ctx) {
 
   // 山崖上的老修道院
   const abbey = marks.find((m) => m.type === 'palace');
-  const monastery = object(ctx, monasteryKit(THREE, { fine }), 'monastery');
+  const monastery = object(ctx, built('monastery', () => monasteryKit(THREE, { fine })), 'monastery');
   monastery.position.set(abbey.x, abbey.z, abbey.y);
   monastery.rotation.y = abbey.angle;
 
@@ -145,12 +148,12 @@ export function buildBay(ctx) {
   const beach = scatter(track, { seed: 600, count: 5000, clear: 46, test: (p) => p.s > -92 && p.s < -16 }).slice(0, fine ? 70 : 40)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6 }));
   const cloth = [0xe8503a, 0x2d8fc4, 0xf2b632, 0x3fa39a];
-  place(ctx, parasolKit(THREE), beach, { tint: (_, i) => cloth[i % cloth.length], accent: () => 0xf6f1e4, name: 'parasols' });
+  place(ctx, built('parasol', () => parasolKit(THREE)), beach, { tint: (_, i) => cloth[i % cloth.length], accent: () => 0xf6f1e4, name: 'parasols' });
 
   // 海灘木造商店
   const shops = plots(track, { seed: 630, count: 1500, clear: 58, gap: 62, max: fine ? 26 : 13, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.05 }));
-  place(ctx, beachShopKit(THREE, { fine }), shops, { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' });
+  place(ctx, built('shop', () => beachShopKit(THREE, { fine })), shops, { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' });
 
   // 港口碼頭：木棧橋、倉庫、漁船
   const boatGeo = model.sailboat(THREE);
@@ -165,7 +168,7 @@ export function buildBay(ctx) {
     return b;
   };
   for (const [k, dock] of shoreSpots(track, { seed: 640, count: 3, gap: 420 }).entries()) {
-    const pier = object(ctx, pierKit(THREE, { fine }), 'pier');
+    const pier = object(ctx, built('pier', () => pierKit(THREE, { fine })), 'pier');
     pier.position.set(dock.x, WATER_LEVEL, dock.y);
     pier.rotation.y = dock.turn;
     const [sx, sz] = [Math.sin(dock.turn), Math.cos(dock.turn)];
@@ -230,11 +233,16 @@ export function buildBay(ctx) {
   }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.94 + p.k * 0.2 }));
   for (const style of [0, 1, 2]) {
     const list = homes.filter((_, i) => i % 3 === style);
-    place(ctx, villaKit(THREE, style, { fine, night: mood.night }), list, {
+    const paint = {
       tint: (p) => pick([0xffffff, 0xfff0d2, 0xf6e4cc, 0xe8f0f2, 0xf8ecc4], rand(Math.round(p.x), 3)),
       accent: (p) => pick([0xffffff, 0xe6a48a, 0xd8825e, 0xf0b894], rand(Math.round(p.y), 4)),
       name: 'houses',
-    });
+    };
+    // 中畫質（多人分割）只有路邊看得清楚的房子用精緻模型，遠處沿用面數少的版本
+    const close = (p) => q.detail > 1 || p.d < 200;
+    const plain = () => villaKit(THREE, style, { fine, night: mood.night });
+    place(ctx, built(`villa${style}`, plain), list.filter(close), paint);
+    place(ctx, plain(), list.filter((p) => !close(p)), paint);
   }
 
   waterfall(ctx, [1500, 250], [1600, 250], 46);

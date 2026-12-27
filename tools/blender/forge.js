@@ -31,6 +31,10 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
 
 run(process.execPath, [path.join(HERE, 'dump.js'), work]);
 const blender = findBlender();
+// 海灣的建築：顏色直接存進「材質／遮蔽／磨損」那三格，手機版不用
+const bayJson = path.join(work, 'bay.json');
+run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, 'bay.py'), '--', bayJson]);
+
 for (const script of ['cars.py', 'parts.py']) {
   run(blender, ['-b', '--factory-startup', '--python-exit-code', '1', '--python', path.join(HERE, script), '--', work, work, ...(script === 'cars.py' ? only : [])]);
 }
@@ -50,4 +54,10 @@ for (const tier of ['high', 'low']) {
   const size = writeForged(path.join(OUT, FORGE_FILES[tier]), meshes);
   console.log(`${FORGE_FILES[tier]}：${(size / 1024).toFixed(0)} KB`);
 }
+const bay = {};
+for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(bayJson, 'utf8')))) {
+  const channel = (k) => Uint8Array.from({ length: m.pos.length / 3 }, (_, i) => m.col[i * 3 + k]);
+  bay[name] = { pos: Float32Array.from(m.pos), nor: Float32Array.from(m.nor), mat: channel(0), ao: channel(1), wear: channel(2), index: Uint32Array.from(m.index) };
+}
+console.log(`bay.bin：${(writeForged(path.join(OUT, 'bay.bin'), bay) / 1024).toFixed(0)} KB`);
 console.log(`中間檔與 .blend 在 ${work}`);

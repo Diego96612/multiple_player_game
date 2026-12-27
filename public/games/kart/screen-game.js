@@ -8,11 +8,12 @@ import { cleanLoadout, randomLoadout } from './loadout.js';
 import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, setupRenderer, updateChaseCamera } from './scene3d.js';
 import { createPost } from './post.js';
 import { loadForged } from './forged.js';
+import { loadSceneryModels } from './scenery-models.js';
 import { sfx } from '../../sound.js';
 
 // 鑄造的車身模型在大廳時就先下載（精細＋手機版），開賽時 buildKart 才能同步建車；失敗就記下原因
 let models = '車子模型還在下載';
-Promise.all([loadForged('high'), loadForged('low')]).then(() => { models = null; }, (err) => {
+Promise.all([loadForged('high'), loadForged('low'), loadSceneryModels()]).then(() => { models = null; }, (err) => {
   models = err.message;
   console.error(err);
 });
