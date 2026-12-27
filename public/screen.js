@@ -142,7 +142,7 @@ function drawThumbnails(index = 0) {
       // 縮圖壓成低解析再放大成方塊
       const g = cv.getContext('2d');
       g.imageSmoothingEnabled = false;
-      g.drawImage(pixelate(drawTrackLayer(t, 0.2), 128, 72, 6), 0, 0, cv.width, cv.height);
+      g.drawImage(pixelate(drawTrackLayer(t, 0.1), 128, 72, 6), 0, 0, cv.width, cv.height);
     }
     drawThumbnails(index + 1);
   }, 30);

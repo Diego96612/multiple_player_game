@@ -462,7 +462,7 @@ export function cameraFor(cc) {
 
 /** 跟在車子後面的鏡頭 */
 export function createChaseCamera(THREE, fov = 70) {
-  const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 3, 7000);
+  const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 3, 9000);
   cam.userData.yaw = null;
   cam.userData.fov = fov;
   return cam;

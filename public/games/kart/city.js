@@ -10,7 +10,7 @@ import { object, place } from './kit.js';
 import { HALL_NAME, STATION_NAME } from './sign-text.js';
 
 /** 高架捷運：沿著 v = 1015 的大道，車站在起跑線南邊 */
-const METRO = { v: 1015, from: -900, to: 3900, deck: 70, station: 1760, speed: 120, dwell: 7 };
+const METRO = { v: 2030, from: -1800, to: 7800, deck: 70, station: 3520, speed: 120, dwell: 7 };
 
 /** 現代路燈：細桿、伸向路中央的燈臂與扁平 LED 燈頭；本地 +x 朝路中央 */
 function lampGeo(THREE) {
@@ -462,7 +462,7 @@ function buildMetroParts(ctx, site, piers) {
 /** 公園的水池：深色水面倒映天光，石砌池緣 */
 function buildPond(ctx, site) {
   const { THREE, group, q } = ctx;
-  const [x0, z0] = [520, 850];
+  const [x0, z0] = [1040, 1700];
   const [u, v] = toGrid(x0, z0);
   const n = 40;
   const pos = [];
@@ -581,5 +581,5 @@ export function buildCity(ctx) {
   halo.setAttribute('color', new THREE.Float32BufferAttribute(list.flatMap((l) => new THREE.Color(l.color).multiplyScalar(0.6).toArray()), 3));
   group.add(new THREE.Points(halo, new THREE.PointsMaterial({ ...glow, size: q.pbr ? 30 : 24, vertexColors: true, sizeAttenuation: true })));
 
-  buildFireworks(ctx, [[600, -260, 520], [1700, -340, 560], [2700, -240, 520], [3560, 700, 540], [-320, 900, 520], [1500, 2120, 540]]);
+  buildFireworks(ctx, [[1200, -520, 520], [3400, -680, 560], [5400, -480, 520], [7120, 1400, 540], [-640, 1800, 520], [3000, 4240, 540]]);
 }

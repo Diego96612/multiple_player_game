@@ -206,7 +206,7 @@ export function cornerStrength(track) {
     const a = pts[(i - 5 + n) % n].angle;
     const b = pts[(i + 5) % n].angle;
     const k = angleDelta(a, b) / (10 * spacing);
-    return Math.sign(k) * smooth(0.0022, 0.0046, Math.abs(k));
+    return Math.sign(k) * smooth(0.0011, 0.0023, Math.abs(k));
   });
   // 前後各平均幾點，路緣才會漸漸出現
   return raw.map((_, i) => {
@@ -304,21 +304,21 @@ function standSpot(track) {
 }
 
 const LANDMARKS = {
-  water: [{ type: 'lighthouse', x: 1560, y: 720, r: 34, angle: 0 }, { type: 'palace', x: 2590, y: 610, r: 96, angle: -0.5 }],
+  water: [{ type: 'lighthouse', x: 3120, y: 1440, r: 34, angle: 0 }, { type: 'palace', x: 5180, y: 1220, r: 96, angle: -0.5 }],
   trees: [
-    { type: 'greattree', x: 2300, y: 880, r: 96, angle: 0 },
-    { type: 'cabin', x: 1260, y: 660, r: 48, angle: 0.4 }, { type: 'cabin', x: 2580, y: 1230, r: 48, angle: -0.6 },
-    { type: 'cabin', x: 2300, y: 500, r: 48, angle: 1.1 }, { type: 'tent', x: 560, y: 1190, r: 30, angle: 0.9 },
-    { type: 'tent', x: 690, y: 1170, r: 30, angle: 2.1 }, { type: 'tent', x: 620, y: 1310, r: 30, angle: 0.2 },
+    { type: 'greattree', x: 4600, y: 1760, r: 96, angle: 0 },
+    { type: 'cabin', x: 2520, y: 1320, r: 48, angle: 0.4 }, { type: 'cabin', x: 5160, y: 2460, r: 48, angle: -0.6 },
+    { type: 'cabin', x: 4600, y: 1000, r: 48, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
+    { type: 'tent', x: 1380, y: 2340, r: 30, angle: 2.1 }, { type: 'tent', x: 1240, y: 2620, r: 30, angle: 0.2 },
   ],
-  neon: [{ type: 'wheel', x: 660, y: 480, r: 110, angle: 0 }, { type: 'tower', x: 2560, y: 1080, r: 100, angle: 0 }, { type: 'opera', x: 720, y: 1180, r: 150, angle: 0 }],
+  neon: [{ type: 'wheel', x: 1320, y: 960, r: 110, angle: 0 }, { type: 'tower', x: 5120, y: 2160, r: 100, angle: 0 }, { type: 'opera', x: 1440, y: 2360, r: 150, angle: 0 }],
   lantern: [
-    { type: 'temple', x: 1830, y: 1120, r: 120, angle: 0 }, { type: 'pavilion', x: 640, y: 1220, r: 26, angle: 0 },
-    { type: 'pagoda', x: 1210, y: 420, r: 56, angle: 0.3 },
+    { type: 'temple', x: 3660, y: 2240, r: 120, angle: 0 }, { type: 'pavilion', x: 1280, y: 2440, r: 26, angle: 0 },
+    { type: 'pagoda', x: 2420, y: 840, r: 56, angle: 0.3 },
   ],
   valley: [
-    { type: 'camp', x: 1460, y: 1395, r: 62, angle: 0.2 }, { type: 'arch', x: 2250, y: 1405, r: 70, angle: 0 },
-    { type: 'mine', x: 760, y: 1395, r: 58, angle: 0 },
+    { type: 'camp', x: 2920, y: 2790, r: 62, angle: 0.2 }, { type: 'arch', x: 4500, y: 2810, r: 70, angle: 0 },
+    { type: 'mine', x: 1520, y: 2790, r: 58, angle: 0 },
   ],
 };
 
@@ -343,23 +343,23 @@ export function outside(x, y) {
   return Math.hypot(dx, dy);
 }
 
-const wobble = (x, y, seed, size) => (fbm(x / 90, y / 90, 3, seed) - 0.5) * size;
-const southCoast = (x) => 1716 + (fbm(x / 210, 3.3, 3, 5) - 0.5) * 34;
+const wobble = (x, y, seed, size) => (fbm(x / 180, y / 180, 3, seed) - 0.5) * size;
+const southCoast = (x) => 3432 + (fbm(x / 420, 3.3, 3, 5) - 0.5) * 68;
 
 /** 往水裡走多遠（正數在水邊以內），附近沒有水時是很大的負數 */
 export function waterLine(track, x, y) {
   const deco = track.theme.deco;
   if (deco === 'water') {
-    const e = Math.sqrt(((x - 1530) / 740) ** 2 + ((y - 900) / 275) ** 2);
-    const lagoon = (1 - e) * 265 + wobble(x, y, 9, 34);
-    const inlet = y < 760 ? 105 - Math.abs(x - 1665 - wobble(0, y, 11, 60)) + wobble(x, y, 9, 30) : -1e4;
-    return Math.max(lagoon, inlet, y - southCoast(x), 40 + wobble(x, 0, 12, 50) - y);
+    const e = Math.sqrt(((x - 3060) / 1480) ** 2 + ((y - 1800) / 550) ** 2);
+    const lagoon = (1 - e) * 530 + wobble(x, y, 9, 68);
+    const inlet = y < 1520 ? 210 - Math.abs(x - 3330 - wobble(0, y, 11, 120)) + wobble(x, y, 9, 60) : -1e4;
+    return Math.max(lagoon, inlet, y - southCoast(x), 80 + wobble(x, 0, 12, 100) - y);
   }
   if (deco === 'trees') {
-    const pond = 125 - Math.hypot((x - 610) / 1.2, y - 880);
-    const river = y < 430 ? 62 - Math.abs(x - 1850 - Math.sin(y / 130) * 26) : -1e4;
-    const tarn = 100 - Math.hypot(x - 1845, y - 400);
-    return Math.max(pond, river, tarn) + wobble(x, y, 9, 40);
+    const pond = 250 - Math.hypot((x - 1220) / 1.2, y - 1760);
+    const river = y < 860 ? 124 - Math.abs(x - 3700 - Math.sin(y / 260) * 52) : -1e4;
+    const tarn = 200 - Math.hypot(x - 3690, y - 800);
+    return Math.max(pond, river, tarn) + wobble(x, y, 9, 80);
   }
   if (deco === 'valley') {
     // 谷底的河：從瀑布下的深潭往東流，穿過石橋流出場外
@@ -372,20 +372,20 @@ export function waterLine(track, x, y) {
       const t = clamp01(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy));
       best = Math.max(best, lerp(aw, bw, t) - Math.hypot(x - ax - dx * t, y - ay - dy * t));
     }
-    return Math.max(best, 92 - Math.hypot((x - 1245) / 1.15, y - 1115)) + wobble(x, y, 9, 26);
+    return Math.max(best, 184 - Math.hypot((x - 2490) / 1.15, y - 2230)) + wobble(x, y, 9, 52);
   }
   if (deco === 'lantern') {
-    const pond = 130 - Math.hypot((x - 640) / 1.25, y - 1220) + wobble(x, y, 9, 34);
-    return Math.max(pond, y - 2060 - wobble(x / 2, 0, 12, 90));
+    const pond = 260 - Math.hypot((x - 1280) / 1.25, y - 2440) + wobble(x, y, 9, 68);
+    return Math.max(pond, y - 4120 - wobble(x / 2, 0, 12, 180));
   }
   return -1e4;
 }
 
 /** 峽谷的河道折線 [x, y, 半寬]，由上游往下游 */
-const RIVER = [[1250, 1120, 46], [1560, 1172, 52], [1960, 1222, 58], [2460, 1192, 56], [2960, 1250, 54], [3600, 1300, 70]];
+const RIVER = [[2500, 2240, 92], [3120, 2344, 104], [3920, 2444, 116], [4920, 2384, 112], [5920, 2500, 108], [7200, 2600, 140]];
 
 /** 水岸的坡：[岸邊多寬開始往下, 水底坡度, 最深] */
-const SHORE = { water: [95, 0.5, 134], trees: [110, 0.4, 30], lantern: [120, 0.3, 40], valley: [80, 0.5, 26] };
+const SHORE = { water: [190, 0.25, 134], trees: [220, 0.2, 30], lantern: [240, 0.15, 40], valley: [160, 0.25, 26] };
 
 /**
  * 峽谷的山壁（只用在場內）：離路越遠越高，先是坡腳的落石堆，再來是陡峭的岩壁，頂上是脊狀碎形的稜線；
@@ -394,12 +394,12 @@ const SHORE = { water: [95, 0.5, 134], trees: [110, 0.4, 30], lantern: [120, 0.3
 function canyonWalls(track, x, y, s) {
   const half = track.width / 2;
   const far = outside(x, y) > 300;
-  const edge = (far ? 1e3 : openDistance(track, x, y)) - half + (fbm(x / 150, y / 150, 3, 71) - 0.5) * 110;
+  const edge = (far ? 1e3 : openDistance(track, x, y)) - half + (fbm(x / 300, y / 300, 3, 71) - 0.5) * 110;
   if (edge < 30) return 0;
   // 台地一階一階往上，頂上再長出脊狀碎形的稜線
-  const level = fbm(x / 1100, y / 1100, 3, 33) * 3.2;
+  const level = fbm(x / 2200, y / 2200, 3, 33) * 3.2;
   const step = Math.floor(level) + smooth(0.55, 0.9, level - Math.floor(level));
-  const crest = ridged(x / 760, y / 760, { seed: 31, octaves: 5 });
+  const crest = ridged(x / 1520, y / 1520, { seed: 31, octaves: 5 });
   const top = 150 + step * 85 + crest * crest * 150;
   const scree = smooth(30, 120, edge) * (0.1 + fbm(x / 60, y / 60, 2, 72) * 0.08);
   const face = smooth(100, 155, edge + (crest - 0.5) * 50);
@@ -408,7 +408,7 @@ function canyonWalls(track, x, y, s) {
   const k = h / 17;
   h = lerp(h, 17 * (Math.floor(k) + smooth(0.3, 1, k - Math.floor(k))), 0.4 * smooth(0.2, 0.6, face));
   // 河的南岸到起跑直線之間是開闊的谷地
-  return h * (x > RIVER[0][0] && y > riverY(x) ? smooth(-150, -520, s) : smooth(-40, -260, s));
+  return h * (x > RIVER[0][0] && y > riverY(x) ? smooth(-300, -1040, s) : smooth(-80, -520, s));
 }
 
 /** 河道中心線在某個 x 的 y */
@@ -420,7 +420,7 @@ function riverY(x) {
   return lerp(ay, by, clamp01((x - ax) / (bx - ax)));
 }
 
-const ISLANDS = [[500, 4100, 420, 200], [2100, 3700, 260, 130], [3900, 3300, 460, 250], [-900, 4300, 520, 280], [1500, -1900, 480, 260], [3000, -1500, 300, 170], [-300, -1500, 380, 210]];
+const ISLANDS = [[1000, 8200, 840, 200], [4200, 7400, 520, 130], [7800, 6600, 920, 250], [-1800, 8600, 1040, 280], [3000, -3800, 960, 260], [6000, -3000, 600, 170], [-600, -3000, 760, 210]];
 
 /** 整體地勢：附近的路有多高，土地就大約多高 */
 function landAt(track, x, y) {
@@ -473,30 +473,30 @@ export function naturalHeight(track, x, y) {
     // 洞穴兩側的山壁
     const t = track.tunnels[0];
     const mid = track.pts[Math.floor((t.from + t.to) / 2)];
-    h += smooth(420, 60, Math.hypot((x - mid.x) * 1.3, (y - mid.y) * 0.8)) * 95;
+    h += smooth(840, 120, Math.hypot((x - mid.x) * 1.3, (y - mid.y) * 0.8)) * 95;
   }
   if (deco === 'valley') h += canyonWalls(track, x, y, s);
   if (deco === 'lantern') {
-    h -= smooth(250, 40, Math.hypot(x - 1860, y - 735)) * 100; // 拱橋下的山谷
+    h -= smooth(500, 80, Math.hypot(x - 3720, y - 1470)) * 100; // 拱橋下的山谷
     // 一階一階的梯田
     const k = Math.max(0, h) / 15;
     const f = k - Math.floor(k);
     if (h > 0) h = 15 * (Math.floor(k) + smooth(0.6, 1, f));
   }
-  if (out > 40) {
+  if (out > 80) {
     // 場外的遠山：脊狀碎形，有主稜線和細碎的岩稜
     const [low, high] = { water: [70, 420], trees: [120, 1050], lantern: [130, 820], valley: [200, 700] }[deco];
-    const hill = smooth(40, 800, out) * low * (0.3 + ridged(x / 700, y / 700, { seed: 4, octaves: 3 }) * 1.5);
+    const hill = smooth(80, 1600, out) * low * (0.3 + ridged(x / 1400, y / 1400, { seed: 4, octaves: 3 }) * 1.5);
     // 遠山的網格比較粗，只取到格子畫得出來的層數，才不會冒出一根根尖刺
-    const peak = ridged(x / 1500, y / 1500, { seed: 6, octaves: 2, warp: 0.4 });
-    h += (hill + smooth(700, 2900, out) * high * peak ** 1.3 * 1.25) * smooth(20, -600, s);
+    const peak = ridged(x / 3000, y / 3000, { seed: 6, octaves: 2, warp: 0.4 });
+    h += (hill + smooth(1400, 5800, out) * high * peak ** 1.3 * 1.25) * smooth(40, -1200, s);
   }
   // 水邊往下斜
   const [bank, slope, deep] = SHORE[deco];
   if (s > -bank) h = lerp(h, 0, smooth(-bank, 0, s));
   if (s > 0) h = -Math.min(deep, s * slope);
   if (deco === 'water') {
-    const isle = Math.hypot(x - 1560, y - 740);
+    const isle = Math.hypot(x - 3120, y - 1480);
     if (isle < 170) h = Math.max(h, 9 - Math.max(0, isle - 34) * 0.55);
     for (const [ix, iy, r, top] of ISLANDS) {
       const q = Math.hypot(x - ix, y - iy) / r;
@@ -651,11 +651,11 @@ export function groundColor(track, x, y, h, near, slope = 0) {
     }
   }
   const s = waterLine(track, x, y);
-  const beach = deco === 'water' ? smooth(-120, -70, s + (small - 0.5) * 34) * smooth(30, 16, h) : smooth(-46, -22, s + (small - 0.5) * 20) * smooth(22, 12, h);
+  const beach = deco === 'water' ? smooth(-240, -140, s + (small - 0.5) * 34) * smooth(30, 16, h) : smooth(-92, -44, s + (small - 0.5) * 20) * smooth(22, 12, h);
   c = mix(c, p.sand, beach);
   if (h < 0) c = mix(c, p.wet, smooth(0, -5, h) * 0.8);
   c = mix(c, deco === 'valley' ? strataColor(x, y, h) : p.rock, smooth(0.5, 0.95, slope));
-  if (deco === 'trees' && outside(x, y) > 40) c = mix(c, SNOW, smooth(380, 580, h + (small - 0.5) * 220) * smooth(1.25, 0.7, slope));
+  if (deco === 'trees' && outside(x, y) > 80) c = mix(c, SNOW, smooth(380, 580, h + (small - 0.5) * 220) * smooth(1.25, 0.7, slope));
   return c;
 }
 
@@ -671,7 +671,7 @@ export function scatter(track, { seed, count, clear, box = [0, 0, WORLD.w, WORLD
     if (info.landmarks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r + 14)) continue;
     const s = waterLine(track, x, y);
     if (inWater ? s < 60 : s > -dry) continue;
-    const p = { x, y, d: near.d, s, k: rand(i, seed + 2), index: near.index };
+    const p = { x, y, d: near.d, s, k: rand(i, seed + 2), index: near.index, i };
     if (test && !test(p)) continue;
     out.push(p);
   }
@@ -681,7 +681,7 @@ export function scatter(track, { seed, count, clear, box = [0, 0, WORLD.w, WORLD
 /** 天然地形的陡峭程度：前後左右各 9 單位的高低差 */
 export const steepness = (track, x, y) => Math.hypot(naturalHeight(track, x + 9, y) - naturalHeight(track, x - 9, y), naturalHeight(track, x, y + 9) - naturalHeight(track, x, y - 9));
 
-const TREES = { water: 640, trees: 1500, lantern: 760, valley: 1100 };
+const TREES = { water: 550, trees: 1800, lantern: 1100, valley: 1300 };
 
 /** 場內的樹（2D 與 3D 共用）；kind 是樹種：pine 針葉、leaf 闊葉、palm 棕櫚、cherry 櫻花 */
 export function treePositions(track) {
@@ -690,7 +690,8 @@ export function treePositions(track) {
   // 峽谷的樹只長在緩坡和台地上，不會插在峭壁上
   const gentle = deco === 'valley' ? (p) => steepness(track, p.x, p.y) < 14 : undefined;
   const sites = deco === 'trees' ? forestSites(track) : [];  // 森林：樹不長進房子，也不擋房子正面朝路的視線（2D 地圖與 3D 共用）
-  return scatter(track, { seed: 300, count: TREES[deco], clear: 42, test: gentle }).map((p, i) => {
+  const pick = (p) => (p.d < 400 || rand(p.i, 304) < 0.42) && (!gentle || gentle(p));
+  return scatter(track, { seed: 300, count: TREES[deco] * 2, clear: 42, test: pick }).slice(0, TREES[deco]).map((p, i) => {
     const k = rand(i, 303);
     const kind = deco === 'trees' ? (k > 0.28 ? 'pine' : 'leaf')
       : deco === 'lantern' ? (k > 0.42 ? 'cherry' : 'pine')

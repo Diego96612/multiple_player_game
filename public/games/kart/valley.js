@@ -64,7 +64,7 @@ const FIRE = [2, 10];
 const BENCHES = [[-14, 16, 0.2], [16, 20, -0.5], [2, 30, 1.4]];
 const CANOES = [[-40, -80, 0.3], [-24, -86, 0.5]];
 const GEAR = [[-14, -36, 0.5], [20, -22, -1.1]];
-const BRIDGE = [[1900, 1100], [1900, 1318]];
+const BRIDGE = [[3800, 2200], [3800, 2636]];
 const HEADFRAME = [45, 0];
 
 /** 點到線段的距離 */
@@ -524,7 +524,7 @@ function buildCamp(ctx, m) {
 function buildBoulders(ctx) {
   const { THREE, track, q, group } = ctx;
   const { half } = trackInfo(track);
-  const spots = scatter(track, { seed: 740, count: q.crowd < 1 ? 1400 : 3600, clear: 40, test: (p) => p.d < half + 260 })
+  const spots = scatter(track, { seed: 740, count: q.crowd < 1 ? 2400 : 6000, clear: 40, test: (p) => p.d < half + 260 })
     .map((p) => {
       const h = groundHeight(track, p.x, p.y);
       const lean = Math.hypot(groundHeight(track, p.x + 6, p.y) - groundHeight(track, p.x - 6, p.y), groundHeight(track, p.x, p.y + 6) - groundHeight(track, p.x, p.y - 6));
@@ -561,7 +561,7 @@ function buildEagles(ctx) {
   const eagles = instances(THREE, bird, animate(material(ctx, 'smooth', { own: true }), clock, flap), Array.from({ length: 5 }, () => ({ x: 0, y: 0 })), { shadow: false, name: 'eagles' });
   eagles.frustumCulled = false;
   group.add(eagles);
-  const rings = [[1600, 700, 420, 520], [2300, 600, 300, 580], [900, 900, 360, 600], [2000, 1200, 260, 480], [1300, 400, 340, 650]];
+  const rings = [[3200, 1400, 420, 520], [4600, 1200, 300, 580], [1800, 1800, 360, 600], [4000, 2400, 260, 480], [2600, 800, 340, 650]];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
@@ -583,9 +583,9 @@ export function buildValley(ctx) {
   const { track } = ctx;
   const marks = trackInfo(track).landmarks;
   const mark = (type) => marks.find((m) => m.type === type);
-  waterfall(ctx, [2100, 905], [2100, 1160], 30);
-  waterfall(ctx, [2600, 930], [2600, 1170], 22);
-  waterfall(ctx, [1250, 935], [1250, 1060], 26);
+  waterfall(ctx, [4200, 1810], [4200, 2320], 60);
+  waterfall(ctx, [5200, 1860], [5200, 2340], 44);
+  waterfall(ctx, [2500, 1870], [2500, 2120], 52);
   buildMine(ctx, mark('mine'));
   buildFootbridge(ctx, ...BRIDGE);
   buildArch(ctx, mark('arch'));

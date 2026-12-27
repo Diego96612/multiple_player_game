@@ -109,7 +109,8 @@ test('每種道具和特效都畫得出來，結束後會收起來', () => {
   for (const name of all) assert.ok(!off.has(name), `${name} 沒收起來`);
 });
 
-test('50 台車加上角色和配備，手機畫質整個場景仍在 50 萬三角形以內', () => {
+// 同上：賽道兩倍長之後上限從 52 萬放寬到 70 萬（森林S彎手機畫質實測約 60 萬）
+test('50 台車加上角色和配備，手機畫質整個場景仍在 70 萬三角形以內', () => {
   const players = P(50).map((p, i) => ({ ...p, loadout: randomLoadout(makeRng(i + 1)) }));
   const world = createKartScene(THREE, { track: TRACKS[1], players, quality: 'low' });
   let sum = 0;
@@ -119,7 +120,7 @@ test('50 台車加上角色和配備，手機畫質整個場景仍在 50 萬三�
     const g = o.geometry;
     sum += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
   });
-  assert.ok(sum < 520_000, `${sum}`);
+  assert.ok(sum < 700_000, `${sum}`);
 });
 
 test('手機上離太遠的車不畫名牌和影子，自己的名牌一直不顯示', () => {
@@ -195,12 +196,13 @@ test('車子和鏡頭會跟著地形高低', () => {
   const p = track.pts[40];
   assert.ok(Math.abs(at({ x: p.x, y: p.y }) - p.z) < 0.5, '沒給高度就貼著路面');
   assert.equal(at({ x: p.x, y: p.y, z: 30, hop: 12 }), 42, '跳起來時離地');
-  assert.ok(at({ x: 1300, y: 720 }) < -3, '湖裡會沉下去一點');
-  assert.ok(at({ x: 1300, y: 720 }) > -8, '但不會整台沉沒');
-  assert.equal(world.groundAt(1300, 720), surfaceHeight(track, 1300, 720));
+  assert.ok(at({ x: 2600, y: 1440 }) < -3, '湖裡會沉下去一點');
+  assert.ok(at({ x: 2600, y: 1440 }) > -8, '但不會整台沉沒');
+  assert.equal(world.groundAt(2600, 1440), surfaceHeight(track, 2600, 1440));
 
   // 上坡時車頭抬起
-  const up = track.pts.findIndex((q, i) => !q.wall && track.pts[(i + 4) % track.n].z - q.z > 5);
+  // 場地放大後同樣的高度差拉長成兩倍，要往前看兩倍的取樣點才是同一段坡
+  const up = track.pts.findIndex((q, i) => !q.wall && track.pts[(i + 8) % track.n].z - q.z > 5);
   const q = track.pts[up];
   for (let i = 0; i < 30; i++) at({ x: q.x, y: q.y, z: q.z, angle: q.angle });
   assert.ok(world.karts.get(1).rotation.z > 0.05);

@@ -170,7 +170,7 @@ test('裂谷峭壁的草木避讓：鐵軌、營火、吊橋頭在範圍內，�
   const camp = marks.find((m) => m.type === 'camp');
   assert.ok(valleyKeepOut(track, mine.x + 130, mine.y + 24), '鐵軌上應該空出來');
   assert.ok(valleyKeepOut(track, camp.x + 2, camp.y + 10), '營火應該空出來');
-  assert.ok(valleyKeepOut(track, 1900, 1100), '吊橋頭應該空出來');
+  assert.ok(valleyKeepOut(track, 3800, 2200), '吊橋頭應該空出來');
   assert.ok(!valleyKeepOut(track, mine.x + 130, mine.y + 200), '離鐵軌遠的地方照常長草');
   for (const other of TRACKS.filter((t) => t.theme.deco !== 'valley')) assert.ok(!valleyKeepOut(other, mine.x + 130, mine.y + 24));
 });

@@ -18,18 +18,27 @@ export const facing = (track, p) => {
   return Math.atan2(q.x - p.x, q.y - p.y);
 };
 
+/**
+ * 離路最近的前 max 個（照 scatter 的候選編號記下來），用來決定誰用精緻模型、誰用面數少的版本
+ * @returns {(p: {i:number}) => boolean}
+ */
+export function nearestFew(list, max) {
+  const few = new Set([...list].sort((a, b) => a.d - b.d).slice(0, max).map((p) => p.i));
+  return (p) => few.has(p.i);
+}
+
 /** 朝向最近一段路的角度 */
 export const toRoad = (track, x, y) => facing(track, { x, y, index: trackDistance(track, x, y).index });
 
-/** 林間木屋群（高畫質最多 9 棟，手機取前 4 棟，同一個順序） */
+/** 林間木屋群（高畫質最多 18 棟，手機取前 8 棟，同一個順序） */
 export function lodgeSites(track, max) {
-  return plots(track, { seed: 640, count: 900, clear: 70, gap: 150, max, test: (p) => p.d < 320 })
+  return plots(track, { seed: 640, count: 3600, clear: 70, gap: 150, max, test: (p) => p.d < 320 })
     .map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 2, rot: facing(track, p), size: 0.9 + p.k * 0.2, style: i % 2 ? 2 : 0 }));
 }
 
 /** 水車磨坊：靠近水邊，朝水面；turn 是模型的轉角（水車在模型的 +x 側） */
 export function millSites(track, max) {
-  const spots = scatter(track, { seed: 680, count: 4000, clear: 100, dry: 20, test: (p) => p.s > -62 && p.s < -30 && p.d < 400 });
+  const spots = scatter(track, { seed: 680, count: 16000, clear: 100, dry: 20, test: (p) => p.s > -124 && p.s < -60 && p.d < 400 });
   const mills = [];
   for (const p of spots) {
     if (mills.length >= max) break;

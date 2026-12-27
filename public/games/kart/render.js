@@ -257,14 +257,14 @@ export function drawTrackLayer(track, scale = 1) {
   strokePath(ctx, pts);
   ctx.shadowBlur = 0;
   ctx.strokeStyle = neon ? '#23243a' : '#4c4d52';
-  ctx.lineWidth = width - 7;
+  ctx.lineWidth = width - 14;
   strokePath(ctx, pts);
   ctx.strokeStyle = 'rgba(0,0,0,0.12)';
   ctx.lineWidth = width * 0.5;
   strokePath(ctx, pts);
   ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([30, 40]);
+  ctx.lineWidth = 6;
+  ctx.setLineDash([60, 80]);
   strokePath(ctx, pts);
   ctx.setLineDash([]);
   drawKerbs(ctx, track);
@@ -292,7 +292,7 @@ export function drawTrackLayer(track, scale = 1) {
 }
 
 // 賽道比畫面大很多，車子和道具畫大一點才看得清楚
-const ZOOM = 2;
+const ZOOM = 4;
 
 function drawKart(ctx, k, time) {
   ctx.save();

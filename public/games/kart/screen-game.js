@@ -130,7 +130,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       renderer.setPixelRatio(tuner.ratio);
       renderer.setSize(w, h, false);
     }
-    const want = Math.min(2, Math.max(0.5, (h * dpr) / 900));
+    const want = Math.min(1, Math.max(0.25, (h * dpr) / 1800)); // 場地放大 2 倍，縮圖解析度減半才維持一樣的像素數
     if (!layer || Math.abs(want - layerScale) > 0.05) {
       layerScale = want;
       layer = drawTrackLayer(track, want);

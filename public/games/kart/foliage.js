@@ -126,7 +126,8 @@ function buildTrees(ctx, inner, far) {
   const { tier } = k;
   const { half } = trackInfo(track);
   const look = looks(track.theme.deco);
-  const near = [70, 70, 118][tier];
+  const near = [70, 70, 84][tier];
+  const away = 420; // 離路這麼遠的樹改用遠景的平面樹，數量加倍後面數才壓得住
   const edge = (t) => trackDistance(track, t.x, t.y).d - half;
   const place = (t, i, outer) => {
     const r = rand(i, outer ? 401 : 402);
@@ -140,7 +141,7 @@ function buildTrees(ctx, inner, far) {
   for (const t of all) {
     let spec = look[t.kind] ?? look.leaf;
     if (spec.alt && rand(t.id, 407) < spec.alt.odds) spec = spec.alt;
-    const lod = t.outer ? (spec.species === 'palm' ? 1 : 2) : t.edge < near ? 0 : 1;
+    const lod = t.outer || t.edge > away ? (spec.species === 'palm' ? 1 : 2) : t.edge < near ? 0 : 1;
     const variant = Math.floor(rand(t.id, 404) * 3) % (lod === 0 ? 3 : 2);
     const key = `${t.kind}|${spec.species}|${lod}|${variant}`;
     if (!groups.has(key)) groups.set(key, { kind: t.kind, spec, lod, variant, list: [] });
@@ -177,7 +178,7 @@ function buildTrees(ctx, inner, far) {
 function buildSnags(ctx, count) {
   const { THREE, track, q, group } = ctx;
   const k = plantKit(ctx);
-  const spots = scatter(track, { seed: 600, count: Math.round(count * q.crowd * 4), clear: 60, box: [-200, -200, WORLD.w + 200, WORLD.h + 200] }).filter((p) => !valleyKeepOut(track, p.x, p.y)).slice(0, Math.round(count * q.crowd));
+  const spots = scatter(track, { seed: 600, count: Math.round(count * q.crowd * 8), clear: 60, box: [-400, -400, WORLD.w + 400, WORLD.h + 400] }).filter((p) => !valleyKeepOut(track, p.x, p.y)).slice(0, Math.round(count * q.crowd * 2));
   const list = spots.map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: p.k * 6.28, size: (0.4 + rand(i, 601) * 0.4) * 0.9, wide: 0.9 + rand(i, 602) * 0.3 }));
   for (let v = 0; v < 2; v++) {
     const model = k.geo(`dead|${v}`, () => plant.tree(THREE, 'dead', v, 0, k.tier));
@@ -194,8 +195,10 @@ function tooSteep(track, x, y) {
 /** 一個個在固定位置的散布點，附上地形高度 */
 function sites(ctx, seed, count, { clear = 40, test, dry } = {}) {
   const { track, q } = ctx;
-  return scatter(track, { seed, count: Math.round(count * q.crowd), clear, dry, test, box: [-260, -260, WORLD.w + 260, WORLD.h + 260] })
+  const want = Math.round(count * q.crowd);
+  return scatter(track, { seed, count: want * 4, clear, dry, test, box: [-520, -520, WORLD.w + 520, WORLD.h + 520] })
     .filter((p) => !tooSteep(track, p.x, p.y) && !valleyKeepOut(track, p.x, p.y))
+    .slice(0, want)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6.28 }));
 }
 
@@ -215,7 +218,7 @@ function buildUndergrowth(ctx) {
     const dry = p.dry ?? 0;
     return color.setRGB(clamp01(lerp((r / 255) * v, straw[0] * v, dry * 0.8)), clamp01(lerp((g / 255) * v, straw[1] * v, dry * 0.8)), clamp01(lerp((b / 255) * v, straw[2] * v, dry * 0.8)), THREE.SRGBColorSpace).getHex();
   };
-  const dryness = (x, y) => (deco === 'valley' ? 0.95 : smooth(0.56, 0.72, fbm(x / 240, y / 240, 3, 610)) * (deco === 'trees' ? 0.4 : 1));
+  const dryness = (x, y) => (deco === 'valley' ? 0.95 : smooth(0.56, 0.72, fbm(x / 480, y / 480, 3, 610)) * (deco === 'trees' ? 0.4 : 1));
 
   // 草：路邊最密（護欄外側），往外一片一片地分布，不是平均撒
   const cells = [[], [], [], []];
@@ -281,22 +284,22 @@ function buildUndergrowth(ctx) {
   }[deco] ?? [0x86ad4e];
   const leafMat = k.leaf('leaves', k.map('leaves'), { trans: 0.5 });
   const plantMat = k.leaf('plants', k.map('plantCards'), { trans: 0.3, amp: 1.5 });
-  const count = { water: 240, trees: 360, lantern: 260, valley: 50 }[deco] ?? 240;
+  const count = { water: 480, trees: 720, lantern: 520, valley: 100 }[deco] ?? 480;
   const bushes = sites(ctx, 520, count, { clear: 40 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.9, h: p.h - 0.5 }));
   putShrub('round', bushes, { leafMat, tone: (p) => pick(green, p.k), name: 'bushes' });
 
   if (deco === 'trees') {
-    putShrub('fern', sites(ctx, 540, 300, { clear: 34 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.7, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'ferns', shadow: false });
+    putShrub('fern', sites(ctx, 540, 600, { clear: 34 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.7, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'ferns', shadow: false });
     buildFloor(ctx);
   } else if (deco === 'water') {
-    putShrub('bougainvillea', sites(ctx, 550, 42, { clear: 52, test: (p) => p.d < half + 240 }).map((p) => ({ ...p, size: 1 + p.k * 0.8, h: p.h - 0.3 })), { leafMat, bloomMat: k.leaf('bloom', k.map('blossoms'), { trans: 0.5 }), tone: () => 0x6f9a44, name: 'bougainvillea' });
-    putShrub('agave', sites(ctx, 560, 64, { clear: 40, test: (p) => p.s > -170 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: k.plain('agave'), tone: (p) => pick([0xffffff, 0xe9f2ec], p.k), name: 'agave', shadow: true });
+    putShrub('bougainvillea', sites(ctx, 550, 84, { clear: 52, test: (p) => p.d < half + 240 }).map((p) => ({ ...p, size: 1 + p.k * 0.8, h: p.h - 0.3 })), { leafMat, bloomMat: k.leaf('bloom', k.map('blossoms'), { trans: 0.5 }), tone: () => 0x6f9a44, name: 'bougainvillea' });
+    putShrub('agave', sites(ctx, 560, 128, { clear: 40, test: (p) => p.s > -340 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: k.plain('agave'), tone: (p) => pick([0xffffff, 0xe9f2ec], p.k), name: 'agave', shadow: true });
   } else if (deco === 'lantern') {
-    putShrub('bamboo', sites(ctx, 570, 40, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo' });
+    putShrub('bamboo', sites(ctx, 570, 80, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo' });
     buildPetals(ctx);
   } else if (deco === 'valley') {
-    putShrub('sage', sites(ctx, 580, 130, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'sage', shadow: false });
-    putShrub('dry', sites(ctx, 590, 150, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.9, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xd9c9a0, 0xc2ad7d, 0xe0d2ad], p.k), name: 'dry-shrubs', shadow: false });
+    putShrub('sage', sites(ctx, 580, 260, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'sage', shadow: false });
+    putShrub('dry', sites(ctx, 590, 300, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.9, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xd9c9a0, 0xc2ad7d, 0xe0d2ad], p.k), name: 'dry-shrubs', shadow: false });
   }
   if (deco === 'trees' || deco === 'valley') buildSnags(ctx, deco === 'valley' ? 40 : 24);
   buildRocks(ctx);
@@ -417,20 +420,20 @@ export function buildFoliage(ctx) {
   const { deco } = track.theme;
   const wild = deco === 'trees';
   const far = scatter(track, {
-    seed: 410, count: q.farTrees * 5, clear: 60, box: [-1100, -1100, WORLD.w + 1100, WORLD.h + 1100],
+    seed: 410, count: q.farTrees * 5, clear: 60, box: [-1200, -1200, WORLD.w + 1200, WORLD.h + 1200],
     test: (p) => {
       const out = outside(p.x, p.y);
-      return out > 24 && out < 1100 && p.s < -60 && !tooSteep(track, p.x, p.y) && (wild || deco === 'valley' || fbm(p.x / 200, p.y / 200, 2, 8) > 0.5);
+      return out > 48 && out < 1100 && p.s < -120 && !tooSteep(track, p.x, p.y) && (wild || deco === 'valley' || fbm(p.x / 400, p.y / 400, 2, 8) > 0.5);
     },
   }).slice(0, wild || deco === 'valley' ? q.farTrees : Math.round(q.farTrees * 0.6)).map((p, i) => {
     const k = rand(i, 411);
-    const kind = wild ? (k < 0.78 ? 'pine' : 'leaf') : deco === 'lantern' ? (k < 0.6 ? 'pine' : 'cherry') : deco === 'valley' ? 'pine' : p.s > -190 && p.y > 500 ? 'palm' : 'leaf';
+    const kind = wild ? (k < 0.78 ? 'pine' : 'leaf') : deco === 'lantern' ? (k < 0.6 ? 'pine' : 'cherry') : deco === 'valley' ? 'pine' : p.s > -380 && p.y > 1000 ? 'palm' : 'leaf';
     return { x: p.x, y: p.y, r: 15 + p.k * 13, kind };
   });
   // 森林：近處的樹（treePositions）已避開建築；遠處的樹這裡再濾一次
   const sites = wild ? forestSites(track) : [];
   const clearOf = (t) => !sites.length || !blockedByBuilding(sites, t);
-  const inner = treePositions(track).filter((_, i) => q.crowd === 1 || i % 2 === 0);
+  const inner = treePositions(track).filter((_, i) => q.crowd === 1 || i % 3 === 0);
   const farClear = far.filter(clearOf);
   if (inner.length || farClear.length) buildTrees(ctx, inner, farClear);
   buildUndergrowth(ctx);
@@ -449,7 +452,7 @@ export function streetTrees(ctx, list) {
   const out = [];
   const tones = [0x6fa23f, 0x5f9a3a, 0x7fae46];
   // 賽道邊的用完整模型，遠一點的用簡化模型
-  const near = (t) => k.tier > 1 && trackDistance(ctx.track, t.x, t.y).d < 300;
+  const near = (t) => k.tier > 1 && trackDistance(ctx.track, t.x, t.y).d < 200;
   for (let v = 0; v < 6; v++) {
     const lod = v < 3 ? 0 : 1;
     const part = list.filter((t, i) => i % 3 === v % 3 && near(t) === !lod).map((t, i) => ({ ...t, rot: rand(i + v * 99, 900) * 6.28, size: (t.size ?? 50) / 100, k: rand(i + v * 99, 901) }));

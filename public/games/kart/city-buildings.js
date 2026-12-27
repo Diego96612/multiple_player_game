@@ -511,10 +511,11 @@ export class Site {
     this.screens = new Mesher(THREE);
     this.screenIds = [];
     this.solidSigns = [];
-    // 高、中畫質有 Blender 招牌模型時，離路近的街屋招牌用立體版：高畫質 420 以內、中畫質 260 以內
+    // 高、中畫質有 Blender 招牌模型時，離路近的街屋招牌用立體版：高畫質 300 以內、中畫質 260 以內
+    // （店家街離賽道 250 以上，中畫質再縮就一個都選不到）
     // （霓虹高架路邊第一排都是廣場，140 以內沒有街屋、250 以內只有 6 塊地，所以範圍放寬）
     this.solid = ctx.q.crowd === 1 && sceneryKit(ctx.THREE, 'sign-u0') !== null;
-    this.reach = ctx.q.detail > 1 ? 420 : 260;
+    this.reach = ctx.q.detail > 1 ? 300 : 260;
     this.near = false;
     this.balconies = [];
     this.ac = [];

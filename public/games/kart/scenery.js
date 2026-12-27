@@ -110,7 +110,7 @@ function buildTrackside(ctx) {
       const [x, y] = at(half + 74);
       if (isFree(x, y, 40)) boards.push({ x, y, h: groundHeight(track, x, y), rot: facing, flip: side > 0 });
     }
-    for (const step of fine ? [0, 0.5] : i % 2 ? [] : [0]) {
+    for (const step of fine ? [0] : i % 2 ? [] : [0]) {
       const [x, y] = at(half + 62);
       const tx = x + Math.cos(p.angle) * step * track.spacing;
       const ty = y + Math.sin(p.angle) * step * track.spacing;
@@ -149,7 +149,7 @@ function buildTrackside(ctx) {
   const ads = [];
   const adTexture = (j) => (ads[j] ??= wordTexture(THREE, 512, lit ? 256 : 112, list[j][0], { back: list[j][1], front: list[j][2], glow: neon, size: lit ? 150 : 74 }));
   const groups = list.map(() => []);
-  const gap = Math.floor(n / 24);
+  const gap = Math.max(1, Math.round(560 / track.spacing)); // 每約 560 一面，數量跟著賽道長度
   const frames = [];
   const bh = lit ? 37 : 16;
   const mid = lit ? 44 : 26;
@@ -251,11 +251,11 @@ export function buildScenery(THREE, track, quality = 'high') {
 
   const hemi = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.ambient);
   const sunLight = new THREE.DirectionalLight(mood.sunColor, mood.sunPower);
-  sunLight.position.copy(sun).multiplyScalar(2900).add(new THREE.Vector3(WORLD.w / 2, 0, WORLD.h / 2));
+  sunLight.position.copy(sun).multiplyScalar(5000).add(new THREE.Vector3(WORLD.w / 2, 0, WORLD.h / 2));
   sunLight.target.position.set(WORLD.w / 2, 0, WORLD.h / 2);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(q.shadow, q.shadow);
-  Object.assign(sunLight.shadow.camera, { left: -1840, right: 1840, top: 1400, bottom: -1400, near: 100, far: 6000 });
+  Object.assign(sunLight.shadow.camera, { left: -3680, right: 3680, top: 2800, bottom: -2800, near: 100, far: 10000 });
   sunLight.shadow.bias = -0.0006;
   sunLight.shadow.normalBias = 1.2;
 

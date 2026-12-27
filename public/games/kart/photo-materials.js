@@ -137,8 +137,8 @@ export const GROUND_RECIPES = Object.freeze({
   // 裂谷峭壁：紅褐斷崖、黃褐岩階、黃綠碎石坡、河邊一圈鮮綠、水邊黃沙洲
   valley: {
     a: { slot: 'scree', size: 52, tint: [1.16, 1.08, 0.82], angle: 0.0 },
-    b: { slot: 'grass', size: 40, tint: [0.92, 1.04, 0.74], angle: 1.1, weight: shore(-130, -30, 46) },
-    c: { slot: 'riversand', size: 44, tint: [1.12, 1.02, 0.84], angle: 2.3, weight: shore(-48, -4, 22) },
+    b: { slot: 'grass', size: 40, tint: [0.92, 1.04, 0.74], angle: 1.1, weight: shore(-260, -30, 46) },
+    c: { slot: 'riversand', size: 44, tint: [1.12, 1.02, 0.84], angle: 2.3, weight: shore(-96, -4, 22) },
     rock: { slot: 'rockwall', size: 120, tint: [0.96, 0.93, 0.9], angle: 0.4 },
     ledge: { slot: 'rockstep', size: 96, tint: [1.24, 1.02, 0.76], angle: 0.9 },
     roadDust: null,
@@ -152,7 +152,7 @@ export const GROUND_RECIPES = Object.freeze({
   water: {
     a: { slot: 'grass', size: 38, tint: [0.94, 1.0, 0.86], angle: 0.0 },
     b: { slot: 'drygrass', size: 44, tint: [1.06, 1.0, 0.82], angle: 1.4, weight: dry(260, 0.62, 0.5) },
-    c: { slot: 'riversand', size: 46, tint: [1.14, 1.06, 0.92], angle: 2.6, weight: shore(-120, -2, 30) },
+    c: { slot: 'riversand', size: 46, tint: [1.14, 1.06, 0.92], angle: 2.6, weight: shore(-240, -2, 30) },
     rock: { slot: 'rockwall', size: 110, tint: [0.88, 0.9, 0.9], angle: 0.7 },
     ledge: { slot: 'rockstep', size: 90, tint: [0.96, 0.96, 0.94], angle: 0.2 },
     roadDust: 44,
@@ -164,7 +164,7 @@ export const GROUND_RECIPES = Object.freeze({
   trees: {
     a: { slot: 'grass', size: 34, tint: [0.84, 0.98, 0.78], angle: 0.5 },
     b: { slot: 'drygrass', size: 40, tint: [0.9, 0.94, 0.72], angle: 1.8, weight: dry(260, 0.62, 0.5) },
-    c: { slot: 'riversand', size: 40, tint: [1.0, 0.96, 0.84], angle: 2.1, weight: shore(-50, -2, 24) },
+    c: { slot: 'riversand', size: 40, tint: [1.0, 0.96, 0.84], angle: 2.1, weight: shore(-100, -2, 24) },
     rock: { slot: 'rockwall', size: 110, tint: [0.8, 0.84, 0.82], angle: 1.2 },
     ledge: { slot: 'rockstep', size: 86, tint: [0.88, 0.92, 0.86], angle: 0.6 },
     roadDust: 44,
@@ -176,7 +176,7 @@ export const GROUND_RECIPES = Object.freeze({
   lantern: {
     a: { slot: 'grass', size: 36, tint: [0.9, 0.94, 0.76], angle: 0.9 },
     b: { slot: 'drygrass', size: 42, tint: [1.0, 0.92, 0.72], angle: 2.4, weight: dry(260, 0.6, 0.55) },
-    c: { slot: 'riversand', size: 42, tint: [1.0, 0.94, 0.82], angle: 1.5, weight: shore(-50, -2, 24) },
+    c: { slot: 'riversand', size: 42, tint: [1.0, 0.94, 0.82], angle: 1.5, weight: shore(-100, -2, 24) },
     rock: { slot: 'rockwall', size: 104, tint: [0.86, 0.84, 0.82], angle: 0.3 },
     ledge: { slot: 'rockstep', size: 88, tint: [0.94, 0.9, 0.84], angle: 1.7 },
     roadDust: 44,
@@ -188,7 +188,7 @@ export const GROUND_RECIPES = Object.freeze({
   neon: {
     a: { slot: 'asphalt', size: 46, tint: [0.78, 0.8, 0.88], angle: 0.0 },
     b: { slot: 'scree', size: 40, tint: [0.72, 0.74, 0.82], angle: 1.3, weight: dry(220, 0.68, 0.45) },
-    c: { slot: 'riversand', size: 42, tint: [0.78, 0.78, 0.84], angle: 2.0, weight: shore(-40, -2, 18) },
+    c: { slot: 'riversand', size: 42, tint: [0.78, 0.78, 0.84], angle: 2.0, weight: shore(-80, -2, 18) },
     rock: { slot: 'rockwall', size: 100, tint: [0.7, 0.72, 0.8], angle: 0.8 },
     ledge: { slot: 'rockstep', size: 84, tint: [0.76, 0.78, 0.84], angle: 2.2 },
     roadDust: 50,

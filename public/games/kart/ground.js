@@ -7,7 +7,16 @@ import { addDetail, chain, detailTexture } from './materials.js';
 import { groundRecipe, photoKit } from './photo-materials.js';
 import * as tex from './textures.js';
 
-/** 中間密、外面疏的格線座標 */
+/** 一塊有幾格；整張網格的格數會補到剛好是它的倍數 */
+const CHUNK = 8;
+/** 格子最粗不超過這麼大，遠處的山才不會變成一根根尖角 */
+const MAX_CELL = 56;
+/** 離賽道這麼近的地方一律用最細的格子（含路肩、護欄與碎石區） */
+const LOD_NEAR = 220;
+/** 這個距離以外再粗一級 */
+const LOD_MID = 700;
+
+/** 中間密、外面疏的格線座標；格數補到 CHUNK 的倍數，分塊才切得整齊 */
 function axis(size, fine) {
   const out = [];
   for (let v = -120; v <= size + 120 + 0.01; v += fine) out.push(v);
@@ -21,28 +30,106 @@ function axis(size, fine) {
     out.unshift(lo);
     out.push(hi);
   }
+  // 補到 CHUNK 的倍數（只補外側，補的那幾圈更遠更疏）
+  while ((out.length - 1) % CHUNK !== 0) {
+    gap *= 1.13;
+    hi += gap;
+    out.push(hi);
+  }
   return out;
 }
 
-function gridMesh(THREE, xs, zs, vertex) {
-  const w = xs.length;
-  const pos = new Float32Array(w * zs.length * 3);
-  let q = 0;
-  for (const z of zs) {
-    for (const x of xs) {
-      pos.set([x, vertex(x, z, q), z], q * 3);
-      q++;
+/**
+ * 每一塊的細緻度：0 是原本的格子，每加 1 級格子邊長變兩倍。
+ * 離賽道越遠越粗，但格子本身已經很大的遠景不再變粗；相鄰兩塊最多差一級。
+ */
+function chunkLevels(track, xs, zs, cu, cv) {
+  const level = new Int8Array(cu * cv);
+  for (let cj = 0; cj < cv; cj++) {
+    for (let ci = 0; ci < cu; ci++) {
+      const i0 = ci * CHUNK;
+      const j0 = cj * CHUNK;
+      const x = (xs[i0] + xs[i0 + CHUNK]) / 2;
+      const z = (zs[j0] + zs[j0 + CHUNK]) / 2;
+      const reach = Math.hypot(xs[i0 + CHUNK] - xs[i0], zs[j0 + CHUNK] - zs[j0]) / 2;
+      const d = Math.max(0, groundDistance(track, x, z).d - reach);
+      const cell = Math.max(xs[i0 + CHUNK] - xs[i0], zs[j0 + CHUNK] - zs[j0]) / CHUNK;
+      const room = Math.floor(Math.log2(Math.max(1, MAX_CELL / cell)));
+      level[cj * cu + ci] = Math.min(d < LOD_NEAR ? 0 : d < LOD_MID ? 1 : 2, room, Math.log2(CHUNK));
     }
   }
+  // 相鄰兩塊最多差一級，接縫才只要補中點
+  for (let pass = 0; pass < 3; pass++) {
+    for (let cj = 0; cj < cv; cj++) {
+      for (let ci = 0; ci < cu; ci++) {
+        const k = cj * cu + ci;
+        let low = 9;
+        if (ci > 0) low = Math.min(low, level[k - 1]);
+        if (ci + 1 < cu) low = Math.min(low, level[k + 1]);
+        if (cj > 0) low = Math.min(low, level[k - cu]);
+        if (cj + 1 < cv) low = Math.min(low, level[k + cu]);
+        level[k] = Math.min(level[k], low + 1);
+      }
+    }
+  }
+  return level;
+}
+
+/**
+ * 依分塊細緻度拼出地面網格：每塊自己的格距，交界處把細的那一側多出來的頂點
+ * 壓到粗的那一側的邊線上（取兩端的平均），接縫就不會裂開
+ */
+function gridMesh(THREE, xs, zs, level, cu, cv, vertex) {
+  const w = xs.length;
+  const pos = [];
+  const seen = new Map();
+  const at = (i, j) => {
+    const key = j * w + i;
+    let v = seen.get(key);
+    if (v === undefined) {
+      v = pos.length / 3;
+      seen.set(key, v);
+      pos.push(xs[i], vertex(xs[i], zs[j], v), zs[j]);
+    }
+    return v;
+  };
   const idx = [];
-  for (let j = 0; j < zs.length - 1; j++) {
-    for (let i = 0; i < w - 1; i++) {
-      const a = j * w + i;
-      idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+  for (let cj = 0; cj < cv; cj++) {
+    for (let ci = 0; ci < cu; ci++) {
+      const step = 1 << level[cj * cu + ci];
+      const i0 = ci * CHUNK;
+      const j0 = cj * CHUNK;
+      for (let j = j0; j < j0 + CHUNK; j += step) {
+        for (let i = i0; i < i0 + CHUNK; i += step) {
+          const a = at(i, j);
+          const b = at(i, j + step);
+          const c = at(i + step, j);
+          const d = at(i + step, j + step);
+          idx.push(a, b, c, c, b, d);
+        }
+      }
+    }
+  }
+  // 交界：補中點高度
+  const mend = (i, j, di, dj, step) => {
+    const lo = pos[at(i, j) * 3 + 1];
+    const hi = pos[at(i + di * step * 2, j + dj * step * 2) * 3 + 1];
+    pos[at(i + di * step, j + dj * step) * 3 + 1] = (lo + hi) / 2;
+  };
+  for (let cj = 0; cj < cv; cj++) {
+    for (let ci = 0; ci < cu; ci++) {
+      const k = cj * cu + ci;
+      const step = 1 << level[k];
+      const i0 = ci * CHUNK;
+      const j0 = cj * CHUNK;
+      if (ci > 0 && level[k - 1] > level[k]) for (let j = j0; j < j0 + CHUNK; j += step * 2) mend(i0, j, 0, 1, step);
+      if (ci + 1 < cu && level[k + 1] > level[k]) for (let j = j0; j < j0 + CHUNK; j += step * 2) mend(i0 + CHUNK, j, 0, 1, step);
+      if (cj > 0 && level[k - cu] > level[k]) for (let i = i0; i < i0 + CHUNK; i += step * 2) mend(i, j0, 1, 0, step);
+      if (cj + 1 < cv && level[k + cu] > level[k]) for (let i = i0; i < i0 + CHUNK; i += step * 2) mend(i, j0 + CHUNK, 1, 0, step);
     }
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   geo.setIndex(idx);
   return geo;
 }
@@ -370,9 +457,11 @@ function photoLambertTerrain(THREE, kit, recipe, paved) {
 export function buildTerrain(THREE, track, q) {
   const xs = axis(WORLD.w, q.fine);
   const zs = axis(WORLD.h, q.fine);
+  const cu = (xs.length - 1) / CHUNK;
+  const cv = (zs.length - 1) / CHUNK;
   const nears = [];
   const wet = [];
-  const geo = gridMesh(THREE, xs, zs, (x, z) => {
+  const geo = gridMesh(THREE, xs, zs, chunkLevels(track, xs, zs, cu, cv), cu, cv, (x, z) => {
     const near = groundDistance(track, x, z);
     const [h, depth] = groundSample(track, x, z, near);
     nears.push(near);
@@ -427,7 +516,7 @@ export function buildTerrain(THREE, track, q) {
       } else {
         // 泥土：路邊被壓過的地、谷底的乾地；砂：水邊；濕：快碰到水的地方
         const dry = deco === 'valley' ? smooth(0.45, 0.7, fbm(x / 210, z / 210, 3, 441)) * 0.75 : smooth(0.62, 0.8, fbm(x / 260, z / 260, 3, 441)) * 0.5;
-        sand = deco === 'water' ? smooth(-120, -70, shore) * smooth(30, 16, h) : smooth(-50, -20, shore) * smooth(24, 12, h);
+        sand = deco === 'water' ? smooth(-240, -140, shore) * smooth(30, 16, h) : smooth(-100, -40, shore) * smooth(24, 12, h);
         dirt = Math.max(smooth(half + 46, half + 8, d), dry) * (1 - sand);
       }
       surf.set([dirt, sand, smooth(-6, -0.5, depth[i])], i * 3);

@@ -42,11 +42,11 @@ export const CONFIG = {
   trapRadius: 13,
   trapLife: 30,
   finishGrace: 30,
-  maxRaceTime: 600,
+  maxRaceTime: 900,
   trackWindow: 12,
   layerGap: 32, // 高度差超過這個值就算在不同層，碰不到彼此
   padSize: 34, // 加速帶的半徑
-  padBoost: 0.75,
+  padBoost: 1.6, // 加速帶的加速時間，踩一次能衝過一段長直線
   jumpSpeed: 170, // 低於這個速度衝上跳台飛不起來
   jumpLift: 175,
   gravity: 440,

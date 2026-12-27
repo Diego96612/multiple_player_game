@@ -5,7 +5,7 @@ import * as tex from './textures.js';
 import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
-import { facing, lodgeSites, millSites, plots, toRoad } from './sites.js';
+import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
@@ -146,13 +146,13 @@ export function buildBay(ctx) {
   monastery.rotation.y = abbey.angle;
 
   // 沙灘傘：素色布面
-  const beach = scatter(track, { seed: 600, count: 5000, clear: 46, test: (p) => p.s > -92 && p.s < -16 }).slice(0, fine ? 70 : 40)
+  const beach = scatter(track, { seed: 600, count: 20000, clear: 46, test: (p) => p.s > -184 && p.s < -32 }).slice(0, fine ? 70 : 45)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y), rot: p.k * 6 }));
   const cloth = [0xe8503a, 0x2d8fc4, 0xf2b632, 0x3fa39a];
   place(ctx, built('parasol', () => parasolKit(THREE)), beach, { tint: (_, i) => cloth[i % cloth.length], accent: () => 0xf6f1e4, name: 'parasols' });
 
   // 海灘木造商店
-  const shops = plots(track, { seed: 630, count: 1500, clear: 58, gap: 62, max: fine ? 26 : 13, test: (p) => p.y > 1040 && p.d < 170 && p.s < -40 })
+  const shops = plots(track, { seed: 630, count: 6000, clear: 58, gap: 62, max: fine ? 24 : 12, test: (p) => p.y > 2080 && p.d < 170 && p.s < -80 })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.05 }));
   place(ctx, built('shop', () => beachShopKit(THREE, { fine })), shops, { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' });
 
@@ -168,7 +168,7 @@ export function buildBay(ctx) {
     boats.push(b);
     return b;
   };
-  for (const [k, dock] of shoreSpots(track, { seed: 640, count: 3, gap: 420 }).entries()) {
+  for (const [k, dock] of shoreSpots(track, { seed: 640, count: 6, gap: 840 }).entries()) {
     const pier = object(ctx, built('pier', () => pierKit(THREE, { fine })), 'pier');
     pier.position.set(dock.x, WATER_LEVEL, dock.y);
     pier.rotation.y = dock.turn;
@@ -179,14 +179,14 @@ export function buildBay(ctx) {
       if (waterLine(track, x, z) < 14) continue;
       moor(kind ? boatGeo : fishGeo, x, z, dock.turn + Math.PI / 2 + (kind ? 0.1 : 0), kind ? 0.7 : 0.8);
     }
-    if (k > 1) break;
+    if (k > 3) break;
   }
 
   // 帆船：潟湖裡幾艘、外海幾艘，隨波搖晃
-  [[1180, 720, 0.4, 0.9], [1960, 830, 2.4, 1], [1340, 1070, 0.2, 0.8], [1660, 480, 1.4, 0.9], [620, 1840, 0.3, 1.5], [1480, 1900, 2.8, 1.7], [2280, 1860, 0.6, 1.4], [2950, 1990, 2.2, 1.7], [160, 1960, 1.0, 1.8]]
+  [[2360, 1440, 0.4, 0.9], [3920, 1660, 2.4, 1], [2680, 2140, 0.2, 0.8], [3320, 960, 1.4, 0.9], [1240, 3680, 0.3, 1.5], [2960, 3800, 2.8, 1.7], [4560, 3720, 0.6, 1.4], [5900, 3980, 2.2, 1.7], [320, 3920, 1.0, 1.8]]
     .filter(([x, z]) => waterLine(track, x, z) > 14 && trackDistance(track, x, z, 0).d > track.width / 2 + 40)
     .forEach(([x, z, rot, size], i) => moor(i % 3 === 2 ? fishGeo : boatGeo, x, z, rot, size, WATER_LEVEL - 2));
-  const ship = put(model.liner(THREE), 1500, 2720, 0.12, WATER_LEVEL - 4);
+  const ship = put(model.liner(THREE), 3000, 5440, 0.12, WATER_LEVEL - 4);
   ship.name = 'liner';
   tick.push((t) => {
     boats.forEach((b, i) => {
@@ -194,12 +194,12 @@ export function buildBay(ctx) {
       b.rotation.z = Math.sin(t * 0.8 + i) * 0.05;
       b.rotation.x = Math.sin(t * 0.9 + i * 1.7) * 0.04;
     });
-    ship.position.x = 1500 + Math.sin(t * 0.02) * 1400;
+    ship.position.x = 3000 + Math.sin(t * 0.02) * 2800;
   });
 
   // 海豚跳出水面
   const dolphinGeo = model.dolphin(THREE);
-  const pods = [[1000, 1960, 0], [1960, 1900, 2.1], [2560, 1880, 4], [1320, 760, 1.2]].map(([x, z, at]) => {
+  const pods = [[2000, 3920, 0], [3920, 3800, 2.1], [5120, 3760, 4], [2640, 1520, 1.2]].map(([x, z, at]) => {
     const m = put(dolphinGeo, x, z, 0, 0);
     m.castShadow = false;
     m.name = 'dolphin';
@@ -214,11 +214,11 @@ export function buildBay(ctx) {
   }));
 
   // 海鷗
-  const gulls = Array.from({ length: 16 }, (_, i) => {
+  const gulls = Array.from({ length: 32 }, (_, i) => {
     const m = new THREE.Mesh(model.gull(THREE), paintMat);
     m.name = 'gull';
     group.add(m);
-    return { m, x: 300 + rand(i, 640) * 2700, z: 400 + rand(i, 641) * 1300, r: 60 + rand(i, 642) * 120, h: 90 + rand(i, 643) * 90, w: 0.25 + rand(i, 644) * 0.25 };
+    return { m, x: 600 + rand(i, 640) * 5400, z: 800 + rand(i, 641) * 2600, r: 60 + rand(i, 642) * 120, h: 90 + rand(i, 643) * 90, w: 0.25 + rand(i, 644) * 0.25 };
   });
   tick.push((t) => gulls.forEach(({ m, x, z, r, h, w }, i) => {
     const a = t * w + i;
@@ -229,9 +229,11 @@ export function buildBay(ctx) {
 
   // 山坡上的地中海小鎮：三種房型，牆色與瓦色各有變化
   const homes = plots(track, {
-    seed: 620, count: 2600, clear: 58, gap: 72, max: fine ? 130 : 52, box: [-420, -520, WORLD.w + 420, WORLD.h - 150],
-    test: (p) => p.s < -110 && outside(p.x, p.y) < 430,
+    seed: 620, count: 10400, clear: 58, gap: 72, max: fine ? 240 : 80, box: [-840, -1040, WORLD.w + 840, WORLD.h - 300],
+    test: (p) => p.s < -220 && outside(p.x, p.y) < 860,
   }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.94 + p.k * 0.2 }));
+  // 精緻模型的棟數維持原本的上限，離路最近的那些才用，其餘用面數少的程式版
+  const close = nearestFew(homes, q.detail > 1 ? 130 : 52);
   for (const style of [0, 1, 2]) {
     const list = homes.filter((_, i) => i % 3 === style);
     const paint = {
@@ -239,24 +241,22 @@ export function buildBay(ctx) {
       accent: (p) => pick([0xffffff, 0xe6a48a, 0xd8825e, 0xf0b894], rand(Math.round(p.y), 4)),
       name: 'houses',
     };
-    // 中畫質（多人分割）只有路邊看得清楚的房子用精緻模型，遠處沿用面數少的版本
-    const close = (p) => q.detail > 1 || p.d < 200;
-    const plain = () => villaKit(THREE, style, { fine, night: mood.night });
+    const plain = (keen = fine) => villaKit(THREE, style, { fine: keen, night: mood.night });
     place(ctx, built(`villa${style}`, plain), list.filter(close), paint);
-    place(ctx, plain(), list.filter((p) => !close(p)), paint);
+    place(ctx, plain(false), list.filter((p) => !close(p)), paint);
   }
 
-  waterfall(ctx, [1500, 250], [1600, 250], 46);
-  buildBalloons(ctx, [[0xe8503a, 0xfff3dc], [0x2d8fc4, 0xf6d34a], [0x7a5fc4, 0xffe9b8]], [[900, -500, 430, 150], [2500, -520, 420, 130], [-400, 700, 390, 130], [1500, 1130, 330, 90], [3500, 900, 420, 140]]);
+  waterfall(ctx, [3000, 500], [3200, 500], 92);
+  buildBalloons(ctx, [[0xe8503a, 0xfff3dc], [0x2d8fc4, 0xf6d34a], [0x7a5fc4, 0xffe9b8]], [[1800, -1000, 430, 150], [5000, -1040, 420, 130], [-800, 1400, 390, 130], [3000, 2260, 330, 90], [7000, 1800, 420, 140]]);
 }
 
 /** 沿岸找幾個可以蓋碼頭的地方：靠水邊、離賽道夠遠；turn 是往水裡的方向 */
 function shoreSpots(track, { seed, count, gap }) {
   const { half } = trackInfo(track);
   const out = [];
-  for (let i = 0; i < 6000 && out.length < count; i++) {
-    const x = lerp(500, 2700, rand(i, seed));
-    const y = lerp(400, 1300, rand(i, seed + 1));
+  for (let i = 0; i < 24000 && out.length < count; i++) {
+    const x = lerp(1000, 5400, rand(i, seed));
+    const y = lerp(800, 2600, rand(i, seed + 1));
     const s = waterLine(track, x, y);
     if (s < -4 || s > 4) continue;
     if (trackDistance(track, x, y).d < half + 110) continue;
@@ -264,7 +264,7 @@ function shoreSpots(track, { seed, count, gap }) {
     const gx = waterLine(track, x + 8, y) - waterLine(track, x - 8, y);
     const gy = waterLine(track, x, y + 8) - waterLine(track, x, y - 8);
     const turn = Math.atan2(gx, gy);
-    const end = [x + Math.sin(turn) * 100, y + Math.cos(turn) * 100];
+    const end = [x + Math.sin(turn) * 200, y + Math.cos(turn) * 200];
     if (waterLine(track, ...end) < 16 || trackDistance(track, ...end).d < half + 40) continue;
     out.push({ x, y, turn });
   }
@@ -278,13 +278,13 @@ function boardwalk(ctx, centre, fine) {
   const { half } = trackInfo(track);
   const kit = new Kit(THREE);
   const ring = [];
-  const steps = 76;
+  const steps = 152;
   for (let i = 0; i < steps; i++) {
     const a = (i / steps) * Math.PI * 2;
-    let [lo, hi] = [40, 320];
+    let [lo, hi] = [80, 640];
     for (let k = 0; k < 14; k++) {
       const mid = (lo + hi) / 2;
-      if (waterLine(track, centre[0] + Math.cos(a) * mid, centre[1] + Math.sin(a) * mid) > -26) lo = mid;
+      if (waterLine(track, centre[0] + Math.cos(a) * mid, centre[1] + Math.sin(a) * mid) > -52) lo = mid;
       else hi = mid;
     }
     const x = centre[0] + Math.cos(a) * hi;
@@ -383,21 +383,21 @@ export function buildForest(ctx) {
   place(ctx, builtKit(THREE, fine, 'tent', () => tentKit(THREE)), tents, { tint: (p) => (p.angle > 1 ? 0x3f86a8 : 0xe2872f), accent: (p) => (p.angle > 1 ? 0x2a4a5a : 0x3a3d42), name: 'tent' });
 
   // 林間散落的小木屋與木屋群
-  const lodges = lodgeSites(track, fine ? 9 : 4);
+  const lodges = lodgeSites(track, fine ? 18 : 8);
   for (const style of [0, 2]) place(ctx, cabinKits[style], lodges.filter((p) => p.style === style), { name: 'cabins' });
 
   // 吊橋下的峽谷瀑布
-  waterfall(ctx, [1975, 330], [1885, 330], 60);
-  waterfall(ctx, [1690, 120], [1800, 120], 44);
+  waterfall(ctx, [3950, 660], [3770, 660], 120);
+  waterfall(ctx, [3380, 240], [3600, 240], 88);
 
   // 池塘邊的木棧道
-  boardwalk(ctx, [610, 880], fine);
+  boardwalk(ctx, [1220, 1760], fine);
 
   // 老水車磨坊：靠近水邊，水車面向水面
   const mills = [];
   const millKitA = builtKit(THREE, fine, 'mill', () => millKit(THREE, { fine }));
   const wheelKit = builtKit(THREE, fine, 'waterwheel', () => waterWheelKit(THREE));
-  for (const p of millSites(track, fine ? 3 : 2)) {
+  for (const p of millSites(track, fine ? 6 : 4)) {
     const turn = p.turn;
     const mill = object(ctx, millKitA, 'watermill');
     mill.position.set(p.x, groundHeight(track, p.x, p.y) - 2, p.y);
@@ -410,7 +410,7 @@ export function buildForest(ctx) {
   tick.push((t) => mills.forEach((m, i) => { m.wheel.rotation.z = -t * 0.7 + i; }));
 
   // 花田
-  const blooms = scatter(track, { seed: 670, count: 5200, clear: 31, test: (p) => p.d < 240 }).slice(0, fine ? 1300 : 500)
+  const blooms = scatter(track, { seed: 670, count: 20800, clear: 31, test: (p) => p.d < 240 }).slice(0, fine ? 2600 : 1000)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.3, size: 1.5 + p.k * 1.3, rot: p.k * 6 }));
   const petals = Array.from({ length: 5 }, (_, i) => ({ geo: new THREE.CircleGeometry(0.42, 4).rotateX(-Math.PI / 2 + 0.25), at: [Math.sin((i / 5) * Math.PI * 2) * 0.42, 1.95, Math.cos((i / 5) * Math.PI * 2) * 0.42], rot: [0, (i / 5) * Math.PI * 2, 0], color: 0xffffff }));
   const flower = model.mergeParts(THREE, [
@@ -422,7 +422,7 @@ export function buildForest(ctx) {
   group.add(instances(THREE, flower, bloomMat, blooms, { color: (p) => pick([0xff7a9c, 0xffd84d, 0xb58bff, 0xffffff, 0xff9a4d], rand(p.index, 671)), shadow: false, name: 'flowers' }));
 
   // 螢火蟲
-  const count = 240;
+  const count = 480;
   const pos = new Float32Array(count * 3);
   const base = Array.from({ length: count }, (_, i) => {
     const p = track.pts[Math.floor(rand(i, 690) * track.n)];
@@ -440,7 +440,7 @@ export function buildForest(ctx) {
     geo.attributes.position.needsUpdate = true;
   });
 
-  buildBalloons(ctx, [[0xd9482f, 0xf5c542], [0x4a8f6a, 0xf4ead2], [0x3f6fb0, 0xffffff]], [[2600, -300, 520, 150], [700, -500, 520, 140], [1300, 2100, 480, 150], [3500, 1200, 500, 140]]);
+  buildBalloons(ctx, [[0xd9482f, 0xf5c542], [0x4a8f6a, 0xf4ead2], [0x3f6fb0, 0xffffff]], [[5200, -600, 520, 150], [1400, -1000, 520, 140], [2600, 4200, 480, 150], [7000, 2400, 500, 140]]);
 }
 
 function buildBalloons(ctx, colors, spots) {
@@ -530,20 +530,20 @@ export function buildLantern(ctx) {
   }
 
   // 沿路的老街房屋：磚造民宅、半木構茶樓、騎樓街屋
-  const lots = plots(track, { seed: 850, count: 2600, clear: 58, gap: 78, max: fine ? 110 : 42, box: [-120, -120, WORLD.w + 120, WORLD.h + 120], test: (p) => p.d < 240 && !pts[p.index].wall })
+  const lots = plots(track, { seed: 850, count: 10400, clear: 58, gap: 78, max: fine ? 220 : 70, box: [-240, -240, WORLD.w + 240, WORLD.h + 240], test: (p) => p.d < 240 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.93 + p.k * 0.17 }));
   const palettes = [[0x9a5440, 0x8a4a38, 0xa65e46, 0x7c4234], [0xe4d8bc, 0xd8ccae, 0xd2c6b0, 0xdcd0b6], [0xd4c9b0, 0xb4bea8, 0xc8bca2, 0xc2c2b2]];
   // Blender 版的主色：第二種換成深色木頭，第三種是紅磚色系
   const modelPalettes = [palettes[0], [0x6a4630, 0x5a3a28, 0x74503a, 0x4e3324], [0xa65a42, 0x9a4e3a, 0xb0664a, 0x8e4836]];
+  // 精緻模型的棟數維持原本的上限，離路最近的那些才用，其餘用面數少的程式版
+  const close = nearestFew(lots, q.detail > 1 ? 110 : 42);
   for (const style of [0, 1, 2]) {
     const list = lots.filter((_, i) => i % 3 === style);
-    const plain = () => oldHouseKit(THREE, style, { fine, night: true });
-    // 中畫質（多人分割）只有路邊看得清楚的房子用精緻模型，遠處沿用面數少的版本
-    const close = (p) => q.detail > 1 || p.d < 200;
+    const plain = (keen = fine) => oldHouseKit(THREE, style, { fine: keen, night: true });
     const model = builtKit(THREE, fine, `oldhouse${style}`, () => null);
     if (model) {
       place(ctx, model, list.filter(close), { tint: (p) => pick(modelPalettes[style], p.k), name: 'teahouses' });
-      place(ctx, plain(), list.filter((p) => !close(p)), { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
+      place(ctx, plain(false), list.filter((p) => !close(p)), { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
     } else {
       place(ctx, plain(), list, { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
     }
@@ -580,7 +580,7 @@ export function buildLantern(ctx) {
   group.add(pools);
 
   // 滿天天燈，慢慢往上飄
-  const total = q.crowd < 1 ? 120 : 300;
+  const total = q.crowd < 1 ? 240 : 600;
   const sky = instances(THREE, model.skyLantern(THREE), glow, Array.from({ length: total }, () => ({ x: 0, y: 0 })), { shadow: false, name: 'sky-lanterns' });
   sky.frustumCulled = false;
   group.add(sky);
@@ -592,7 +592,7 @@ export function buildLantern(ctx) {
     for (let i = 0; i < total; i++) {
       const k = (rand(i, 860) + t * (0.004 + rand(i, 861) * 0.005)) % 1;
       const s = (0.7 + rand(i, 862) * 0.8) * smooth(0, 0.05, k) * smooth(1, 0.9, k);
-      at.set(lerp(-900, WORLD.w + 900, rand(i, 863)) + Math.sin(t * 0.2 + i) * 26 + k * 160, 130 + k * 760, lerp(-900, WORLD.h + 900, rand(i, 864)) + Math.cos(t * 0.17 + i) * 26);
+      at.set(lerp(-1800, WORLD.w + 1800, rand(i, 863)) + Math.sin(t * 0.2 + i) * 26 + k * 160, 130 + k * 760, lerp(-1800, WORLD.h + 1800, rand(i, 864)) + Math.cos(t * 0.17 + i) * 26);
       sky.setMatrixAt(i, m4.compose(at, rot, size.setScalar(s)));
     }
     sky.instanceMatrix.needsUpdate = true;
@@ -611,7 +611,7 @@ export function buildLantern(ctx) {
   }
   place(ctx, built('stone-lantern', () => stoneLanternKit(THREE)), stones, { name: 'stone-lanterns' });
 
-  waterfall(ctx, [1960, 860], [1880, 760], 40);
+  waterfall(ctx, [3920, 1720], [3760, 1520], 80);
 }
 
 /** 每隔一段路就有一道橫跨賽道的掛旗：兩根桅桿拉纜繩，掛三角旗和燈泡串（峽谷、森林用木桿，霓虹是鋼拱） */

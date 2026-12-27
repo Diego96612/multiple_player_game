@@ -82,14 +82,14 @@ test('立體交叉：霓虹高架從下層路面上方跨過去，可以用高�
 });
 
 test('水：海灣有潟湖和外海，森林和山城有池塘，霓虹沒有水', () => {
-  assert.ok(waterDepth(bay, 1300, 720) > 0);
-  assert.ok(waterDepth(bay, 1500, 2100) > 0);
-  assert.ok(groundHeight(bay, 1560, 720) > 0, '燈塔的小島在水面上');
-  assert.ok(waterDepth(forest, 610, 880) > 0);
-  assert.ok(waterDepth(lantern, 640, 1220) > 0);
-  assert.equal(groundHeight(neon, 960, 1000) <= 0, true);
-  assert.ok(waterLine(neon, 400, 450) < 0);
-  assert.equal(rideHeight(bay, 1300, 720), WATER_LEVEL - 2, '開進水裡只會沉一點');
+  assert.ok(waterDepth(bay, 2600, 1440) > 0);
+  assert.ok(waterDepth(bay, 3000, 4200) > 0);
+  assert.ok(groundHeight(bay, 3120, 1440) > 0, '燈塔的小島在水面上');
+  assert.ok(waterDepth(forest, 1220, 1760) > 0);
+  assert.ok(waterDepth(lantern, 1280, 2440) > 0);
+  assert.equal(groundHeight(neon, 1920, 2000) <= 0, true);
+  assert.ok(waterLine(neon, 800, 900) < 0);
+  assert.equal(rideHeight(bay, 2600, 1440), WATER_LEVEL - 2, '開進水裡只會沉一點');
 });
 
 test('海底隧道：最深的一段在水面下，入口引道沒有水淹進來', () => {
@@ -114,9 +114,9 @@ test('跳台斜面只在跳台前面墊高', () => {
 
 test('場外有山', () => {
   let peak = 0;
-  for (let x = -3000; x < 6200; x += 200) peak = Math.max(peak, groundHeight(forest, x, -2600));
+  for (let x = -3000; x < 9400; x += 200) peak = Math.max(peak, groundHeight(forest, x, -3200));
   assert.ok(peak > 250);
-  assert.equal(outside(800, 450), 0);
+  assert.equal(outside(1600, 900), 0);
   assert.equal(outside(-30, -40), 50);
 });
 
@@ -184,5 +184,5 @@ test('地面顏色都是正常數值，高山是白的', () => {
       }
     }
   }
-  assert.ok(Math.min(...groundColor(forest, 800, -2000, 900, { d: 2000, index: 0 }, 0.1)) > 200);
+  assert.ok(Math.min(...groundColor(forest, 1600, -4000, 900, { d: 4000, index: 0 }, 0.1)) > 200);
 });

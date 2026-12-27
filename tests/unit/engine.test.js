@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { barriers } from '../../public/games/kart/terrain.js';
-import { TRACKS, getTrack, nearestOnTrack, buildTrack, SAMPLE_SPACING, WORLD } from '../../public/games/kart/tracks.js';
+import { TRACKS, TRACK_DEFS, getTrack, nearestOnTrack, buildTrack, SAMPLE_SPACING, WORLD } from '../../public/games/kart/tracks.js';
 import {
   CONFIG, ITEMS, makeRng, angleDiff, pickItem, gridSlot, createRace, step, setInput, useItem,
   setConnected, standings, results, getKart, addLateKart, finishRace, botThink,
@@ -28,6 +28,46 @@ test('五條賽道都在畫面內、取樣間距接近 10px', () => {
       assert.ok(p.x > t.width / 2 - 10 && p.x < WORLD.w - t.width / 2 + 10, `${t.id} x=${p.x}`);
       assert.ok(p.y > t.width / 2 - 10 && p.y < WORLD.h - t.width / 2 + 10, `${t.id} y=${p.y}`);
       assert.ok(Math.abs(Math.hypot(p.nx, p.ny) - 1) < 1e-9);
+    }
+  }
+});
+
+test('五條賽道都放大成原本的兩倍長，圈數維持 3 圈', () => {
+  // 放大前的控制點折線長（WORLD 3200×1800 的版本），是四捨五入到整數的值，所以容許 1 的誤差
+  const BEFORE = { bay: 11721, forest: 9110, neon: 8692, lantern: 7674, valley: 8051 };
+  assert.equal(CONFIG.laps, 3);
+  for (const def of TRACK_DEFS) {
+    let line = 0;
+    for (let i = 0; i < def.points.length; i++) {
+      const a = def.points[i];
+      const b = def.points[(i + 1) % def.points.length];
+      line += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    assert.ok(line >= BEFORE[def.id] * 2 - 1, `${def.id} 控制點折線長只有 ${Math.round(line)}`);
+    // 取樣與磨圓會把彎道切掉約 0.2%，所以取樣後的長度比折線長略短
+    const track = getTrack(def.id);
+    assert.ok(track.length >= (BEFORE[def.id] * 2 - 1) * 0.995, `${def.id} 取樣後長度只有 ${Math.round(track.length)}`);
+    assert.ok(Math.abs(track.length / line - 1) < 0.005, `${def.id} 取樣後長度和折線長差太多`);
+  }
+});
+
+test('加長後電腦車手在五條賽道、三種 cc 都跑得完 3 圈', () => {
+  for (const track of TRACKS) {
+    for (const cc of [50, 150, 300]) {
+      const race = createRace({ track, players: P(2, true), cc, seed: 5 });
+      let steps = 0;
+      while (!race.ended && steps < 60 * CONFIG.maxRaceTime) {
+        step(race);
+        steps++;
+      }
+      assert.ok(race.ended, `${track.id} ${cc}cc 沒跑完`);
+      assert.ok(race.time < CONFIG.maxRaceTime, `${track.id} ${cc}cc 超過時間上限 ${race.time}`);
+      for (const k of race.karts) {
+        assert.equal(k.finished, true, `${track.id} ${cc}cc 有人沒完賽`);
+        assert.equal(k.lap, CONFIG.laps, `${track.id} ${cc}cc 圈數 ${k.lap}`);
+      }
+      // 名次要排得出來，而且沒有人被判定逆向卡住
+      assert.deepEqual(results(race).map((k) => k.place), [1, 2]);
     }
   }
 });
@@ -478,7 +518,8 @@ test('倒著跑不會增加圈數', () => {
 
 test('第一個人完賽後，剩下的人有時間限制', () => {
   const race = createRace({ track: TRACKS[0], players: [...P(1, true), { id: 50, name: '人', color: '#f00' }], laps: 1, seed: 2, config: { finishGrace: 2 } });
-  const ev = runSteps(race, 60 * 60);
+  // 一圈 2 萬 3 千多，電腦車手跑完一圈要一分半以上
+  const ev = runSteps(race, 60 * 150);
   assert.ok(race.ended);
   assert.ok(ev.some((e) => e.type === 'end'));
   const res = results(race);
@@ -494,7 +535,7 @@ test('斷線的玩家不擋比賽結束、輸入會被清空', () => {
   setInput(race, 50, { gas: true, steer: 1 });
   setConnected(race, 50, false);
   assert.deepEqual(getKart(race, 50).input, { steer: 0, gas: false, brake: false, drift: false });
-  runSteps(race, 60 * 60);
+  runSteps(race, 60 * 150);
   assert.ok(race.ended);
   setConnected(race, 50, true);
   assert.equal(getKart(race, 50).connected, true);
@@ -593,7 +634,9 @@ test('加速帶：開過去就加速，開旁邊沒有', () => {
     return { ev: runSteps(race, 2), k };
   };
   const on = run(pad.lane);
-  assert.ok(on.k.boostTime > 0);
+  // 加速時間要拉到設定值（1.6 秒），只扣掉這兩步的時間
+  assert.ok(on.k.boostTime > CONFIG.padBoost - 0.2, `boostTime=${on.k.boostTime}`);
+  assert.equal(CONFIG.padBoost, 1.6);
   assert.ok(on.ev.some((e) => e.type === 'boost' && e.level === 0));
   assert.equal(run(-pad.lane).k.boostTime, 0);
 });

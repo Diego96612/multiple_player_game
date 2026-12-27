@@ -7,7 +7,7 @@ import { animate, pick } from './parts.js';
 import { streetTrees } from './foliage.js';
 
 /** 路網的方向與原點：u 沿高架橋方向、v 沿地面斜線方向 */
-export const GRID = Object.freeze({ angle: 0.751, u0: 1998, v0: -375, reach: 1700 });
+export const GRID = Object.freeze({ angle: 0.751, u0: 3996, v0: -750, reach: 1700 });
 const C = Math.cos(GRID.angle);
 const S = Math.sin(GRID.angle);
 /** 世界座標 → 路網座標 */
@@ -31,8 +31,8 @@ export const halfWidth = (r) => r.median / 2 + r.lanes * r.lane + r.park;
 export const NIGHT = 0.8;
 /** 人行道、草地墊高多少（路緣石高度） */
 export const CURB = 1.6;
-const FAR = 560; // 離場地這麼遠一定碰不到賽道，不用逐點檢查
-const NEAR = 900; // 這個距離以內記下離賽道多遠，決定要不要做細緻模型
+const FAR = 1120; // 離場地這麼遠一定碰不到賽道，不用逐點檢查
+const NEAR = 1800; // 這個距離以內記下離賽道多遠，決定要不要做細緻模型
 const STEP = 16;
 
 /** 賽道中心線的環繞數：8 字的左右兩圈正負相反，用來判斷在哪一圈裡面 */
@@ -64,7 +64,7 @@ function gridLines(origin, lo, hi, seed, first) {
 }
 
 /** 市中心：[x, y, 影響半徑]，摩天樓集中在場地外圍，從賽道上看得到天際線 */
-const CORES = [[1500, -750, 1700], [4000, 1000, 1500], [1800, 2600, 1400], [-800, 700, 1300]];
+const CORES = [[3000, -1500, 3400], [8000, 2000, 3000], [3600, 5200, 2800], [-1600, 1400, 2600]];
 
 /** 每個位置的開發強度 0～1（越高樓越高） */
 export function density(x, y) {
@@ -751,8 +751,9 @@ export function buildStreets(ctx, plan, extra) {
   const { half, landmarks } = trackInfo(track);
   const { pts } = track;
   const fine = q.crowd === 1;
-  const keep = q.detail > 1 ? 1300 : q.pbr ? 1000 : 620; // 車流、行人、街道家具只放在這個範圍內
-  const nearTrack = (x, z) => outside(x, z) < keep;
+  // 車流、行人、街道家具只放在賽道附近：場地放大後，光看「離場地多遠」會把整片市區都算進來
+  const keep = q.detail > 1 ? 1300 : q.pbr ? 1000 : 520;
+  const nearTrack = (x, z) => outside(x, z) < keep && trackDistance(track, x, z).d < keep;
   /** 高的東西（路燈、樹）不能在高架橋底下 */
   const underDeck = (x, z) => {
     if (outside(x, z) > FAR) return false;

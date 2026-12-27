@@ -48,7 +48,9 @@ test('五條賽道、三種畫質都能建出完整場景，每台車一個模�
   }
 });
 
-test('畫質越低三角形越少，手機每條賽道都在 50 萬以內', () => {
+// 一圈拉長成兩倍後，路邊的東西（地面網格、路燈、輪胎牆、房子）本來就跟著變兩倍，
+// 手機畫質的上限從 50 萬放寬到 80 萬（實測最多的是霓虹高架 73.1 萬）
+test('畫質越低三角形越少，手機每條賽道都在 80 萬以內', () => {
   const count = (track, quality) => {
     let sum = 0;
     const world = worldOf(track, quality);
@@ -61,7 +63,7 @@ test('畫質越低三角形越少，手機每條賽道都在 50 萬以內', () =
   };
   for (const track of TRACKS) {
     const low = count(track, 'low');
-    assert.ok(low < 500_000, `${track.id} 手機 ${low}`);
+    assert.ok(low < 800_000, `${track.id} 手機 ${low}`);
   }
   const mid = count(TRACKS[0], 'mid');
   assert.ok(count(TRACKS[0], 'low') < mid && mid < count(TRACKS[0], 'high') * 0.8);
@@ -124,7 +126,8 @@ test('場內的樹 2D 與 3D 位置一致', () => {
     const found = names(worldOf(track));
     const spots = new Set();
     const m = new THREE.Matrix4();
-    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks']) {
+    // 離路 420 以外的樹用遠景的平面樹（沒有樹幹網格），位置一樣要對得上
+    for (const name of ['pine-trunks', 'leaf-trunks', 'palm-trunks', 'pine-far', 'leaf-far', 'palm-far', 'cherry-far']) {
       for (const inst of found.get(name) ?? []) {
         for (let i = 0; i < inst.count; i++) {
           inst.getMatrixAt(i, m);
