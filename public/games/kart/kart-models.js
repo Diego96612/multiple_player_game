@@ -684,7 +684,10 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   const detailMesh = new THREE.Mesh(detailGeo, solid);
   detailMesh.name = 'kart-detail';
   // 四個輪子共用一個幾何、一次畫完；位置每幀由 rollWheels 更新
-  const wheels = new THREE.InstancedMesh(wheelFor(THREE, clean.tyre, low), solid, 4);
+  // 精細版：模型檔裡的鍛造輪胎（胎面花紋是真的溝，半徑跟 WHEEL.r 一樣）；手機版維持 car-wheels.js 的簡化輪子
+  const wheels = low
+    ? new THREE.InstancedMesh(wheelFor(THREE, clean.tyre, low), solid, 4)
+    : new THREE.InstancedMesh(forgedGeometry(THREE, quality, `tyre-${clean.tyre}`), metalMaterial(THREE, 0x1c1c1f), 4);
   wheels.name = 'kart-wheels';
   body.add(paintMesh, detailMesh, wheels);
   // 精細版：一體鍛造的輪圈（四輪共用、跟著輪胎轉）和鑄鐵鑄鋁引擎

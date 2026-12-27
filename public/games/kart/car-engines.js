@@ -87,7 +87,7 @@ function runners(d, u, o) {
       for (let i = 0; i < n; i++) {
         const z = (i + 0.5 - n / 2) * pitch;
         const pts = [[u.cx + s * 0.5, y1, z], [u.cx + s * xe * 0.55, y1 + 0.4, z], [u.cx + s * (xe + 0.05), cy + 0.5, z], [u.cx + s * (xe + 0.35), cy - 0.1, z]];
-        pipe(d, color, pts, (t) => r * (1.15 - 0.3 * t), sides, 5);
+        pipe(d, color, pts, (t) => r * (1.15 - 0.3 * t), Math.max(12, sides), 10); // 歧管：12 段截面、沿路徑 10 段，彎得平順
       }
     }
   });
@@ -102,7 +102,7 @@ function ends(d, u, len, belt = true) {
   const zp = len / 2 + 0.8;
   const pulleys = [[cx - 1.4, y0 + 2.9, 0.9], [cx + 1.5, y0 + 3, 0.7], [cx, y0 + 1.6, 0.8]];
   d.as('metal', () => {
-    for (const [x, y, r] of pulleys) d.cyl(STEEL, r, r, 0.5, [x, y, zp], [Math.PI / 2, 0, 0], 10);
+    for (const [x, y, r] of pulleys) d.cyl(STEEL, r, r, 0.5, [x, y, zp], [Math.PI / 2, 0, 0], 32);
   });
   d.as('rubber', () => {
     for (let i = 0; i < 3; i++) {
@@ -114,7 +114,7 @@ function ends(d, u, len, belt = true) {
 
 /** 橡膠軟管：從 a 繞過 b 接到 c */
 function hose(d, color, pts, r = 0.25) {
-  d.as('rubber', () => pipe(d, color, pts, r, 5, 6));
+  d.as('rubber', () => pipe(d, color, pts, r, 12, 10));
 }
 
 /** 手機版：地板＋兩個頭蓋＋幾塊代表色，一台引擎 ≤ 100 三角形 */
@@ -186,16 +186,16 @@ export const ENGINES = {
         for (let i = 0; i < 3; i++) d.cyl(0x15161a, 0.45, 0.45, 0.5, [cx - len / 2 + 1.4 + i * 1.85, y0 + 3.3, s * hz], undefined, 6);
       });
       d.as('metal', () => {
-        for (let i = 0; i < 3; i++) pipe(d, 0x6f7886, [[cx - len / 2 + 0.7 + i * 1.8, y0 + 1.8, s * (hz + 1.8)], [cx - len / 2 + 0.2 + i * 1.8, y0 + 1.2, s * (hz + 2.1)], [u.x0 + 0.5 + i * 0.6, y0 + 1.1, s * (hz + 2.0)]], 0.28, 5, 4);
+        for (let i = 0; i < 3; i++) pipe(d, 0x6f7886, [[cx - len / 2 + 0.7 + i * 1.8, y0 + 1.8, s * (hz + 1.8)], [cx - len / 2 + 0.2 + i * 1.8, y0 + 1.2, s * (hz + 2.1)], [u.x0 + 0.5 + i * 0.6, y0 + 1.1, s * (hz + 2.0)]], 0.28, 12, 8);
       });
     }
     d.as('carbon', () => {
-      revolve(d, 0x59606c, [[2.7, 0], [2.7, 0.8], [2.4, 1.2], [1.2, 1.35], [0, 1.35]], 18, [cx, u.top - 1.35, 0]); // 圓形空濾蓋
+      revolve(d, 0x59606c, [[2.7, 0], [2.7, 0.8], [2.4, 1.2], [1.2, 1.35], [0, 1.35]], 32, [cx, u.top - 1.35, 0]); // 圓形空濾蓋
     });
     d.as('metal', () => {
-      revolve(d, 0xe3e7ed, [[2.75, 0.35], [2.78, 0.8], [2.55, 1.05]], 18, [cx, u.top - 1.35, 0]); // 空濾邊圈
-      revolve(d, 0xcfd4db, [[0.9, 1.34], [0.9, 1.55], [0, 1.6]], 10, [cx, u.top - 1.35, 0]);
-      for (const s of [-1, 1]) pipe(d, SILVER, [[cx, u.top - 1.6, s * 2.5], [cx, u.top - 1.9, s * 3.2], [cx, y0 + 3.2, s * (hz - 0.3)]], 0.45, 6, 4); // 進氣導管
+      revolve(d, 0xe3e7ed, [[2.75, 0.35], [2.78, 0.8], [2.55, 1.05]], 32, [cx, u.top - 1.35, 0]); // 空濾邊圈
+      revolve(d, 0xcfd4db, [[0.9, 1.34], [0.9, 1.55], [0, 1.6]], 32, [cx, u.top - 1.35, 0]);
+      for (const s of [-1, 1]) pipe(d, SILVER, [[cx, u.top - 1.6, s * 2.5], [cx, u.top - 1.9, s * 3.2], [cx, y0 + 3.2, s * (hz - 0.3)]], 0.45, 12, 8); // 進氣導管
     });
     // 側邊風扇與皮帶
     d.as('metal', () => d.cyl(0x2a2d33, 1.5, 1.5, 0.5, [cx + 1.6, y0 + 2.6, -W + 1.3], [Math.PI / 2, 0, 0], 12));
@@ -247,9 +247,9 @@ export const ENGINES = {
       for (const s of [-1, 1]) {
         for (let i = 0; i < 5; i++) {
           const p = [u.cx + s * 1.15, base0, (i - 2) * 2.2];
-          revolve(d, CHROME, [[0.55, 0], [0.55, 0.5], [0.62, 1], [0.8, 1.5], [1.02, 1.9], [1.08, 2.08]], 10, p);
-          revolve(d, CHROME, [[1.0, 2.08], [0.78, 1.85], [0.55, 1.55]], 10, p); // 喇叭口內側
-          revolve(d, 0x15161a, [[0.55, 1.55], [0, 1.5]], 10, p);
+          revolve(d, CHROME, [[0.55, 0], [0.55, 0.5], [0.62, 1], [0.8, 1.5], [1.02, 1.9], [1.08, 2.08]], 20, p);
+          revolve(d, CHROME, [[1.08, 2.08], [1.0, 2.1], [0.78, 1.87], [0.55, 1.57]], 20, p); // 喇叭口內側（口緣很薄）
+          revolve(d, 0x15161a, [[0.55, 1.55], [0, 1.5]], 20, p);
         }
       }
     });
@@ -288,12 +288,17 @@ export const ENGINES = {
         revolve(d, 0xc3c9d1, [[0.95, -0.55], [0.95, 0.1], [0.55, 0.7], [0.5, 1.2], [0.35, 1.2]], 10, [tx, ty, z]); // 壓縮機進氣錐
         revolve(d, 0x15161a, [[0.5, 1.2], [0, 1.0]], 8, [tx, ty, z]);
         // 燒藍排氣管：從缸排端面接到渦輪入口
-        for (const k of [-1, 1]) pipe(d, 0x4260c8, [[u.cx + k * 2.7, u.y0 + 3.0, 4.1 * s], [u.cx + k * 2.2, u.y0 + 3.3, 4.8 * s], [tx + k * 0.8, ty + 0.4, z - 0.6 * s]], 0.26, 6, 4);
+        for (const k of [-1, 1]) pipe(d, 0x4260c8, [[u.cx + k * 2.7, u.y0 + 3.0, 4.1 * s], [u.cx + k * 2.2, u.y0 + 3.3, 4.8 * s], [tx + k * 0.8, ty + 0.4, z - 0.6 * s]], 0.26, 12, 8);
       });
       // 銀色中冷管：從渦輪出口繞過頭蓋接到中央進氣室
       d.as('metal', () => {
-        pipe(d, SILVER, [[tx + 1.2, ty + 0.9, z - 0.8 * s], [tx + 1.8, u.top - 0.3, 3.9 * s], [u.cx + 0.3, u.top - 0.5, 2.6 * s]], 0.55, 8, 7);
-        for (const t of [0.25, 0.7]) d.cyl(0xe4e8ee, 0.62, 0.62, 0.35, [tx + 1.8 - 0.8 * t, u.top - 0.4 + t * 0, (3.9 - 1.3 * t) * s], [Math.PI / 2, 0, 0], 8);
+        // 中冷管：沿一條平滑的二次曲線掃掠，整段一根彎管（彎角不會折出尖角）
+        const [q0, q1, q2] = [[tx + 1.2, ty + 0.9, z - 0.8 * s], [tx + 1.8, u.top - 0.3, 3.9 * s], [u.cx + 0.3, u.top - 0.5, 2.6 * s]];
+        const bend = Array.from({ length: 9 }, (_, i) => {
+          const t = i / 8;
+          return [0, 1, 2].map((k) => (1 - t) ** 2 * q0[k] + 2 * t * (1 - t) * q1[k] + t * t * q2[k]);
+        });
+        pipe(d, SILVER, bend, 0.55, 12, 20);
       });
     }
     d.as('metal', () => sweep(d, SILVER, [-1, 1].map((e) => ({ p: [u.cx + 0.2, u.top - 0.65, e * 2.2], u: [1, 0, 0], v: [0, 1, 0], a: 1.2, b: 0.65 })), 8, { cap: true, e: 3 })); // 中央進氣室

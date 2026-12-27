@@ -306,7 +306,7 @@ def main():
                 data = json.load(f)
             C.reset()
             body = Car(data).build()
-            meshes = {car: C.export([body], rays=14 if tier == "high" else 8)}
+            meshes = {car: C.export([body], rays=14 if tier == "high" else 8, wear_angle=40, wear_low=3.2)}
             if tier == "low":
                 meshes[car]["wear"] = [0] * len(meshes[car]["mat"])  # 粗網格每個頂點都算凸邊，磨損會變成滿車雜點
             if tier == "high":

@@ -26,7 +26,7 @@ test('匯出給 Blender 的資料：車身切面、零件、輪圈與引擎都�
   const parts = read('parts.json');
   assert.equal(Object.keys(parts.tyres).length, 6);
   assert.equal(Object.keys(parts.engines).length, 6);
-  for (const list of Object.values(parts.engines)) assert.ok(list.length > 20 && list.every((p) => p.mat >= 0 && p.mat < 17));
+  for (const list of Object.values(parts.engines)) assert.ok(list.length > 20 && list.every((p) => p.mat >= 0 && p.mat < 18));
 });
 
 test('顏色對應到材質：引擎代表色用烤漆那一格，其他分成鋼、鑄鐵、碳纖維', () => {

@@ -49,7 +49,7 @@ test('userData 有車身、輪子、排氣口、火焰、護盾、名牌高度�
   assert.ok(buildKart(THREE).userData.body, '沒給參數也能建');
 });
 
-test('面數：鑄造車身精細版 26,000、手機 1,100 以內；其他零件手機 1,700、精細版 24,000 以內（含隱藏的特效）', () => {
+test('面數：鑄造車身精細版 26,000、手機 1,100 以內；其他零件手機 1,700、精細版（輪圈與引擎另計）24,000 以內（含隱藏的特效）', () => {
   const rest = (root, visible) => total(root, visible) - triangles(named(root, 'kart-paint'));
   for (const option of optionsOf('body')) {
     assert.ok(triangles(named(kart({ body: option.id }), 'kart-paint')) <= 26000, `${option.id} 精細車身`);
@@ -58,13 +58,15 @@ test('面數：鑄造車身精細版 26,000、手機 1,100 以內；其他零件
   const low = heaviest('low');
   const high = heaviest('high');
   assert.ok(rest(low, true) <= 1700, `low ${rest(low, true)}`);
-  assert.ok(rest(high) - triangles(named(high, 'kart-glass')) <= 24000, `high ${rest(high)}`);
+  // 輪圈和引擎有自己的上限（每顆輪子 9,000、引擎 16,000，見最後一個測試），這裡只算其他零件
+  const others = rest(high) - triangles(named(high, 'kart-glass')) - triangles(named(high, 'kart-rims')) - triangles(named(high, 'kart-engine'));
+  assert.ok(others <= 24000, `high ${others}`);
   assert.ok(total(kart({}, 'low')) < total(kart()));
 });
 
-test('鑄造模型檔：存在、精細版 ≤ 4 MB、手機版 ≤ 300 KB，五台車都有車身與玻璃，材質編號都在表裡', async () => {
+test('鑄造模型檔：存在、精細版 ≤ 4.5 MB、手機版 ≤ 300 KB，五台車都有車身與玻璃，材質編號都在表裡', async () => {
   const url = (tier) => new URL(`../../public/games/kart/models/${FORGE_FILES[tier]}`, import.meta.url);
-  assert.ok(fs.statSync(url('high')).size <= 4 * 1024 * 1024);
+  assert.ok(fs.statSync(url('high')).size <= 4.5 * 1024 * 1024);
   assert.ok(fs.statSync(url('low')).size <= 300 * 1024);
   const high = await loadForged('high');
   const low = await loadForged('low');
@@ -313,15 +315,26 @@ test('噴射火焰：點火伸出來，熄火時慢慢縮回去再消失', () =>
   assert.ok(flame.scale.x < full, '迷你加速比較短');
 });
 
-test('六種輪圈、六種引擎都是各自不同的鑄造網格，輪圈跟著輪子轉', () => {
-  for (const [slot, name, limit] of [['tyre', 'kart-rims', 2700 * 4], ['engine', 'kart-engine', 6000]]) {
+test('六種輪圈、六種引擎都是各自不同的鑄造網格，輪圈跟著輪子轉；每顆輪子（胎＋圈＋碟）≤ 9,000、引擎 ≤ 16,000', async () => {
+  const high = await loadForged('high');
+  for (const [slot, name, limit] of [['tyre', 'kart-rims', 9000], ['engine', 'kart-engine', 16000]]) {
     const seen = new Set();
     for (const option of optionsOf(slot)) {
       const m = named(kart({ [slot]: option.id }), name);
-      assert.ok(triangles(m) <= limit, `${option.id} ${triangles(m)} 面`);
+      // 輪圈是四輪共用的 InstancedMesh，換算成一顆；再加上模型檔裡同款的鍛造輪胎
+      const one = slot === 'tyre' ? triangles(m) / 4 + high[`tyre-${option.id}`].index.length / 3 : triangles(m);
+      assert.ok(one <= limit, `${option.id} ${one} 面`);
       seen.add(m.geometry);
     }
     assert.equal(seen.size, optionsOf(slot).length);
+  }
+  // 引擎代表色是縐紋烤漆，不是車身亮面烤漆；材質表有這一格
+  assert.ok(FORGE_MATERIALS.length > MAT.wrinkle);
+  const v8 = high['eng-v8'];
+  assert.ok(Array.from({ length: v8.count }, (_, i) => v8.surf[i * 4]).includes(MAT.wrinkle), 'V8 頭蓋是縐紋烤漆');
+  for (const option of optionsOf('tyre')) {
+    const t = high[`tyre-${option.id}`];
+    assert.ok(t.index.length / 3 > 2000 && Array.from({ length: t.count }, (_, i) => t.surf[i * 4]).every((id) => id === MAT.rubber), `${option.id} 鍛造輪胎`);
   }
   const root = kart();
   const at = (i) => {

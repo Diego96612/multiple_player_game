@@ -303,9 +303,9 @@ npm start
   - `scenery-models.js`：載入 Blender 建好的場景模型（`models/signs.bin`：五條賽道的跨路大門、起終點龍門架（含橫幅字）、路邊看板架，以及一個字一塊的字牌，字牌樣式是自己設計的，大門和架子的外形參考實景照片，照片沒有放進專案；`models/bay.bin`：海灣的房子、小店、陽傘、碼頭、燈塔、修道院；`models/lantern.bin`：天燈山城的老街房屋三款、寺廟、寶塔、涼亭、石燈籠、燈籠柱；`models/valley.bin`：裂谷峭壁的礦場、營地、繩索吊橋和天然石拱；`models/trees.bin`：森林的小木屋三款、瞭望樹屋、帳篷、水車磨坊、木棧道和吊橋塔；`models/citysigns.bin`：霓虹高架的店家招牌 48 個、停車場燈箱、飯店屋頂大字、音樂廳與車站名牌；`models/neon.bin`：摩天輪、音樂廳、電視塔、捷運站與列車。造型參考實景照片，沒有使用任何照片或商標；手機仍用程式拼的版本，面數較少）
   - `strokes-data.js`：畫布用的筆畫資料（自動產生，來源是 `tools/blender/strokes.py`），LED 廣告和平面版招牌用它畫字
   - `sign-text.js`：大門、廣告、橫幅、店家招牌、LED 廣告、音樂廳與車站名稱的唯一來源，遊戲和建模工具共用。招牌文字不使用字型檔，每個字的筆畫（中心線）定在 `tools/blender/strokes.py`，`lettering.py` 再照筆畫做成立體筆刷或霓虹燈管。改文字後要跑 `npm run forge`，用到新的字要先在 `strokes.py` 補筆畫，否則建模會報錯說缺哪個字。只有高、中畫質用 Blender 版，手機和模型載入失敗時用畫布字
-  - `forged.js`：載入建好的車身、輪圈、引擎模型（`models/cars.bin` 精細版、`cars-low.bin` 手機版）與材質編號表
+  - `forged.js`：載入建好的車身、輪胎、輪圈、引擎模型（`models/cars.bin` 精細版、`cars-low.bin` 手機版）與材質編號表
   - `car-metal.js`：鑄造車身的金屬材質：金屬烤漆＋清漆、髮絲紋鋼、鑄鐵、拋光鋼、碳纖維，加程式算的攝影棚反射；手機是 Lambert 加假反光
-  - `car-wheels.js`：六種輪胎輪圈、碟盤和卡鉗
+  - `car-wheels.js`：卡鉗，以及手機低畫質用的輪胎、輪圈和碟盤（精細版的輪胎輪圈在 `models/cars.bin`）
   - `car-engines.js`：六種引擎和排氣尾管
   - `gear-view.js`：電腦上選角色和配備時的 3D 預覽，所有人共用一個 WebGL
   - `item-models.js`：道具的 3D 造型，還有跟著車子跑的特效

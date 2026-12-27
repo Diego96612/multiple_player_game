@@ -234,24 +234,31 @@ function lowWheel(d, t, r, h) {
   });
 }
 
-/** 卡鉗：固定在車身上，跨在碟盤後上方；圓角的鉗身加一條橫跨碟盤的橋（車身 detail 幾何） */
+/** 卡鉗：固定在車身上（不跟著輪子轉），沿碟盤外緣的弧形本體、兩道補強肋、外側三顆活塞凸起（對側也三顆，共六活塞）、一條油管
+ * 外側面在 h-2.1 以內，不會和輪轂、輻條重疊 */
 export function calipers(d, id) {
   const t = TYRES[id];
   if (d.low) return;
   const r = WHEEL.r * t.rim;
   const zc = t.w / 2 - DISC_IN;
   const a = Math.PI * 0.72;
-  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const k = r - 0.95; // 本體中心離輪軸多遠：跨在碟盤外緣
   for (const x of [WHEEL.front, WHEEL.rear]) {
     for (const side of [-1, 1]) {
-      const centre = (k) => [x + c * k, WHEEL.r + s * k, side * (WHEEL.z + zc)];
-      const body = [[r - 0.9, 2.0, 2.4], [r - 1.7, 2.5, 2.5], [r - 2.5, 2.3, 2.3]];
-      const st = body.map(([k, w, b]) => ({ p: centre(k), u: [-s, c, 0], v: [0, 0, 1], a: w / 2, b }));
-      d.as('plastic', () => {
-        sweep(d, t.caliper, st, 8, { cap: true, e: 3 });
-        // 鉗身外側的黑色排氣螺絲和一條銀色油管接頭
-        d.cyl(0x2a2c31, 0.28, 0.28, 0.7, centre(r - 0.7).map((v, k) => (k === 2 ? v + side * 2.6 : v)), [Math.PI / 2, 0, 0], 6);
+      const at = (ang, rad, dz) => [x + Math.cos(ang) * rad, WHEEL.r + Math.sin(ang) * rad, side * (WHEEL.z + zc + dz)];
+      const radial = (ang) => [Math.cos(ang), Math.sin(ang), 0];
+      const arc = (span, n, rad, dz, ha, hb) => Array.from({ length: n + 1 }, (_, j) => {
+        const ang = a - span + (2 * span * j) / n;
+        return { p: at(ang, rad, dz), u: radial(ang), v: [0, 0, 1], a: ha, b: hb };
       });
+      d.as('plastic', () => {
+        sweep(d, t.caliper, arc(0.4, 6, k, 0, 0.32, 0.9), 10, { cap: true, e: 4 }); // 弧形本體
+        for (const dr of [-0.2, 0.2]) sweep(d, t.caliper, arc(0.34, 6, k + dr, 0.9, 0.06, 0.12), 6, { cap: true, e: 2 }); // 兩道補強肋
+        for (const off of [-0.22, 0, 0.22]) d.cyl(t.caliper, 0.2, 0.22, 0.24, at(a + off, k, 0.95), [Math.PI / 2, 0, 0], 12); // 活塞凸起
+        d.cyl(0x2a2c31, 0.1, 0.1, 0.4, at(a - 0.36, k + 0.22, 0.6), [Math.PI / 2, 0, 0], 8); // 排氣螺絲
+      });
+      // 油管：從卡鉗上緣接出來，往車內走
+      d.as('rubber', () => pipe(d, 0x1d1e22, [at(a + 0.4, k + 0.1, -0.2), at(a + 0.55, k + 0.35, -1.0), at(a + 0.6, k + 0.25, -2.2)], 0.09, 8, 8));
     }
   }
 }

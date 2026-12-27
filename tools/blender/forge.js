@@ -30,9 +30,11 @@ function findBlender() {
   return 'blender';
 }
 
-// --scene=lantern,signs 只重建這幾個場景模型，不動車子；其他參數是車身名稱（試做用，模型檔裡就只有這幾台）
+// --scene=lantern,signs 只重建這幾個場景模型，不動車子；--cars 只重建車子、輪子和引擎，不動場景；
+// 其他參數是車身名稱（試做用，模型檔裡就只有這幾台）
 const sceneArg = process.argv.find((a) => a.startsWith('--scene='));
-const scenes = sceneArg ? sceneArg.slice(8).split(',') : SCENES;
+const carsOnly = process.argv.includes('--cars');
+const scenes = sceneArg ? sceneArg.slice(8).split(',') : carsOnly ? [] : SCENES;
 for (const s of scenes) if (!SCENES.includes(s)) throw new Error(`沒有「${s}」這個場景，可用的有：${SCENES.join('、')}`);
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'kart-forge-'));

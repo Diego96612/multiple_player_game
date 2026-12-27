@@ -5,11 +5,15 @@
 ```bash
 npm run forge              # 全部重建（約 2 分鐘）
 npm run forge -- --scene=lantern   # 只重建一個場景（bay、signs、lantern、valley、trees、citysigns、neon，可用逗號隔開），不動車子
+npm run forge -- --cars    # 只重建車子、輪子和引擎，不動場景模型
 node tools/blender/stroke-data.js  # 只重新產生畫布用的筆畫資料 public/games/kart/strokes-data.js（不需要 Blender）
 npm run forge f458 nsx     # 只重建指定的車身時，其他車身不會保留，發布前請跑全部
 node tools/blender/preview.js out.png            # 五台車總覽（用遊戲本身的材質）
 node tools/blender/preview.js out.png high f458  # 單車特寫
 node tools/blender/preview.js out.png high parts # 六種輪圈、六種引擎
+node tools/blender/preview.js out.png high wheels        # 六種輪子特寫（斜前方，用鍛造輪胎）；wheels-back 看背面的碟盤，wheels-front 正面
+node tools/blender/preview.js out.png high wheels:rally  # 只看一款輪子，整張圖
+node tools/blender/preview.js out.png high engines       # 六種引擎特寫
 node tools/blender/preview-scene.js public/games/kart/models/lantern.bin out.png temple:440:50 oldhouse1:210:48:30:0.2:6a4630   # 場景模型
 node tools/blender/preview-glyphs.js out.png 牙科診所眼鏡   # 招牌字筆畫檢查圖：右邊放同樣大小的對照字，最下面一排縮到 24px 看遠處；GLYPH_CELL=300 放大，不給字就畫全部，缺字會標紅框
 node tools/blender/preview-scene.js out.json out.png sign-u0:100:28:0:0 sign-l0:78:4.5:0:0   # 招牌正面：直式看的高度 28、距離 100 才會整塊入鏡
@@ -22,7 +26,12 @@ node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road"
 
 1. `dump.js`：把 `car-bodies.js`、`car-wheels.js`、`car-engines.js` 的尺寸匯出成 JSON。
 2. `cars.py`：切面放樣成一片曲面，零件用布林接上，燈和進氣口挖出燈殼、凹槽，再倒角、算法線與遮蔽。
-3. `parts.py`：輪圈（桶身、外唇、輻條、輪轂融成一塊）與引擎。
+3. `parts.py`：輪圈、碟盤、輪胎與引擎。
+   - 輪圈：外唇 64 段，唇內壁有三層車削階梯；每支輻條在 Python 裡直接產生規則四邊形網格（圓角梯形斷面、沿長度 9～14 段，法線由斷面算出，不做布林、倒角或簡化），兩端埋進輪轂和筒壁、圓滑變寬，正面有一道柔和的稜線；螺帽、氣嘴、配重塊各自是獨立的小零件；六款是五組雙輻 Y 形、單螺帽中鎖、渦輪葉片、十根 V 形細輻、越野六輻＋鎖胎環螺絲、甩尾深唇五輻。根部互相重疊的 Y 形和 V 形輻條不做布林（布林會把重疊處切碎），各自是封閉實體。螺帽、氣嘴、配重塊一起做；後面的打孔通風碟盤（`rim-*` 網格的一部分）剛好包住 `car-wheels.js` 那片碟盤。
+   - 輪胎 `tyre-*`（精細版遊戲裡用這個，手機版還是 `car-wheels.js` 的簡化輪子）：不經過 Blender 的法線平均，直接產生規則的「斷面×圓周」四邊形網格（一圈 64 格），法線由斷面解析算出，胎壁完全平滑、只有一道同心細紋；花紋是整格往內推（街胎、雨胎、甩尾胎的斜溝則是胎面 96 格、經線依寬度位置偏移，每隔一條經線往內推，一圈 48 道連續斜線），溝壁另外做成獨立頂點的牆面，溝邊是硬的、排列整齊（街胎三條不對稱直溝＋肩部細縫、光頭胎完全平滑、鍛造款半熱熔大塊、雨胎 V 形導水溝、甩尾款斜溝）；越野胎是平滑胎體加上根部外擴、頂面倒角的胎塊（中央人字交錯、胎肩方塊延伸到胎壁）。半徑和 `WHEEL.r` 一樣，碰撞與離地高度不變。卡鉗在 `car-wheels.js` 的 `calipers`（弧形本體、兩道補強肋、六活塞、油管，固定在車身上不跟著轉）。
+   - 引擎：照 `car-engines.js` 的零件融成鑄件，再補氣門蓋散熱肋、螺栓凸台、加油蓋、管夾、隔熱層、撐桿車削接頭、渦輪漸縮螺旋蝸殼、八喉（V10 是十喉）喇叭口濾網、馬達散熱環和高壓線接頭。引擎代表色用縐紋烤漆（材質 17 `wrinkle`）。
+   - 面數上限：每顆輪子（胎＋圈＋碟）9,000、引擎 16,000；超過就不倒角，不做事後簡化（簡化會壓出三角形陰影）。
+   - 磨損（頂點的第三格）：只記在夠銳利的凸稜上，車身另外加上側裙下緣、進氣口下緣；著色器只讓它近看時出現細細一道磨亮。
 4. `strokes.py`：約 220 個字（中文、A–Z、0–9、`·`、`.`）的筆畫（中心線），部件共用（宀、言旁、金旁、飠、足旁、亻、扌……），每個字自己定義，不使用任何字型檔。用到新字要先在這裡補筆畫，否則會報錯說缺哪個字。
 5. `lettering.py`：照 `strokes.py` 的筆畫，在 Blender 裡做成立體筆刷或霓虹燈管。
 6. `signs.py`：五條賽道的大門、龍門架（含橫幅字）、看板架，以及一個字一塊的字牌。海灣是彩色衝浪板、森林是圓木切片、天燈山城是紅燈籠、裂谷是粗木板烙印字、霓虹是圓形燈牌。字牌樣式是自己設計的；大門和架子的外形參考實景照片，照片沒有放進專案。文字內容來自 `public/games/kart/sign-text.js`，尺寸由 `forge.js` 依賽道算出；共用工具在 `scene_common.py`。

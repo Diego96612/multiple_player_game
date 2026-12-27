@@ -43,15 +43,25 @@ vObjN = normal;`;
 const PICK = `
 int fId = int( vSurf.x * 255.0 + 0.5 );
 vec4 fProp = uMatProp[ 0 ];
-vec3 fCol = diffuseColor.rgb;
+vec3 fPaint = diffuseColor.rgb;
+vec3 fCol = fPaint;
 for ( int i = 1; i < ${COUNT}; i ++ ) if ( i == fId ) { fProp = uMatProp[ i ]; fCol = uMatColor[ i ]; }
 vec3 fN = abs( normalize( vObjN ) );
 float fGrain = fNoise( vObj * 7.0 );
 float fWear = 0.0;
+// 磨亮只在近看時出現：離車三公尺（約 37 單位）以外幾乎看不到
+float fNear = 1.0 - 0.85 * smoothstep( 22.0, 48.0, length( vViewPosition ) );
 if ( fId == ${MAT.paint} ) {
-  // 鋼板邊緣、摺線的亮邊磨損：雜訊決定哪裡磨掉
-  fWear = smoothstep( 0.75, 0.95, vSurf.z * ( 0.5 + 0.7 * fNoise( vObj * 2.3 ) ) ) * 0.8;
-  fCol = mix( fCol, vec3( 0.62, 0.63, 0.65 ), fWear );
+  // 只有最銳利的凸稜、進氣口和側裙下緣（建模時寫進 vSurf.z）有細細一道磨亮，不是白粉
+  fWear = smoothstep( 0.55, 1.0, vSurf.z ) * ( 0.55 + 0.45 * fNoise( vObj * 3.1 ) ) * fNear;
+  fCol = mix( fCol, vec3( 0.66, 0.67, 0.69 ), fWear * 0.32 );
+  // 金屬漆的細顆粒：極淡的亮暗
+  fCol *= 0.985 + 0.03 * fHash( floor( vObj * 55.0 ) );
+} else if ( fId == ${MAT.wrinkle} ) {
+  // 縐紋烤漆：顏色跟著引擎代表色，細碎的明暗起伏；只有銳利的稜線磨出一點點鋁色
+  fCol = fPaint * ( 0.82 + 0.22 * fNoise( vObj * 16.0 ) );
+  fWear = smoothstep( 0.7, 1.0, vSurf.z ) * fNear * 0.5;
+  fCol = mix( fCol, vec3( 0.6, 0.61, 0.62 ), fWear * 0.45 );
 } else if ( fId == ${MAT.cast} ) {
   fCol *= 0.75 + 0.5 * fGrain;
 } else if ( fId == ${MAT.brushed} ) {
@@ -86,19 +96,23 @@ export function metalMaterial(THREE, color) {
   roughnessFactor = fProp.x;
   if ( fId == ${MAT.brushed} ) roughnessFactor *= 0.7 + 0.6 * fNoise( vec3( vObj.x * 0.8, vObj.y * 40.0, vObj.z * 40.0 ) );
   if ( fId == ${MAT.cast} ) roughnessFactor = 0.5 + 0.25 * fGrain;
-  if ( fId == ${MAT.paint} ) roughnessFactor = mix( roughnessFactor, 0.4, fWear );`)
+  if ( fId == ${MAT.paint} ) roughnessFactor = mix( roughnessFactor, 0.16, fWear );
+  if ( fId == ${MAT.wrinkle} ) roughnessFactor = mix( 0.5 + 0.2 * fNoise( vObj * 23.0 ), 0.3, fWear );`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = fProp.y;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   // 烤漆：金屬片閃光；髮絲紋：法線沿刷紋方向抖一點
   if ( fId == ${MAT.paint} ) {
-    float h = fHash( floor( vObj * 40.0 ) );
-    normal = normalize( normal + ( vec3( fract( h * 13.1 ), fract( h * 71.7 ), fract( h * 37.3 ) ) - 0.5 ) * 0.02 );
+    float h = fHash( floor( vObj * 55.0 ) );
+    normal = normalize( normal + ( vec3( fract( h * 13.1 ), fract( h * 71.7 ), fract( h * 37.3 ) ) - 0.5 ) * 0.014 );
+  } else if ( fId == ${MAT.wrinkle} ) {
+    vec3 q = vObj * 21.0;
+    normal = normalize( normal + ( vec3( fNoise( q ), fNoise( q + 7.3 ), fNoise( q + 3.1 ) ) - 0.5 ) * 0.35 );
   } else if ( fId == ${MAT.brushed} ) {
     normal = normalize( normal + vec3( 0.0, fNoise( vec3( vObj.x * 0.5, vObj.y * 80.0, vObj.z * 80.0 ) ) - 0.5, 0.0 ) * 0.08 );
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += fCol * fProp.z;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-  material.clearcoat = fId == ${MAT.paint} ? 1.0 - fWear : 0.0;`)
+  material.clearcoat = fId == ${MAT.paint} ? 1.0 - fWear * 0.6 : 0.0;`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
   {
     // 攝影棚反射疊在場景環境圖上，亮度跟著場景的環境光走（夜晚自然變暗）

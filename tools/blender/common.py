@@ -11,7 +11,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-MAT_COUNT = 17
+MAT_COUNT = 18
 _materials = []
 
 
@@ -166,8 +166,12 @@ def finish(ob, bevel=0.0, angle=35.0, sharp=42.0):
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
-def export(obs, rays=14, extra_occluders=()):
-    """一個或多個物件合成一份網格資料：位置、法線、材質、遮蔽、磨損、索引。"""
+def export(obs, rays=14, extra_occluders=(), wear_angle=28.0, wear_low=None):
+    """一個或多個物件合成一份網格資料：位置、法線、材質、遮蔽、磨損、索引。
+
+    磨損只記在夠銳利的凸稜上（wear_angle 度以上）；wear_low 是車身的高度上限，
+    比它低的凸稜（側裙下緣）和進氣口下緣即使沒那麼銳利也算，磨損值依稜線角度漸強。
+    """
     verts, tris = [], []
     for ob in list(obs) + list(extra_occluders):
         base = len(verts)
@@ -204,10 +208,21 @@ def export(obs, rays=14, extra_occluders=()):
         bm = bmesh.new()
         bm.from_mesh(me)
         bm.verts.ensure_lookup_table()
-        convex = set()
+        convex = {}
         for e in bm.edges:
-            if len(e.link_faces) == 2 and e.is_convex and e.calc_face_angle(0) > math.radians(28):
-                convex.update(v.index for v in e.verts)
+            if len(e.link_faces) != 2 or not e.is_convex:
+                continue
+            ang = math.degrees(e.calc_face_angle(0))
+            limit = wear_angle
+            if wear_low is not None:
+                low = all(v.co.y < wear_low for v in e.verts)
+                intake = any(f.material_index == 14 for f in e.link_faces) and any(f.normal.y > 0.5 for f in e.link_faces)
+                if low or intake:
+                    limit = min(limit, 30.0)
+            if ang > limit:
+                k = min(1.0, 0.45 + 0.55 * (ang - limit) / 35.0)
+                for v in e.verts:
+                    convex[v.index] = max(convex.get(v.index, 0), k)
         bm.free()
         normals = me.corner_normals
         for poly in me.polygons:
@@ -223,7 +238,7 @@ def export(obs, rays=14, extra_occluders=()):
                     nor.extend(round(c, 4) for c in n)
                     mat.append(poly.material_index)
                     ao.append(occlusion(co, n))
-                    wear.append(255 if vi in convex else 0)
+                    wear.append(int(255 * convex.get(vi, 0)))
                 index.append(i)
     return {"pos": pos, "nor": nor, "mat": mat, "ao": ao, "wear": wear, "index": index}
 
