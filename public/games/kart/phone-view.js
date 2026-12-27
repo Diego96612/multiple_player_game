@@ -2,6 +2,7 @@
 import { getTrack } from './tracks.js';
 import { makeBoxes, makeCoins, angleDiff } from './engine.js';
 import { decodeSnapshot } from './net.js';
+import { loadForged } from './forged.js';
 import {
   cameraFor, createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera,
 } from './scene3d.js';
@@ -41,6 +42,7 @@ export function smoothKarts(snapKarts, shown, ahead, blend) {
  */
 export async function createPhoneView({ canvas, trackId, players, myId, cc = 150 }) {
   const THREE = await import('/vendor/three/three.module.js');
+  await loadForged('low'); // 鑄造的車身模型（失敗會丟出清楚的錯誤，呼叫端退回純手把）
   const track = getTrack(trackId);
   const boxes = makeBoxes(track);
   const coins = makeCoins(track);

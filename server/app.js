@@ -22,6 +22,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.bin': 'application/octet-stream',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
 };

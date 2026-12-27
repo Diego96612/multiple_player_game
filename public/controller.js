@@ -96,6 +96,7 @@ function stopPhoneView() {
 /** 手機畫面模式：在手把按鈕後面畫自己的第三人稱 3D 畫面 */
 async function startPhoneView(d) {
   stopPhoneView();
+  $('view3dError').hidden = true;
   if (d.view !== 'phone' || !state.me) return;
   $('padView').classList.add('view3d');
   const token = phoneViewToken;
@@ -108,8 +109,10 @@ async function startPhoneView(d) {
     phoneView = v;
     state.view3d = v.stats;
   } catch (err) {
-    // 手機不支援 WebGL 就退回純手把，看電視玩
+    // 手機不支援 WebGL、或車子模型下載失敗，就退回純手把看電視玩，並寫出原因
     console.warn('3D 畫面無法啟動', err);
+    $('view3dError').textContent = `3D 畫面無法啟動，請看電視玩。原因：${err.message}`;
+    $('view3dError').hidden = false;
     $('padView').classList.remove('view3d');
   }
 }

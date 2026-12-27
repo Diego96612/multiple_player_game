@@ -74,3 +74,22 @@ test('第三人稱：隊長選「手機畫面」，每支手機畫自己的 3D �
   assert.deepEqual(errors, []);
   for (const p of [screen, a, b]) await p.context().close();
 });
+
+test('車子模型下載失敗：電視改看全場畫面，手機寫出原因、手把照常能用', async () => {
+  const broken = (page) => page.route('**/models/*.bin', (r) => r.fulfill({ status: 404, body: '' }));
+  const logs = [];
+  const screen = await openScreen('', async (page) => {
+    await broken(page);
+    page.on('console', (m) => m.type() === 'error' && logs.push(m.text()));
+  });
+  const url = await scanQr(screen);
+  const a = await openPhone(url, '斷線甲', 'Pixel 7 landscape', broken);
+  await startRace(screen, [a]);
+  await screen.waitForFunction(() => window.__party.game?.mode === 'phone');
+  assert.ok(logs.some((t) => t.includes('車子模型下載失敗')), logs.join('\n'));
+  await a.waitForSelector('#view3dError:not([hidden])');
+  assert.match(await a.textContent('#view3dError'), /車子模型下載失敗（404）/);
+  assert.ok(await a.isVisible('[data-key="right"]'));
+  assert.deepEqual(errors, []);
+  for (const p of [screen, a]) await p.context().close();
+});

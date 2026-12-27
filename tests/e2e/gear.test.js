@@ -17,7 +17,7 @@ before(async () => {
   app = createApp({ port: 0, host: '127.0.0.1', screenGraceMs: 5000 });
   const port = await app.start();
   base = `http://127.0.0.1:${port}`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
 });
 
 after(async () => {

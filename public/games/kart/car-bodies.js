@@ -1,4 +1,5 @@
-// 五台敞篷超跑的車身：沿車長方向一排橫切面放樣成曲面，再加燈、進氣口、擴散器等零件（不含任何廠徽或文字）
+// 五台敞篷超跑的車身尺寸：沿車長方向一排橫切面，加上燈、進氣口、擴散器等零件（不含任何廠徽或文字）
+// 這裡只描述形狀，實際的曲面由 tools/blender 建成模型檔
 // 車頭朝 +x，y 向上，z 向右；p 是車身色的零件收集器，d 是其他顏色的零件收集器（kart-models.js 的 builder），
 // d.glass 是精細版的透明玻璃收集器（手機是 null）
 
@@ -76,8 +77,8 @@ const cr = (a, b, c, d, t) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 *
 const BASE_CREASES = [2, 3, 4, 8];
 
 /**
- * 放樣車身。keys 依 x 由車尾排到車頭；回傳查詢車身表面的函式，方便貼零件
- * facet 是稜角車身（每個面平的法線、切面不加密）
+ * 車身切面。keys 依 x 由車尾排到車頭；回傳查詢車身表面的函式，方便貼零件
+ * facet 是稜角車身（切面不加密）
  * @param {any} p 車身色
  * @param {any} d 其他顏色
  * @param {{keys:object[], skirt?:number|null, fender?:number, waist?:number, sharp?:number[], rear?:number|null, front?:number|null, facet?:boolean}} spec
@@ -87,25 +88,6 @@ function loft(p, d, spec) {
   const pts = keys.map(section);
   const low = p.low;
   const fine = !low && !spec.facet;
-  // 取樣位置：關鍵切面＋輪拱附近加密＋太長的空隙補點
-  const xs = keys.map((k) => k.x);
-  for (const wx of [WHEEL.front, WHEEL.rear]) {
-    const n = low ? 2 : fine ? 16 : 6;
-    for (let i = 0; i <= n; i++) xs.push(wx - ARCH * Math.cos((i / n) * Math.PI));
-  }
-  xs.sort((a, b) => a - b);
-  const gap = low ? 7 : fine ? 0.75 : 2.6;
-  const all = [];
-  for (const x of xs) {
-    if (x < keys[0].x || x > keys[keys.length - 1].x) continue;
-    const prev = all[all.length - 1];
-    if (prev != null && x - prev < (low ? 0.7 : 0.2)) continue;
-    if (prev != null && x - prev > gap) {
-      const n = Math.ceil((x - prev) / gap);
-      for (let i = 1; i < n; i++) all.push(prev + ((x - prev) * i) / n);
-    }
-    all.push(x);
-  }
   const keyAt = (x) => {
     let k = 0;
     while (k < keys.length - 2 && keys[k + 1].x <= x) k++;
@@ -143,7 +125,7 @@ function loft(p, d, spec) {
     if (a > 0) tuck(out);
     return out;
   };
-  // 精細版每條帶子中間再插一點（特徵線兩側用直線外插，才不會把摺線磨圓）
+  // 手機版只取摺線上的幾個點；精細版每條帶子中間再插一點（特徵線兩側用直線外插，才不會把摺線磨圓）
   const creases = new Set([...BASE_CREASES, ...(spec.sharp ?? []), 9, 10]);
   const J = low ? [2, 3, 4, 6, 8, 9, 10, 12].map((o) => ({ o, base: true }))
     : Array.from({ length: fine ? 25 : 13 }, (_, k) => (fine ? { o: k >> 1, base: k % 2 === 0 } : { o: k, base: true }));
@@ -162,7 +144,6 @@ function loft(p, d, spec) {
     }
     return out;
   };
-  const rings = all.map((x) => refine(at(x)));
   const wellOf = (xa, xb) => {
     const k = keyAt((xa + xb) / 2);
     return keys[k].well?.[2] ?? keys[k + 1].well?.[2] ?? null;
@@ -174,75 +155,13 @@ function loft(p, d, spec) {
     if (j >= 9 && well != null) return well;
     return null;
   };
-  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const norm = (a) => {
-    const l = Math.hypot(...a) || 1;
-    return [a[0] / l, a[1] / l, a[2] / l];
-  };
-  /** 第 i 個切面第 j 點、在帶子 s 上的法線（特徵線處只看同一條帶子） */
-  const normalAt = (i, j, s, wellNow) => {
-    const r = rings[i];
-    const { o, base } = J[j];
-    const crease = j === 0 || (base && (BASE_CREASES.includes(o) || (spec.sharp ?? []).includes(o) || (wellNow && (o === 9 || o === 10))));
-    const q = (jj) => (jj >= N ? [-r[N - 2][0], r[N - 2][1]] : r[jj]);
-    const [a, b] = crease ? (s === j ? [r[j], r[j + 1]] : [r[j - 1], r[j]]) : [q(j - 1), q(j + 1)];
-    const tp = [0, b[1] - a[1], b[0] - a[0]];
-    const i0 = Math.max(0, i - 1);
-    const i1 = Math.min(rings.length - 1, i + 1);
-    const tx = sub([all[i1], rings[i1][j][1], rings[i1][j][0]], [all[i0], rings[i0][j][1], rings[i0][j][0]]);
-    if (Math.hypot(...tp) < 1e-6) return [all[i] > 0 ? 1 : -1, 0, 0];
-    return norm(cross(tx, tp));
-  };
-  const tris = new Map(); // 顏色 → [位置, 法線]
-  const push = (color, a, b, c, na, nb, nc) => {
-    if (!tris.has(color)) tris.set(color, [[], []]);
-    const [pos, nor] = tris.get(color);
-    const f = cross(sub(b, a), sub(c, a));
-    if (Math.hypot(...f) < 1e-9) return;
-    const avg = [na[0] + nb[0] + nc[0], na[1] + nb[1] + nc[1], na[2] + nb[2] + nc[2]];
-    if (f[0] * avg[0] + f[1] * avg[1] + f[2] * avg[2] < 0) [b, c] = [c, b];
-    if (spec.facet) {
-      const fn = norm(cross(sub(b, a), sub(c, a)));
-      na = nb = nc = fn;
-    } else if (f[0] * avg[0] + f[1] * avg[1] + f[2] * avg[2] < 0) [nb, nc] = [nc, nb];
-    pos.push(...a, ...b, ...c);
-    nor.push(...na, ...nb, ...nc);
-  };
-  for (let i = 0; i < rings.length - 1; i++) {
-    const well = wellOf(all[i], all[i + 1]);
-    for (let j = 0; j < N - 1; j++) {
-      const color = strip(J[j].o, well);
-      const n = [normalAt(i, j, j, !!well), normalAt(i + 1, j, j, !!well), normalAt(i + 1, j + 1, j, !!well), normalAt(i, j + 1, j, !!well)];
-      for (const side of [1, -1]) {
-        const v = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([ii, jj]) => [all[ii], rings[ii][jj][1], rings[ii][jj][0] * side]);
-        const m = n.map((q) => [q[0], q[1], q[2] * side]);
-        // 四邊形沿較短的對角線切，曲面上的反光才不會碎
-        const d02 = Math.hypot(...sub(v[0], v[2]));
-        const d13 = Math.hypot(...sub(v[1], v[3]));
-        if (d02 <= d13) {
-          push(color, v[0], v[1], v[2], m[0], m[1], m[2]);
-          push(color, v[0], v[2], v[3], m[0], m[2], m[3]);
-        } else {
-          push(color, v[0], v[1], v[3], m[0], m[1], m[3]);
-          push(color, v[1], v[2], v[3], m[1], m[2], m[3]);
-        }
-      }
-    }
-  }
-  // 頭尾封口：從切面中心扇形展開
-  for (const [i, dir, color] of [[0, -1, spec.rear], [rings.length - 1, 1, spec.front]]) {
-    const r = rings[i];
-    const x = all[i];
-    const cy = (r[0][1] + r[N - 1][1]) / 2;
-    const nn = [dir, 0, 0];
-    for (const side of [1, -1]) {
-      for (let j = 0; j < N - 1; j++) {
-        push(color === undefined ? null : color, [x, cy, 0], [x, r[j][1], r[j][0] * side], [x, r[j + 1][1], r[j + 1][0] * side], nn, nn, nn);
-      }
-    }
-  }
-  for (const [color, [pos, nor]] of tris) (color == null ? p : d).raw(color, pos, nor);
+  // 建模工具（tools/blender）：交出切面函式，車身曲面在 Blender 裡放樣
+  p.forge({ at: (x) => refine(at(x)), from: keys[0].x, to: keys[keys.length - 1].x, colorOf: (x, edge) => strip(J[Math.min(edge, N - 1)].o, wellOf(x, x)), rear: spec.rear, front: spec.front });
+  return surface(p, at);
+}
+
+/** 車身表面查詢（貼零件用）：at 是切面函式 */
+function surface(p, at) {
   const body = {
     at,
     /** 車頂表面高度（z 處） */
@@ -430,6 +349,7 @@ const splitter = (d, x, w, y = 2.1) => d.as('carbon', () => d.box(CARBON, [3.4, 
 
 /** 表面上的一條縫線（引擎蓋縫、車門縫），沿著 pts 一段一段貼上去 */
 function seam(d, pts, wid = 0.13) {
+  if (d.groove) return d.groove(pts);
   const tris = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const [a, b] = [pts[i], pts[i + 1]];
@@ -448,7 +368,7 @@ function topLine(d, b, x0, z0, x1, z1, n = 18) {
   for (let i = 0; i <= n; i++) {
     const x = lerp(x0, x1, i / n);
     const z = lerp(z0, z1, i / n);
-    pts.push([x, b.top(x, z) + 0.1, z]);
+    pts.push([x, b.top(x, z) + (d.groove ? -0.1 : 0.1), z]);
   }
   seam(d, pts);
 }
@@ -459,8 +379,9 @@ function sideLine(d, b, x, y0, y1, s, lean = 0) {
   for (let i = 0; i <= 4; i++) {
     const y = lerp(y0, y1, i / 4);
     const xx = x + lean * (i / 4);
-    pts.push([xx, y, (b.side(xx, y) + 0.05) * s]);
+    pts.push([xx, y, (b.side(xx, y) + (d.groove ? -0.1 : 0.05)) * s]);
   }
+  if (d.groove) return d.groove(pts);
   const tris = [];
   for (let i = 0; i < pts.length - 1; i++) {
     const [a, c] = [pts[i], pts[i + 1]];

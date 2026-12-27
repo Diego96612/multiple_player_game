@@ -45,7 +45,7 @@ export function setupParty() {
     app = createApp({ port: 0, host: '127.0.0.1', screenGraceMs: 2000 });
     const port = await app.start();
     party.base = `http://127.0.0.1:${port}`;
-    party.browser = await chromium.launch();
+    party.browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
   });
 
   after(async () => {
@@ -53,19 +53,21 @@ export function setupParty() {
     await app?.stop();
   });
 
-  party.openScreen = async (query = '') => {
+  party.openScreen = async (query = '', setup) => {
     const ctx = await party.browser.newContext({ viewport: { width: 1600, height: 900 } });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => party.errors.push(`screen: ${e.message}`));
+    await setup?.(page);
     await page.goto(`${party.base}/${query}`);
     await page.waitForFunction(() => window.__party?.code);
     return page;
   };
 
-  party.openPhone = async (url, name, device = 'Pixel 7') => {
+  party.openPhone = async (url, name, device = 'Pixel 7', setup) => {
     const ctx = await party.browser.newContext({ ...devices[device] });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => party.errors.push(`${name}: ${e.message}`));
+    await setup?.(page);
     await page.goto(url);
     await page.fill('#nameInput', name);
     await page.click('#joinBtn');

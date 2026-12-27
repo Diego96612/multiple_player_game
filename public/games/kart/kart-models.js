@@ -1,9 +1,11 @@
-// 超跑、引擎、輪子和角色的 3D 模型：全部用程式產生的曲面和基本形狀合併，不需要任何外部檔案
-// 車頭朝 +x，y 向上。一台車平常 4 個繪圖呼叫：車身色、其他零件、四個輪子（同一個 InstancedMesh）、影子；精細版多一個玻璃
+// 超跑、引擎、輪子和角色的 3D 模型：車身、精細版輪圈和引擎是 Blender 建好的網格（models/*.bin），其他用程式產生的形狀合併
+// 車頭朝 +x，y 向上。一台車平常 4 個繪圖呼叫：鑄造車身、其他零件、四個輪子（同一個 InstancedMesh）、影子；精細版多一個玻璃
 import { cleanLoadout } from './loadout.js';
 import { BODIES, WHEEL } from './car-bodies.js';
 import { calipers, TYRES, wheelParts } from './car-wheels.js';
 import { ENGINES, exhaust } from './car-engines.js';
+import { forgedGeometry } from './forged.js';
+import { metalLowMaterial, metalMaterial } from './car-metal.js';
 
 // 同一組配備和畫質共用幾何；dispose 只會釋放顯示卡上的副本，下次畫會自動重傳
 // 快取有上限（最久沒用的先丟），選車時怎麼換記憶體都不會一直長；輪子只有 6 種，另外快取
@@ -11,7 +13,6 @@ import { ENGINES, exhaust } from './car-engines.js';
 export const CACHE_LIMIT = Object.freeze({ low: 64, high: 24 });
 const cache = { low: new Map(), high: new Map() };
 const wheelCache = new Map();
-const shellCache = new Map();
 const effects = new Map(); // 特效幾何依畫質與排氣口間距，種類很少
 export const cacheSize = () => ({ low: cache.low.size, high: cache.high.size });
 
@@ -31,7 +32,7 @@ const SURFACES = {
 const GLASS = 0x3fe0ff;
 
 /** 收集零件，最後合併成一個幾何。color 給 null 表示用玩家顏色（不寫頂點顏色） */
-function builder(THREE, low) {
+export function builder(THREE, low) {
   const parts = [];
   const matrix = (pos, rot, scale) => new THREE.Matrix4().compose(
     new THREE.Vector3(...pos),
@@ -376,34 +377,10 @@ const CHARS = {
   },
 };
 
-/** 車身＋引擎＋卡鉗＋角色合併成兩個幾何（車身色、其他） */
-/** 車身的幾何（5 種 × 2 種畫質，不會長大）：曲面算起來最久，換引擎、輪胎、角色時直接沿用 */
-function shellFor(THREE, id, low) {
-  const key = `${id}|${low}`;
-  if (!shellCache.has(key)) {
-    const paint = builder(THREE, low);
-    const detail = builder(THREE, low);
-    const glass = low ? null : builder(THREE, low);
-    detail.glass = glass;
-    BODIES[id].build(paint, detail);
-    shellCache.set(key, { paint: paint.build(), detail: detail.build(), glass: glass && glass.build() });
-  }
-  return shellCache.get(key);
-}
+/** 引擎的代表色（模型裡「烤漆」材質的部分用這個顏色） */
+const ENGINE_ACCENT = { v8: 0xd02a20, v10: 0xc43a2a, turbo: 0xb9753a, hybrid: 0x1f4fa8 };
 
-/** 把兩個欄位相同的幾何接成一個 */
-function joined(THREE, a, b) {
-  const out = new THREE.BufferGeometry();
-  for (const [name, { array, itemSize }] of Object.entries(a.attributes)) {
-    const all = new Float32Array(array.length + b.attributes[name].array.length);
-    all.set(array);
-    all.set(b.attributes[name].array, array.length);
-    out.setAttribute(name, new THREE.BufferAttribute(all, itemSize));
-  }
-  return out;
-}
-
-/** 零件的幾何：車身的零件＋引擎＋卡鉗＋角色 */
+/** 零件的幾何：排氣＋卡鉗＋角色，手機版再加引擎（車身是鑄造的，另外一個網格） */
 function geometriesFor(THREE, loadout, low) {
   const kind = low ? 'low' : 'high';
   const store = cache[kind];
@@ -415,15 +392,14 @@ function geometriesFor(THREE, loadout, low) {
     return found;
   }
   const car = BODIES[loadout.body];
-  const shell = shellFor(THREE, loadout.body, low);
   const detail = builder(THREE, low);
-  ENGINES[loadout.engine](detail, car.bay);
+  if (low) ENGINES[loadout.engine](detail, car.bay); // 精細版引擎是鑄造網格，另外一個 mesh
   exhaust(detail, car.exhaust, loadout.engine);
   calipers(detail, loadout.tyre);
   detail.kind = 'fabric';
   detail.xf = seated(THREE);
   CHARS[loadout.char](detail);
-  found = joined(THREE, shell.detail, detail.build());
+  found = detail.build();
   store.set(key, found);
   while (store.size > CACHE_LIMIT[kind]) {
     const [oldest, geo] = store.entries().next().value;
@@ -467,8 +443,10 @@ function placeWheels(root) {
     e.set(0, (s > 0 ? 0 : Math.PI) - (front ? u.steer * STEER : 0), s > 0 ? -u.spin : u.spin, 'YXZ');
     m.compose(new THREE.Vector3(x, WHEEL.r, s * WHEEL.z), q.setFromEuler(e), one);
     u.wheels.setMatrixAt(i, m);
+    u.rims?.setMatrixAt(i, m);
   });
   u.wheels.instanceMatrix.needsUpdate = true;
+  if (u.rims) u.rims.instanceMatrix.needsUpdate = true;
 }
 
 /**
@@ -673,28 +651,6 @@ function glowMaterial(THREE) {
   return lowMaterial;
 }
 
-/** 精細版車漆：金屬片閃光（法線依位置小小亂跳）＋平滑的透明漆層 */
-function paintMaterial(THREE, color) {
-  // 玩家顏色偏亮，陽光加上漆面反光會泛白，車漆用深一點、飽和一點的同色
-  const deep = new THREE.Color(color);
-  const { h, s, l } = deep.getHSL({}, THREE.SRGBColorSpace);
-  if (s > 0.15) deep.setHSL(h, Math.min(1, s * 1.1), l * 0.82, THREE.SRGBColorSpace);
-  const m = new THREE.MeshPhysicalMaterial({ color: deep, side: THREE.DoubleSide, roughness: 0.34, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.04 });
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFlake;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlake = position;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFlake;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-  vec3 flakeCell = floor( vFlake * 45.0 );
-  float flakeHash = fract( sin( dot( flakeCell, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
-  normal = normalize( normal + ( vec3( fract( flakeHash * 13.1 ), fract( flakeHash * 71.7 ), fract( flakeHash * 37.3 ) ) - 0.5 ) * 0.018 );`);
-  };
-  m.customProgramCacheKey = () => 'kart-paint';
-  return m;
-}
-
 /**
  * 組一台車
  * @param {any} THREE
@@ -704,7 +660,7 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   const low = quality === 'low';
   const clean = cleanLoadout(loadout);
   const car = BODIES[clean.body];
-  const geo = { ...shellFor(THREE, clean.body, low), detail: geometriesFor(THREE, clean, low) };
+  const detailGeo = geometriesFor(THREE, clean, low);
   // 火焰對準排氣口：中央排氣一道、左右排氣各一道（成對的尾管取中間）
   const tips = car.exhaust.tips;
   const zs = car.exhaust.center ? [0] : [-1, 1].map((s) => {
@@ -716,21 +672,37 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   const body = new THREE.Group();
   root.add(body);
 
-  // 只有車身色的材質每台獨立（斷線時要變半透明）
-  // 精細版：車漆是帶金屬片與透明漆層的物理材質，其他零件依頂點裡的粗糙度、金屬度、自發光反射場景的環境圖；手機用簡單的材質
-  const paint = low ? new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }) : paintMaterial(THREE, color);
+  // 車身：鑄造網格＋依材質編號分色的金屬材質，每台獨立（玩家顏色、斷線時要變半透明）
+  // 玩家顏色偏亮，金屬烤漆在陽光下會泛白，用深一點、飽和一點的同色
+  const deep = new THREE.Color(color);
+  const { h, s, l } = deep.getHSL({}, THREE.SRGBColorSpace);
+  if (s > 0.15) deep.setHSL(h, Math.min(1, s * 1.1), l * 0.82, THREE.SRGBColorSpace);
+  const paint = low ? metalLowMaterial(THREE, deep) : metalMaterial(THREE, deep);
   const solid = low ? glowMaterial(THREE) : surfaceMaterial(THREE);
-  const paintMesh = new THREE.Mesh(geo.paint, paint);
+  const paintMesh = new THREE.Mesh(forgedGeometry(THREE, quality, clean.body), paint);
   paintMesh.name = 'kart-paint';
-  const detailMesh = new THREE.Mesh(geo.detail, solid);
+  const detailMesh = new THREE.Mesh(detailGeo, solid);
   detailMesh.name = 'kart-detail';
   // 四個輪子共用一個幾何、一次畫完；位置每幀由 rollWheels 更新
   const wheels = new THREE.InstancedMesh(wheelFor(THREE, clean.tyre, low), solid, 4);
   wheels.name = 'kart-wheels';
   body.add(paintMesh, detailMesh, wheels);
+  // 精細版：一體鍛造的輪圈（四輪共用、跟著輪胎轉）和鑄鐵鑄鋁引擎
+  let rims = null;
+  if (!low) {
+    rims = new THREE.InstancedMesh(forgedGeometry(THREE, quality, `rim-${clean.tyre}`), metalMaterial(THREE, new THREE.Color(TYRES[clean.tyre].color)), 4);
+    rims.name = 'kart-rims';
+    const engine = new THREE.Mesh(forgedGeometry(THREE, quality, `eng-${clean.engine}`), metalMaterial(THREE, new THREE.Color(ENGINE_ACCENT[clean.engine] ?? 0x8b929c)));
+    engine.name = 'kart-engine';
+    // 引擎是照標準引擎室（長 10.8、半寬 7.2）建的，搬到這台車的引擎室
+    const { x0, x1, w, y } = car.bay;
+    engine.position.set((x0 + x1) / 2, y, 0);
+    engine.scale.set((x1 - x0) / 10.8, 1, w / 7.2);
+    body.add(rims, engine);
+  }
   // 精細版：擋風玻璃、引擎室玻璃蓋、燈罩合成一個半透明網格（深色、高反射、不寫深度）
-  if (geo.glass) {
-    const glass = new THREE.Mesh(geo.glass, glassMaterial(THREE));
+  if (!low) {
+    const glass = new THREE.Mesh(forgedGeometry(THREE, quality, `${clean.body}-glass`), glassMaterial(THREE));
     glass.name = 'kart-glass';
     glass.renderOrder = 2;
     body.add(glass);
@@ -759,7 +731,7 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   root.add(shield);
 
   root.userData = {
-    THREE, shadow, body, flame, shield, paint, wheels, tyre: clean.tyre, spin: 0, steer: 0, height: 34,
+    THREE, shadow, body, flame, shield, paint, wheels, rims, tyre: clean.tyre, spin: 0, steer: 0, height: 34,
     exhaust: tips.map(([x, y, z]) => ({ x, y, z })),
   };
   placeWheels(root);

@@ -83,7 +83,7 @@
 
 每件的加減總和也是 0，加在角色的數值上。在電腦上選的時候會即時顯示加總結果，也能看到會轉的 3D 模型：選車身看整台車，選引擎鏡頭會移到車尾後上方，選輪胎輪圈則靠近前輪。
 
-**車身（五台中置引擎超跑）**：造型參考真實車款，沒有使用任何商標，和車廠沒有關係。
+**車身（五台中置引擎超跑）**：造型參考真實車款，沒有使用任何商標，和車廠沒有關係。車身、輪圈、引擎都是用 Blender 建成的金屬網格（車身是一片連續曲面，鈑件縫是真的凹槽，進氣口與車燈從鋼板挖出燈殼和燈條；輪圈是一體鍛造，引擎是鑄鐵鑄鋁的樣子）。`npm run forge` 可以重新產生，做法見 [tools/blender/README.md](tools/blender/README.md)。
 
 | 車身 | 造型參考 | 特色 | 數值 |
 |------|----------|------|------|
@@ -298,8 +298,10 @@ npm start
   - `daylight.js`：比賽中的光影變化：太陽（或月亮）沿弧線慢慢移動，天色、霧、影子跟著變化
   - `post.js`：後製管線（電視 high／mid 用）：HDR、MSAA、SSR（只有 high）、雲影、God rays、泛光、速度感、ACES 輸出
   - `sky.js`：天空：漸層、太陽與月亮、星星和雲（電視用有厚度的體積雲，手機用便宜的 2D 雲）
-  - `kart-models.js`：把車身、輪子、引擎和角色組成一台車，還有車漆、玻璃、車燈材質、火焰和會轉的輪子
-  - `car-bodies.js`：五台敞篷超跑的車身：沿車長一排切面放樣成曲面，再加車燈、進氣口、擴散器、座艙
+  - `kart-models.js`：把鑄造車身、輪子、引擎和角色組成一台車，還有玻璃、零件材質、火焰和會轉的輪子
+  - `car-bodies.js`：五台敞篷超跑的造型：沿車長一排切面放樣，再加車燈、進氣口、擴散器、座艙（給建模工具用）
+  - `forged.js`：載入建好的車身、輪圈、引擎模型（`models/cars.bin` 精細版、`cars-low.bin` 手機版）與材質編號表
+  - `car-metal.js`：鑄造車身的金屬材質：金屬烤漆＋清漆、髮絲紋鋼、鑄鐵、拋光鋼、碳纖維，加程式算的攝影棚反射；手機是 Lambert 加假反光
   - `car-wheels.js`：六種輪胎輪圈、碟盤和卡鉗
   - `car-engines.js`：六種引擎和排氣尾管
   - `gear-view.js`：電腦上選角色和配備時的 3D 預覽，所有人共用一個 WebGL
@@ -353,14 +355,15 @@ npm run test:unit        # 單元：房間、賽道、物理、道具、名次�
 npm run test:functional  # 功能：真的啟動伺服器，模擬主畫面和 30 支手機
 npm run test:e2e         # 端對端：Playwright 開瀏覽器，從掃 QR Code 玩到結算，含電視分割、手機 3D 畫面與全特效著色器
 npm run coverage         # 覆蓋率報告
+npm run forge            # 用 Blender 重建模型（public/games/kart/models/*.bin，需要 Blender 5.2 以上）
 node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全部組合）
 ```
 
-端對端測試第一次執行前要安裝瀏覽器：`npx playwright install chromium`。
+端對端測試第一次執行前要安裝瀏覽器：`npx playwright install chromium`；不想下載的話，設定環境變數 `BROWSER_CHANNEL=msedge` 改用電腦裡的 Edge。
 
 測試檔都在 `tests/` 底下：
 
-- **單元**（`tests/unit/`，19 個）：`app-helpers`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`streets`、`terrain`
+- **單元**（`tests/unit/`，20 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`streets`、`terrain`
 - **功能**（`tests/functional/`）：`server`，真的啟動伺服器，測房間、連線、心跳與人數上限
 - **端對端**（`tests/e2e/`）：
   - `effects`：電視全特效的著色器，霓虹用高畫質、峽谷用中等畫質，檢查編得過、畫得出來
@@ -370,7 +373,7 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
   - `helpers.js` 是共用的開伺服器和開瀏覽器工具，不是測試
 - **工具**（`tests/tools/`）：`balance.mjs`，配備平衡檢查，不在 `npm test` 裡
 
-目前結果：單元 215 項、功能 10 項、端對端 18 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
+目前結果：單元 219 項、功能 10 項、端對端 19 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
 
 ## 已知限制
 

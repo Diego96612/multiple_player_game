@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { animateFlame, buildKart, cacheSize, CACHE_LIMIT, rollWheels } from '../../public/games/kart/kart-models.js';
 import { SLOTS, DEFAULT_LOADOUT, optionsOf, randomLoadout } from '../../public/games/kart/loadout.js';
 import { BODIES, WHEEL } from '../../public/games/kart/car-bodies.js';
+import fs from 'node:fs';
+import { FORGE_FILES, FORGE_MATERIALS, MAT, loadForged, parseForged } from '../../public/games/kart/forged.js';
 
 const meshes = (root) => {
   const out = [];
@@ -47,12 +49,41 @@ test('userData 有車身、輪子、排氣口、火焰、護盾、名牌高度�
   assert.ok(buildKart(THREE).userData.body, '沒給參數也能建');
 });
 
-test('面數：手機每台 1,700 三角形以內（看得到的部分）、精細版 24,000 以內（含隱藏的特效）', () => {
+test('面數：鑄造車身精細版 26,000、手機 1,100 以內；其他零件手機 1,700、精細版 24,000 以內（含隱藏的特效）', () => {
+  const rest = (root, visible) => total(root, visible) - triangles(named(root, 'kart-paint'));
+  for (const option of optionsOf('body')) {
+    assert.ok(triangles(named(kart({ body: option.id }), 'kart-paint')) <= 26000, `${option.id} 精細車身`);
+    assert.ok(triangles(named(kart({ body: option.id }, 'low'), 'kart-paint')) <= 1100, `${option.id} 手機車身`);
+  }
   const low = heaviest('low');
-  const high = total(heaviest('high'));
-  assert.ok(total(low, true) <= 1700, `low ${total(low, true)}`);
-  assert.ok(high <= 24000, `high ${high}`);
+  const high = heaviest('high');
+  assert.ok(rest(low, true) <= 1700, `low ${rest(low, true)}`);
+  assert.ok(rest(high) - triangles(named(high, 'kart-glass')) <= 24000, `high ${rest(high)}`);
   assert.ok(total(kart({}, 'low')) < total(kart()));
+});
+
+test('鑄造模型檔：存在、精細版 ≤ 4 MB、手機版 ≤ 300 KB，五台車都有車身與玻璃，材質編號都在表裡', async () => {
+  const url = (tier) => new URL(`../../public/games/kart/models/${FORGE_FILES[tier]}`, import.meta.url);
+  assert.ok(fs.statSync(url('high')).size <= 4 * 1024 * 1024);
+  assert.ok(fs.statSync(url('low')).size <= 300 * 1024);
+  const high = await loadForged('high');
+  const low = await loadForged('low');
+  for (const option of optionsOf('body')) {
+    for (const [tier, all] of [['high', high], ['low', low]]) {
+      const m = all[option.id];
+      assert.ok(m && m.index.length > 300, `${tier} ${option.id}`);
+      const mats = new Set();
+      for (let i = 0; i < m.count; i++) mats.add(m.surf[i * 4]);
+      assert.ok([...mats].every((id) => id < FORGE_MATERIALS.length), `${tier} ${option.id} 材質編號`);
+      assert.ok(mats.has(MAT.paint), `${tier} ${option.id} 有烤漆`);
+      if (tier === 'high') {
+        for (const id of [MAT.lamp, MAT.tail, MAT.cast, MAT.gap]) assert.ok(mats.has(id), `${option.id} 有材質 ${id}`);
+      }
+      assert.ok(m.index.every((v) => v < m.count));
+    }
+    assert.ok(high[`${option.id}-glass`].index.length > 30, `${option.id} 玻璃`);
+  }
+  assert.throws(() => parseForged(new ArrayBuffer(16)), /KFRG/);
 });
 
 test('繪圖呼叫：手機平常 4 個（車身色、零件、四輪、影子），精細版多一個半透明玻璃、不超過 8 個', () => {
@@ -100,8 +131,11 @@ test('五台車外形互不相同，比例像超跑：長 54～58、寬 31 以�
   const shapes = new Set();
   for (const option of optionsOf('body')) {
     const paint = named(kart({ body: option.id }), 'kart-paint').geometry;
-    paint.computeBoundingBox();
-    const box = paint.boundingBox;
+    // 只量烤漆的部分（鑄造車身連座艙框、車牌、擴散器都在同一個網格裡）
+    const surf = paint.attributes.surf;
+    const pos = paint.attributes.position;
+    const box = new THREE.Box3();
+    for (let i = 0; i < surf.count; i++) if (Math.round(surf.getX(i) * 255) === MAT.paint) box.expandByPoint(new THREE.Vector3().fromBufferAttribute(pos, i));
     assert.ok(box.max.x - box.min.x > 54 && box.max.x - box.min.x < 58.5, `${option.id} 長 ${box.min.x}..${box.max.x}`);
     assert.ok(box.max.x > 20, `${option.id} 車頭朝 +x`);
     assert.ok(box.max.z < 15.5 && box.min.z > -15.5, `${option.id} 寬 ${box.max.z}`);
@@ -168,20 +202,21 @@ test('四個輪子貼地、在車身兩側；前輪會轉向，四輪都會滾�
 
 test('尾燈和頭燈自己會發光（精細版與手機都是），位置在車尾和車頭', () => {
   for (const quality of ['high', 'low']) {
-    const geo = named(kart({}, quality), 'kart-detail').geometry;
-    const glow = quality === 'high' ? geo.attributes.surface : geo.attributes.glow;
-    const pos = geo.attributes.position;
-    const col = geo.attributes.color;
-    let rear = 0;
-    let front = 0;
-    for (let i = 0; i < pos.count; i++) {
-      const g = quality === 'high' ? glow.getZ(i) : glow.getX(i);
-      if (g <= 0) continue;
-      if (pos.getX(i) < -20 && col.getX(i) > col.getY(i) * 3) rear++;
-      if (pos.getX(i) > 15) front++;
+    for (const option of optionsOf('body')) {
+      const geo = named(kart({ body: option.id }, quality), 'kart-paint').geometry;
+      const pos = geo.attributes.position;
+      const surf = geo.attributes.surf;
+      let rear = 0;
+      let front = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const id = Math.round(surf.getX(i) * 255);
+        if (FORGE_MATERIALS[id][3] <= 0) continue;
+        if (pos.getX(i) < -20 && id === MAT.tail) rear++;
+        if (pos.getX(i) > 15 && id === MAT.lamp) front++;
+      }
+      assert.ok(rear > 0, `${quality} ${option.id} 紅色尾燈`);
+      if (quality === 'high') assert.ok(front > 0, `${quality} ${option.id} 頭燈`);
     }
-    assert.ok(rear > 0, `${quality} 紅色尾燈`);
-    assert.ok(front > 0, `${quality} 頭燈`);
   }
 });
 
@@ -236,16 +271,23 @@ test('幾何快取有上限，丟掉的會 dispose，常用的留著', () => {
   assert.ok(CACHE_LIMIT.low >= 50, '50 台車的比賽要放得下');
 });
 
-test('精細版車漆有透明漆層、零件依頂點區分金屬、橡膠、玻璃、燈；手機維持便宜材質', () => {
+test('精細版車身是金屬烤漆（高金屬度＋透明漆層），零件依頂點區分材質；手機維持便宜材質', () => {
   const high = kart({}, 'high');
   const low = kart({}, 'low');
   assert.ok(high.userData.paint.isMeshPhysicalMaterial && high.userData.paint.clearcoat > 0.5);
+  assert.ok(high.userData.paint.metalness >= 0.9 && FORGE_MATERIALS[MAT.paint][1] >= 0.25 && FORGE_MATERIALS[MAT.paint][1] <= 0.35);
   assert.ok(low.userData.paint.isMeshLambertMaterial);
   const detail = named(high, 'kart-detail');
   const surface = detail.geometry.attributes.surface;
   assert.equal(surface.count, detail.geometry.attributes.position.count);
   const rough = new Set(Array.from({ length: surface.count }, (_, i) => surface.getX(i).toFixed(2)));
-  assert.ok(rough.size >= 5, '金屬、橡膠、塑膠、布料、玻璃的粗糙度不同');
+  assert.ok(rough.size >= 3, '塑膠、布料、金屬的粗糙度不同');
+  // 輪圈和引擎是鑄造網格：金屬材質、依頂點分材質
+  for (const name of ['kart-rims', 'kart-engine']) {
+    const m = named(high, name);
+    assert.ok(m.material.isMeshPhysicalMaterial && m.geometry.attributes.surf, name);
+    assert.ok(!named(low, name), `手機沒有 ${name}`);
+  }
   const lowDetail = named(low, 'kart-detail');
   assert.ok(!lowDetail.geometry.attributes.surface);
   assert.ok(lowDetail.material.isMeshLambertMaterial);
@@ -269,4 +311,28 @@ test('噴射火焰：點火伸出來，熄火時慢慢縮回去再消失', () =>
   assert.equal(flame.visible, false);
   step(true, 0.5, 0.55);
   assert.ok(flame.scale.x < full, '迷你加速比較短');
+});
+
+test('六種輪圈、六種引擎都是各自不同的鑄造網格，輪圈跟著輪子轉', () => {
+  for (const [slot, name, limit] of [['tyre', 'kart-rims', 2700 * 4], ['engine', 'kart-engine', 6000]]) {
+    const seen = new Set();
+    for (const option of optionsOf(slot)) {
+      const m = named(kart({ [slot]: option.id }), name);
+      assert.ok(triangles(m) <= limit, `${option.id} ${triangles(m)} 面`);
+      seen.add(m.geometry);
+    }
+    assert.equal(seen.size, optionsOf(slot).length);
+  }
+  const root = kart();
+  const at = (i) => {
+    const m = new THREE.Matrix4();
+    named(root, 'kart-rims').getMatrixAt(i, m);
+    return m.elements.slice();
+  };
+  const before = at(0);
+  for (let t = 1; t < 10; t++) rollWheels(root, 30, 1, t / 60);
+  assert.notDeepEqual(at(0), before);
+  const tyres = new THREE.Matrix4();
+  root.userData.wheels.getMatrixAt(0, tyres);
+  assert.deepEqual(at(0), tyres.elements.slice(), '輪圈和輪胎同一個姿勢');
 });

@@ -1,4 +1,4 @@
-// 六種輪胎輪圈：亮面輪圈唇、漸縮的輻條、打孔碟盤和立體卡鉗；一個輪子一組幾何，四輪共用（軸朝 z，外側朝 +z）
+// 六種輪胎、打孔碟盤和立體卡鉗（精細版輪圈在模型檔裡；手機版輪圈在這裡用平面拼）（軸朝 z，外側朝 +z）
 import { WHEEL } from './car-bodies.js';
 
 const DISC = 0x9aa0a8;
@@ -179,44 +179,6 @@ function knobs(d, t, n) {
   });
 }
 
-// ---------- 輪圈 ----------
-
-/** 輻條：pts 每點 [x, y, z, 寬, 厚]，寬沿輪面內垂直路徑的方向，厚沿 z；末端要埋進輪圈 */
-function spoke(d, color, pts, sides = 6) {
-  const st = pts.map(([x, y, z, w, t], i) => {
-    const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(pts.length - 1, i + 1)];
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    const l = Math.hypot(dx, dy) || 1;
-    return { p: [x, y, z], u: [-dy / l, dx / l, 0], v: [0, 0, 1], a: w / 2, b: t / 2 };
-  });
-  sweep(d, color, st, sides, { e: 3 });
-}
-
-/** 極座標轉輻條的點：radius、角度、z、寬、厚 */
-const at = (r, a, z, w, t) => [Math.cos(a) * r, Math.sin(a) * r, z, w, t];
-
-/** 沿徑向的輻條（可帶斜向偏移）：從 r0 到 r1，寬、厚漸縮，z 從輪轂凹面平順升到輪圈 */
-function radial(d, color, a, o) {
-  const { r0, r1, z0, z1, w, t, twist = 0, steps = 3 } = o;
-  const pts = [];
-  for (let i = 0; i <= steps; i++) {
-    const f = i / steps;
-    const r = r0 + (r1 - r0) * f;
-    const k = f ** 1.5;
-    pts.push(at(r, a + twist * f, z0 + (z1 - z0) * k, w[0] + (w[1] - w[0]) * f, t[0] + (t[1] - t[0]) * f));
-  }
-  spoke(d, color, pts);
-}
-
-/** 輪圈外緣（亮面唇）：外圈往內捲的圓角面，deep 是唇往內的深度（甩尾圈深一些） */
-function lipProfile(r, h, deep) {
-  const pts = [[r + 0.12, h - 1.5], [r + 0.3, h - 0.7], [r + 0.15, h - 0.2], [r - 0.35, h - 0.1], [r - 0.7, h - 0.45]];
-  if (deep) pts.push([r - 0.8, h - 1.4], [r - 0.85, h - deep]);
-  else pts.push([r - 0.15, h - 0.9]);
-  return pts;
-}
-
 /** 煞車碟盤：外緣厚度、摩擦面、中間的鐘罩，面上有通風溝和一圈鑽孔（z 是碟盤中心） */
 function disc(d, r, zd, holes) {
   const rd = r - 0.55;
@@ -235,19 +197,6 @@ function disc(d, r, zd, holes) {
   }
 }
 
-/** 輪轂：中央凹面加螺絲（count 顆在 bolt 半徑上） */
-function hub(d, t, zh, o = {}) {
-  const { bolts = 5, bolt = 1.2, size = 1.9, cap = true } = o;
-  d.as('metal', () => {
-    d.lathe(t.spoke === 'aero' ? STEEL : t.color, [[size + 0.3, zh], [size, zh + 0.45], [size * 0.5, zh + 0.3]], 10);
-    for (let i = 0; i < bolts; i++) {
-      const a = (i / bolts) * Math.PI * 2 + Math.PI / 2;
-      d.cone(STEEL, 0.34, 0.45, [Math.cos(a) * bolt, Math.sin(a) * bolt, zh + 0.55], [Math.PI / 2, 0, 0], 5);
-    }
-    if (cap) d.lathe(STEEL, [[0.7, zh + 0.18], [0.6, zh + 0.45], [0, zh + 0.5]], 8);
-  });
-}
-
 /** 一個輪子：輪胎＋輪圈＋煞車碟（卡鉗不跟著轉，放在車身那邊） */
 export function wheelParts(d, id) {
   const t = TYRES[id];
@@ -256,8 +205,6 @@ export function wheelParts(d, id) {
   const h = t.w / 2;
   if (d.low) return lowWheel(d, t, r, h);
   const n = 24;
-  const m = 20; // 輪圈的邊數
-  const deep = t.spoke === 'dish' ? 2.3 : 0;
   d.as('rubber', () => d.lathe(TYRE, tyreProfile(t), n));
   if (t.tread === 'knob') knobs(d, t, 10);
   if (t.tread === 'rain') chevrons(d, t, n);
@@ -266,74 +213,8 @@ export function wheelParts(d, id) {
     const rb = (r + R) / 2;
     d.as('plastic', () => d.lathe(t.band, [[rb + 0.1, h + 0.02], [rb - 0.2, h + 0.02]], n));
   }
-  // 輪圈桶內壁和後面板：從輻條之間看進去有深度
-  d.as('metal', () => d.lathe(BARREL, [[r - 0.15, h - 0.8], [r - 0.15, -h + 0.9], [1.1, -h + 1.1]], m));
-  d.as('carbon', () => d.lathe(t.lip, lipProfile(r, h, deep), m));
+  // 精細版的輪圈（桶身、輻條、輪轂）是 Blender 做的一體鍛造網格，這裡只做輪胎和碟盤
   disc(d, r, h - DISC_IN, true);
-  const zt = h - (deep ? deep + 0.2 : 0.95); // 輻條末端的 z：藏在輪圈唇後面
-  // 輻條用反射適中的材質，遊戲裡不會一片黑
-  d.as('carbon', () => spokes(d, t, r, h, zt));
-}
-
-/** 各款輻條與輪轂 */
-function spokes(d, t, r, h, zt) {
-  const c = t.color;
-  const rt = r - 0.05; // 末端伸進輪圈
-  if (t.spoke === 'y') {
-    // 五組 Y 形：粗莖往外分成兩支，莖根連輪轂、兩支末端各碰輪圈
-    const zh = h - 1.7;
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      radial(d, c, a, { r0: 1.2, r1: 2.8, z0: zh, z1: zh + 0.5, w: [1.9, 1.3], t: [1.1, 0.9], steps: 1 });
-      for (const s of [-1, 1]) radial(d, c, a, { r0: 2.5, r1: rt, z0: zh + 0.45, z1: zt, w: [1.0, 0.8], t: [0.8, 0.7], twist: s * 0.2, steps: 2 });
-    }
-    hub(d, t, zh + 0.2, { bolts: 5 });
-  } else if (t.spoke === 'lock') {
-    // 五輻＋中心鎖定螺帽
-    const zh = h - 1.6;
-    for (let i = 0; i < 5; i++) radial(d, c, (i / 5) * Math.PI * 2, { r0: 1.2, r1: rt, z0: zh, z1: zt, w: [2.0, 2.3], t: [1.2, 0.9], steps: 2 });
-    d.as('metal', () => {
-      d.lathe(0xe0352b, [[1.3, zh + 0.1], [1.35, zh + 0.8], [1.0, zh + 1.1], [0.4, zh + 1.1]], 6);
-      d.lathe(STEEL, [[0.45, zh + 1.1], [0.45, zh + 1.3], [0, zh + 1.3]], 6);
-    });
-  } else if (t.spoke === 'aero') {
-    // 碳纖維渦輪扇葉盤蓋：一片片斜葉片，片與片之間看得到縫隙
-    const zb = h - 1.3;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const pts = [];
-      for (let k = 0; k <= 3; k++) {
-        const f = k / 3;
-        const rr = 1.2 + (rt - 1.2) * f;
-        pts.push(at(rr, a + 0.95 * f ** 0.9, zb + 0.35 * Math.sin(f * 2.2) - 0.1 * f, 0.4 * rr + 0.05, 0.42));
-      }
-      spoke(d, c, pts, 5);
-    }
-    hub(d, t, zb + 0.2, { bolts: 0, size: 1.5 });
-  } else if (t.spoke === 'cross') {
-    // 細十字網狀輻：每個輪轂點發出兩支反向斜的細輻，在中途交叉成網格
-    const zh = h - 1.5;
-    for (let i = 0; i < 5; i++) {
-      for (const s of [-1, 1]) radial(d, c, (i / 5) * Math.PI * 2, { r0: 1.3, r1: rt, z0: zh, z1: zt, w: [0.85, 0.65], t: [0.6, 0.5], twist: s * 0.9, steps: 2 });
-    }
-    hub(d, t, zh + 0.1, { bolts: 5, bolt: 1.1, size: 1.7 });
-  } else if (t.spoke === 'six') {
-    // 厚實六輻：越往外越寬，輪圈上有一圈卡榫螺絲
-    const zh = h - 1.5;
-    for (let i = 0; i < 6; i++) radial(d, c, (i / 6) * Math.PI * 2, { r0: 1.2, r1: rt, z0: zh, z1: zt, w: [2.3, 2.7], t: [1.5, 1.1], steps: 2 });
-    hub(d, t, zh + 0.3, { bolts: 6, bolt: 1.25, size: 1.9, cap: false });
-    d.as('metal', () => {
-      for (let i = 0; i < 9; i++) {
-        const a = ((i + 0.5) / 9) * Math.PI * 2;
-        d.cone(0x3a3d44, 0.26, 0.4, [Math.cos(a) * (r - 0.4), Math.sin(a) * (r - 0.4), h - 0.1], [Math.PI / 2, 0, 0], 5);
-      }
-    });
-  } else {
-    // 深唇甩尾圈：八支亮紫輻條從深凹的輪轂向外撐到深唇
-    const zh = zt - 0.1;
-    for (let i = 0; i < 8; i++) radial(d, c, (i / 8) * Math.PI * 2, { r0: 1.2, r1: rt, z0: zh, z1: zt + 0.4, w: [1.6, 1.3], t: [1.0, 0.7], steps: 2 });
-    hub(d, t, zh + 0.1, { bolts: 5, bolt: 1.15 });
-  }
 }
 
 /** 手機版：一顆輪 ≤ 90 三角形，靠顏色和輻條數分款：輪胎、一片輪圈面、每支輻條一片平面 */

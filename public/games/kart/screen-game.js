@@ -7,7 +7,15 @@ import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net
 import { cleanLoadout, randomLoadout } from './loadout.js';
 import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, setupRenderer, updateChaseCamera } from './scene3d.js';
 import { createPost } from './post.js';
+import { loadForged } from './forged.js';
 import { sfx } from '../../sound.js';
+
+// 鑄造的車身模型在大廳時就先下載（精細＋手機版），開賽時 buildKart 才能同步建車；失敗就記下原因
+let models = '車子模型還在下載';
+Promise.all([loadForged('high'), loadForged('low')]).then(() => { models = null; }, (err) => {
+  models = err.message;
+  console.error(err);
+});
 
 const BOT_NAMES = ['電腦阿福', '電腦小美', '電腦阿強', '電腦豆豆', '電腦旺旺', '電腦米粒', '電腦飛飛', '電腦胖虎'];
 
@@ -38,6 +46,13 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   const race = createRace({ track, players: all, laps: settings.laps, cc: settings.cc });
   let mode = chooseViewMode(players.length, settings.view);
   if (mode === 'split' && !(THREE && canvas3d)) mode = 'phone';
+  // 車子模型沒載好就不能畫 3D：改用全場畫面，並在畫面上寫出原因
+  let modelError = null;
+  if (mode === 'split' && models) {
+    console.error('分割畫面改成全場畫面：', models);
+    modelError = models;
+    mode = 'phone';
+  }
   const ctx = canvas.getContext('2d');
   const humanOrder = players.map((p) => p.id);
 
@@ -91,6 +106,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   function toast(text, color) {
     toasts.unshift({ text, color, life: 2.5 });
     if (toasts.length > 3) toasts.pop();
+  }
+  if (modelError) {
+    toast(`車子模型載入失敗，改看全場畫面：${modelError}`, '#ffb4a8');
+    toasts[0].life = 8;
   }
 
   // 跑不順時先關 SSR、再降光束和雲，最後才降解析度

@@ -1,6 +1,7 @@
 // 電腦上選角色和配備時的 3D 預覽：每個人一台車，在轉盤上慢慢轉，可以用滑鼠拖著看
 // 全部的車共用一個 WebGL，畫好再貼到每個人的 canvas；dispose 時一起放掉，比賽才有資源可用
 import { buildKart } from './kart-models.js';
+import { loadForged } from './forged.js';
 
 const PER_FRAME = 4; // 人多時每一幀只重畫幾台，輪流畫，才不會拖慢電腦
 const FRONT_VIEW = 0.65; // 車頭朝 +x，從前方偏側 3/4 看（弧度，從 +x 轉向 +z）
@@ -36,10 +37,20 @@ export function createGearView(THREE) {
   let running = true;
   let turn = 0;
   let last = performance.now();
+  // 鑄造的車身模型載好才建車；載入失敗就在每張卡片上寫出原因，不會只剩一片黑
+  let models = 'loading';
+  let lastList = [];
+  loadForged('high').then(() => {
+    models = 'ready';
+    if (running) sync(lastList);
+  }, (err) => {
+    models = err;
+    console.error(err);
+  });
 
   function drop(kart) {
     // 換下來的車要把顯示卡上的緩衝也放掉（幾何是共用快取，之後再用會自動重傳）
-    kart.traverse((o) => {
+    kart?.traverse((o) => { // 模型載入失敗時還沒有車
       o.geometry?.dispose();
       o.material?.dispose();
     });
@@ -65,6 +76,7 @@ export function createGearView(THREE) {
 
   /** @param {{id: number, canvas: HTMLCanvasElement, color: string, loadout: object, slot: string}[]} list */
   function sync(list) {
+    lastList = list;
     const ids = new Set(list.map((p) => p.id));
     for (const [id, car] of cars) {
       if (ids.has(id)) continue;
@@ -82,7 +94,7 @@ export function createGearView(THREE) {
         addDrag(p.canvas, car);
       }
       const key = JSON.stringify([p.color, p.loadout]);
-      if (key !== car.key) {
+      if (key !== car.key && models === 'ready') {
         if (car.kart) drop(car.kart);
         car.key = key;
         car.kart = buildKart(THREE, { color: p.color, loadout: p.loadout, quality: 'high' });
@@ -98,6 +110,15 @@ export function createGearView(THREE) {
 
   function draw(car, now) {
     const { canvas, kart } = car;
+    if (!kart) {
+      if (models instanceof Error) {
+        const g = canvas.getContext('2d');
+        g.fillStyle = '#ffb4a8';
+        g.font = '16px sans-serif';
+        g.fillText(`車子模型載入失敗：${models.message}`, 8, 24, canvas.width - 16);
+      }
+      return;
+    }
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(canvas.clientWidth * ratio);
     const h = Math.round(canvas.clientHeight * ratio);
