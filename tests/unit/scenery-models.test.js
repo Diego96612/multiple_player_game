@@ -175,6 +175,90 @@ test('裂谷峭壁的草木避讓：鐵軌、營火、吊橋頭在範圍內，�
   for (const other of TRACKS.filter((t) => t.theme.deco !== 'valley')) assert.ok(!valleyKeepOut(other, mine.x + 130, mine.y + 24));
 });
 
+test('峽谷的岩體模組（遠景台地、崖壁段、岩柱）都載得到，面數有節制，崖壁段的原點與尺寸對得上', async () => {
+  await loadSceneryModels();
+  const mesas = ['mesa-a', 'mesa-b', 'mesa-c', 'mesa-d'];
+  const cliffs = ['cliff-a', 'cliff-b', 'cliff-c'];
+  const pillars = ['pillar-a', 'pillar-b', 'pillar-c'];
+  for (const name of [...mesas, ...cliffs, ...pillars]) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+      assert.equal(g.attributes.color.count, g.attributes.position.count);
+    }
+    assert.ok(triangles > 200, `${name} 太少：${triangles}`);
+    assert.ok(triangles < 14000, `${name} 會沿路大量複製，太多：${triangles}`);
+  }
+  // 崖壁段分成斷崖、岩階、碎石坡三種材質，遊戲端各貼各的照片材質
+  for (const name of cliffs) {
+    const keys = Object.keys(sceneryKit(THREE, name).geometries());
+    for (const key of ['rock', 'ledge', 'scree']) assert.ok(keys.includes(key), `${name} 少了 ${key}`);
+    // 沿本地 x 延伸（名目長 150）、原點在崖腳、高到名目的 200
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      g.computeBoundingBox();
+      const b = g.boundingBox;
+      assert.ok(b.min.x >= -76 && b.max.x <= 76, `${name} 的長度不對：${b.min.x}～${b.max.x}`);
+      assert.ok(b.min.y >= -8 && b.max.y <= 201, `${name} 的高度不對：${b.min.y}～${b.max.y}`);
+    }
+  }
+  // 遠景台地的頂面是水平的：最高的一圈頂點高度幾乎一樣
+  const top = sceneryKit(THREE, 'mesa-a').geometries().rock.attributes.position;
+  let highest = -Infinity;
+  for (let i = 0; i < top.count; i++) highest = Math.max(highest, top.getY(i));
+  let flat = 0;
+  for (let i = 0; i < top.count; i++) if (top.getY(i) > highest - 0.5) flat++;
+  assert.ok(flat >= 20, `平頂台地的頂面要水平，只有 ${flat} 個點在頂`);
+});
+
+test('峽谷的岩景放進場景：高畫質有遠景台地、崖壁段與岩柱，崖壁段不會擋到路；低畫質不放崖壁段', async () => {
+  await loadSceneryModels();
+  const { SHOULDER, trackDistance, trackInfo } = await import('../../public/games/kart/terrain.js');
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  const build = (quality) => {
+    const { scene } = createKartScene(THREE, { track, players: [{ id: 1, name: 'P1', color: '#ff0000' }], quality });
+    const found = new Map();
+    scene.traverse((o) => o.isInstancedMesh && found.has(o.name) === false && found.set(o.name, o));
+    return found;
+  };
+  const high = build('high');
+  for (const name of ['mesas', 'cliff-wall', 'rock-pillar']) assert.ok(high.has(name), `高畫質少了 ${name}`);
+  // 崖壁段的原點都在護欄外面，碎石坡才不會鋪到路上
+  const { half } = trackInfo(track);
+  const m = new THREE.Matrix4();
+  const at = new THREE.Vector3();
+  const wall = high.get('cliff-wall');
+  for (let i = 0; i < wall.count; i++) {
+    wall.getMatrixAt(i, m);
+    at.setFromMatrixPosition(m);
+    assert.ok(trackDistance(track, at.x, at.z).d > half + SHOULDER + 40, `第 ${i} 段崖壁離路太近`);
+  }
+  assert.ok(!build('low').has('cliff-wall'), '低畫質不放崖壁段');
+});
+
+test('峽谷的河：寬到路上看得到，有露出水面的沙洲，水色是藍綠色', async () => {
+  const { WATER_LEVEL, naturalHeight, waterLine } = await import('../../public/games/kart/terrain.js');
+  const track = TRACKS.find((t) => t.theme.deco === 'valley');
+  // 河心往兩側量，半寬要有 180 以上（地圖放大 2 倍後的尺度）
+  let width = 0;
+  for (let d = 0; d < 800; d += 4) if (waterLine(track, 3920, 2444 + d) > 0) width = d;
+  assert.ok(width > 180, `河太窄：半寬 ${width}`);
+  // 河面上有一塊塊高過水面的沙洲
+  let bars = 0;
+  let wet = 0;
+  for (let x = 2600; x < 5800; x += 40) {
+    for (let y = 2240; y < 2640; y += 20) {
+      if (waterLine(track, x, y) < 20) continue;
+      if (naturalHeight(track, x, y) > WATER_LEVEL) bars++;
+      else wet++;
+    }
+  }
+  assert.ok(bars > 20, `沙洲太少：${bars}`);
+  assert.ok(wet > bars * 2, `沙洲太多，河都沒水了：${bars} 對 ${wet}`);
+});
+
 test('森林S彎的建築模型都載得到，小木屋面數有節制，吊橋塔不擋路中間', async () => {
   await loadSceneryModels();
   const names = ['cabin0', 'cabin1', 'cabin2', 'lookout', 'tent', 'mill', 'waterwheel', 'boardwalk', 'boardwalk-b', 'bridgetower-trees'];

@@ -23,8 +23,9 @@ export const MOOD = {
     skyLight: 0xc4dcf2, groundLight: 0x98905e, ambient: 2.6, clouds: [0.5, 0.75], exposure: 1.0, night: 0,
     rays: 0.65, shade: 0.3, bloom: 2.4,
   },
+  // 裂谷峭壁：照片是正午的深藍天，遠景一層層台地越遠越藍，所以地平線用淡藍、霧也拉遠
   valley: {
-    zenith: 0x3a7cc8, horizon: 0xeadcc6, fog: [900, 6000], sun: [0.5, 0.66, 0.56], sunColor: 0xfff0d0, sunPower: 3.4,
+    zenith: 0x2f72cc, horizon: 0xbed4e8, fog: [1200, 9200], sun: [0.5, 0.66, 0.56], sunColor: 0xfff0d0, sunPower: 3.4,
     skyLight: 0xc6dcf0, groundLight: 0xb07a58, ambient: 2.6, clouds: [0.54, 0.78], exposure: 1.0, night: 0,
     rays: 0.55, shade: 0.28, bloom: 2.4,
   },
@@ -54,7 +55,7 @@ export const MOOD_END = {
     skyLight: 0xcbd2e2, groundLight: 0xa48a58, ambient: 2.4, clouds: [0.47, 0.73], exposure: 1.04, rays: 0.9, bloom: 2.2,
   },
   valley: {
-    zenith: 0x3a6fb5, horizon: 0xf2d2ac, sun: [0.76, 0.36, 0.54], sunColor: 0xffc88a, sunPower: 3.2,
+    zenith: 0x3269b8, horizon: 0xd8d8d4, sun: [0.76, 0.36, 0.54], sunColor: 0xffc88a, sunPower: 3.2,
     skyLight: 0xcdd4e4, groundLight: 0xc07a50, ambient: 2.4, exposure: 1.04, rays: 0.8, bloom: 2.2,
   },
   neon: {

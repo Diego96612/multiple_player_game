@@ -137,8 +137,8 @@ export const GROUND_RECIPES = Object.freeze({
   // 裂谷峭壁：紅褐斷崖、黃褐岩階、黃綠碎石坡、河邊一圈鮮綠、水邊黃沙洲
   valley: {
     a: { slot: 'scree', size: 52, tint: [1.16, 1.08, 0.82], angle: 0.0 },
-    b: { slot: 'grass', size: 40, tint: [0.92, 1.04, 0.74], angle: 1.1, weight: shore(-260, -30, 46) },
-    c: { slot: 'riversand', size: 44, tint: [1.12, 1.02, 0.84], angle: 2.3, weight: shore(-96, -4, 22) },
+    b: { slot: 'grass', size: 40, tint: [0.92, 1.04, 0.74], angle: 1.1, weight: shore(-420, -56, 54) },
+    c: { slot: 'riversand', size: 44, tint: [1.12, 1.02, 0.84], angle: 2.3, weight: shore(-192, -6, 30) },
     rock: { slot: 'rockwall', size: 120, tint: [0.96, 0.93, 0.9], angle: 0.4 },
     ledge: { slot: 'rockstep', size: 96, tint: [1.24, 1.02, 0.76], angle: 0.9 },
     roadDust: null,

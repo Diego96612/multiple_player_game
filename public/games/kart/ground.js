@@ -579,7 +579,8 @@ export function buildTerrain(THREE, track, q) {
   return { mesh, depth };
 }
 
-const WATERS = { water: [0x4fd0c4, 0x0b4f86], trees: [0x5f8f78, 0x12404a], valley: [0x6aa898, 0x1a4a58], lantern: [0x4a6a8a, 0x101c3c] };
+// [淺處, 深處]；峽谷照參考照片用藍綠色（約 #3FB8B0～#2A8C8A）
+const WATERS = { water: [0x4fd0c4, 0x0b4f86], trees: [0x5f8f78, 0x12404a], valley: [0x55c6b8, 0x1f7e7c], lantern: [0x4a6a8a, 0x101c3c] };
 
 export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
   const geo = new THREE.BufferGeometry();
@@ -596,6 +597,7 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
   geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
   geo.setIndex(idx);
   const [shallow, deepest] = WATERS[track.theme.deco];
+  const rapids = track.theme.deco === 'valley' ? 1 : 0; // 只有峽谷的河有淺灘白浪
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     fog: true,
@@ -644,6 +646,9 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
         col += uSunColor * spark * 2.2;
         float lap = sin( vDepth * 3.2 - uTime * 1.5 + a.x * 3.0 ) * 0.5 + 0.5;
         float foam = smoothstep( 1.0, 0.1, vDepth ) + smoothstep( 3.4, 0.4, vDepth ) * lap * 0.55;
+        // 淺灘的白浪：水淺的地方成片翻起白花，沙洲邊緣最明顯
+        float rip = texture2D( uWaves, p / 88.0 + uTime * vec2( 0.05, 0.021 ) ).z;
+        foam += ${rapids.toFixed(2)} * smoothstep( 6.5, 0.6, vDepth ) * smoothstep( 0.42, 0.82, rip ) * 1.1;
         foam *= 0.6 + b.y * 0.9 + 0.35;
         foam = clamp( foam, 0.0, 1.0 );
         col = mix( col, vec3( ${mood.night ? '0.45' : '0.95'} ), foam );

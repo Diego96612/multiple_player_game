@@ -381,11 +381,11 @@ export function waterLine(track, x, y) {
   return -1e4;
 }
 
-/** 峽谷的河道折線 [x, y, 半寬]，由上游往下游 */
-const RIVER = [[2500, 2240, 92], [3120, 2344, 104], [3920, 2444, 116], [4920, 2384, 112], [5920, 2500, 108], [7200, 2600, 140]];
+/** 峽谷的河道折線 [x, y, 半寬]，由上游往下游；照參考照片改成寬而淺的大河，路上就看得到 */
+const RIVER = [[2500, 2240, 192], [3120, 2344, 216], [3920, 2444, 236], [4920, 2384, 216], [5920, 2500, 184], [7200, 2600, 260]];
 
 /** 水岸的坡：[岸邊多寬開始往下, 水底坡度, 最深] */
-const SHORE = { water: [190, 0.25, 134], trees: [220, 0.2, 30], lantern: [240, 0.15, 40], valley: [160, 0.25, 26] };
+const SHORE = { water: [190, 0.25, 134], trees: [220, 0.2, 30], lantern: [240, 0.15, 40], valley: [240, 0.13, 22] };
 
 /**
  * 峽谷的山壁（只用在場內）：離路越遠越高，先是坡腳的落石堆，再來是陡峭的岩壁，頂上是脊狀碎形的稜線；
@@ -408,7 +408,7 @@ function canyonWalls(track, x, y, s) {
   const k = h / 17;
   h = lerp(h, 17 * (Math.floor(k) + smooth(0.3, 1, k - Math.floor(k))), 0.4 * smooth(0.2, 0.6, face));
   // 河的南岸到起跑直線之間是開闊的谷地
-  return h * (x > RIVER[0][0] && y > riverY(x) ? smooth(-300, -1040, s) : smooth(-80, -520, s));
+  return h * (x > RIVER[0][0] && y > riverY(x) ? smooth(-240, -1720, s) : smooth(-80, -520, s));
 }
 
 /** 河道中心線在某個 x 的 y */
@@ -485,7 +485,8 @@ export function naturalHeight(track, x, y) {
   }
   if (out > 80) {
     // 場外的遠山：脊狀碎形，有主稜線和細碎的岩稜
-    const [low, high] = { water: [70, 420], trees: [120, 1050], lantern: [130, 820], valley: [200, 700] }[deco];
+    // 峽谷的遠景改用 Blender 的平頂台地（valley-scape.js），場外地形只留低緩的基座，不再長出尖峰
+    const [low, high] = { water: [70, 420], trees: [120, 1050], lantern: [130, 820], valley: [70, 80] }[deco];
     const hill = smooth(80, 1600, out) * low * (0.3 + ridged(x / 1400, y / 1400, { seed: 4, octaves: 3 }) * 1.5);
     // 遠山的網格比較粗，只取到格子畫得出來的層數，才不會冒出一根根尖刺
     const peak = ridged(x / 3000, y / 3000, { seed: 6, octaves: 2, warp: 0.4 });
@@ -495,6 +496,10 @@ export function naturalHeight(track, x, y) {
   const [bank, slope, deep] = SHORE[deco];
   if (s > -bank) h = lerp(h, 0, smooth(-bank, 0, s));
   if (s > 0) h = -Math.min(deep, s * slope);
+  // 峽谷的河是寬而淺的辮狀河：河床高低起伏，露出一塊塊沙洲，淺的地方等一下會翻白浪
+  if (deco === 'valley' && s > 0) {
+    h = Math.min(2.5, h + (fbm(x / 130, y / 190, 3, 88) - 0.44) * 32 + (fbm(x / 46, y / 46, 2, 89) - 0.5) * 6);
+  }
   if (deco === 'water') {
     const isle = Math.hypot(x - 3120, y - 1480);
     if (isle < 170) h = Math.max(h, 9 - Math.max(0, isle - 34) * 0.55);
@@ -651,7 +656,8 @@ export function groundColor(track, x, y, h, near, slope = 0) {
     }
   }
   const s = waterLine(track, x, y);
-  const beach = deco === 'water' ? smooth(-240, -140, s + (small - 0.5) * 34) * smooth(30, 16, h) : smooth(-92, -44, s + (small - 0.5) * 20) * smooth(22, 12, h);
+  const beach = deco === 'water' ? smooth(-240, -140, s + (small - 0.5) * 34) * smooth(30, 16, h)
+    : smooth(deco === 'valley' ? -184 : -92, -44, s + (small - 0.5) * 20) * smooth(22, 12, h);
   c = mix(c, p.sand, beach);
   if (h < 0) c = mix(c, p.wet, smooth(0, -5, h) * 0.8);
   c = mix(c, deco === 'valley' ? strataColor(x, y, h) : p.rock, smooth(0.5, 0.95, slope));

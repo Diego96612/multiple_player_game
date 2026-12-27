@@ -107,11 +107,12 @@ const LOOK = {
     cherry: { species: 'cherry', tones: [0xffc2d8, 0xffa8c8, 0xffd6e4, 0xf78fb4], h: 3.7 },
     palm: { species: 'palm', tones: [0x7fa844], h: 4.4 },
   },
+  // 裂谷峭壁照參考照片：整張沒有針葉樹，只有低矮灌木、乾草叢和零星的黃綠色闊葉小樹
   valley: {
-    leaf: { species: 'scrub', tones: [0x9aa86a, 0x8a9a5c, 0xa3a870], h: 3.3 },
-    pine: { species: 'scrub', tones: [0x8a9a5c, 0x7c9054, 0x95a266], h: 3.2, alt: { species: 'pine', tones: [0x56713f, 0x4b6a3c, 0x62793f], h: 4.6, odds: 0.4 } },
+    leaf: { species: 'broad', tones: [0x9ab054, 0x88a04a, 0xa8b566, 0x7d9448], h: 2.0 },
+    pine: { species: 'scrub', tones: [0x9aa86a, 0x8a9a5c, 0xa3a870, 0x93a05e], h: 1.85 },
     palm: { species: 'palm', tones: [0x7fa844], h: 4.4 },
-    cherry: { species: 'scrub', tones: [0x7d8a52], h: 3.3 },
+    cherry: { species: 'scrub', tones: [0x8d9a5e], h: 1.85 },
   },
 };
 /** 沒有登記的地圖用海灣的設定 */
@@ -163,7 +164,7 @@ function buildTrees(ctx, inner, far) {
     const tone = (t) => pick(spec.tones, t.tint);
     if (lod === 2) {
       const mat = k.leaf('far', k.map('treeShapes', q.small), { trans: 0.2, amp: 0.8 });
-      const conifer = spec.species === 'pine' || spec.species === 'scrub';
+      const conifer = spec.species === 'pine'; // 遠景剪影：灌木（scrub）用闊葉的圓團，不用針葉的尖錐
       const geo = k.geo(`far|${conifer}`, () => plant.farTree(THREE, conifer ? 'pine' : 'broad'));
       group.add(instances(THREE, geo, mat, list, { color: tone, shadow: false, name: `${kind}-far` }));
       continue;
@@ -223,7 +224,7 @@ function buildUndergrowth(ctx) {
   // 草：路邊最密（護欄外側），往外一片一片地分布，不是平均撒
   const cells = [[], [], [], []];
   const flowers = [[], [], [], []];
-  const total = Math.round(q.tufts * (deco === 'valley' ? 0.45 : 1.3) * [1, 0.3, 5][tier]);
+  const total = Math.round(q.tufts * (deco === 'valley' ? 0.9 : 1.3) * [1, 0.3, 5][tier]);
   for (let i = 0; i < total; i++) {
     const at = Math.floor(rand(i, 501) * n);
     const p = track.pts[at];
@@ -280,11 +281,11 @@ function buildUndergrowth(ctx) {
     }
   };
   const green = {
-    water: [0x86ad4e, 0x74a047, 0x9ab85a], trees: [0x7d9a48, 0x97a04a, 0x6a8a44], lantern: [0x6d9a46, 0x7fa84e, 0x5d8a40], valley: [0x7a8a56, 0x8b8f5c],
+    water: [0x86ad4e, 0x74a047, 0x9ab85a], trees: [0x7d9a48, 0x97a04a, 0x6a8a44], lantern: [0x6d9a46, 0x7fa84e, 0x5d8a40], valley: [0x8a9a58, 0x9aa865, 0x7d8c4e],
   }[deco] ?? [0x86ad4e];
   const leafMat = k.leaf('leaves', k.map('leaves'), { trans: 0.5 });
   const plantMat = k.leaf('plants', k.map('plantCards'), { trans: 0.3, amp: 1.5 });
-  const count = { water: 480, trees: 720, lantern: 520, valley: 100 }[deco] ?? 480;
+  const count = { water: 480, trees: 720, lantern: 520, valley: 380 }[deco] ?? 480;
   const bushes = sites(ctx, 520, count, { clear: 40 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.9, h: p.h - 0.5 }));
   putShrub('round', bushes, { leafMat, tone: (p) => pick(green, p.k), name: 'bushes' });
 
@@ -298,10 +299,10 @@ function buildUndergrowth(ctx) {
     putShrub('bamboo', sites(ctx, 570, 80, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo' });
     buildPetals(ctx);
   } else if (deco === 'valley') {
-    putShrub('sage', sites(ctx, 580, 260, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'sage', shadow: false });
-    putShrub('dry', sites(ctx, 590, 300, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.9, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xd9c9a0, 0xc2ad7d, 0xe0d2ad], p.k), name: 'dry-shrubs', shadow: false });
+    putShrub('sage', sites(ctx, 580, 560, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'sage', shadow: false });
+    putShrub('dry', sites(ctx, 590, 660, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.9, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xd9c9a0, 0xc2ad7d, 0xe0d2ad], p.k), name: 'dry-shrubs', shadow: false });
   }
-  if (deco === 'trees' || deco === 'valley') buildSnags(ctx, deco === 'valley' ? 40 : 24);
+  if (deco === 'trees' || deco === 'valley') buildSnags(ctx, deco === 'valley' ? 14 : 24);
   buildRocks(ctx);
 }
 
@@ -423,9 +424,10 @@ export function buildFoliage(ctx) {
     seed: 410, count: q.farTrees * 5, clear: 60, box: [-1200, -1200, WORLD.w + 1200, WORLD.h + 1200],
     test: (p) => {
       const out = outside(p.x, p.y);
-      return out > 48 && out < 1100 && p.s < -120 && !tooSteep(track, p.x, p.y) && (wild || deco === 'valley' || fbm(p.x / 400, p.y / 400, 2, 8) > 0.5);
+      return out > 48 && out < 1100 && p.s < -120 && !tooSteep(track, p.x, p.y) && (wild || fbm(p.x / 400, p.y / 400, 2, 8) > 0.5);
     },
-  }).slice(0, wild || deco === 'valley' ? q.farTrees : Math.round(q.farTrees * 0.6)).map((p, i) => {
+  // 峽谷的遠景照參考照片只有稀疏的灌木，樹不可以長成一片林子
+  }).slice(0, wild ? q.farTrees : Math.round(q.farTrees * (deco === 'valley' ? 0.4 : 0.6))).map((p, i) => {
     const k = rand(i, 411);
     const kind = wild ? (k < 0.78 ? 'pine' : 'leaf') : deco === 'lantern' ? (k < 0.6 ? 'pine' : 'cherry') : deco === 'valley' ? 'pine' : p.s > -380 && p.y > 1000 ? 'palm' : 'leaf';
     return { x: p.x, y: p.y, r: 15 + p.k * 13, kind };

@@ -6,6 +6,7 @@ import { animate, glowing, instances, paint, pick } from './parts.js';
 import { material } from './materials.js';
 import { object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
+import { buildValleyScape } from './valley-scape.js';
 
 const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 
@@ -592,4 +593,5 @@ export function buildValley(ctx) {
   buildCamp(ctx, mark('camp'));
   buildBoulders(ctx);
   buildEagles(ctx);
+  buildValleyScape(ctx); // 遠景平頂台地、沿路的崖壁段與路邊岩柱
 }
