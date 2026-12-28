@@ -420,7 +420,40 @@ function riverY(x) {
   return lerp(ay, by, clamp01((x - ax) / (bx - ax)));
 }
 
-const ISLANDS = [[1000, 8200, 840, 200], [4200, 7400, 520, 130], [7800, 6600, 920, 250], [-1800, 8600, 1040, 280], [3000, -3800, 960, 260], [6000, -3000, 600, 170], [-600, -3000, 760, 210]];
+const isleCache = new WeakMap();
+
+/**
+ * 海灣的海岬與近處小島：位置由賽道取樣點和離路距離算出來（沒有寫死的世界座標），
+ * 地形（島腳下的淺灘）和 Blender 模型（bay-scape.js）共用這一份，才不會對不上。
+ * 回傳 [{x, y, r 半徑, h 露出水面多高, rot 轉向, k 亂數}]
+ */
+export function bayIsles(track) {
+  if (track.theme.deco !== 'water') return [];
+  let list = isleCache.get(track);
+  if (list) return list;
+  isleCache.set(track, (list = []));
+  const { pts, n } = track;
+  const half = track.width / 2;
+  const marks = LANDMARKS.water ?? [];
+  for (let k = 0; k < 420 && list.length < 7; k++) {
+    const p = pts[Math.floor(rand(k, 861) * n)];
+    if (p.bridge || p.tunnel) continue;
+    const side = rand(k, 862) < 0.5 ? -1 : 1;
+    const off = half + 420 + rand(k, 863) * 900;
+    const x = p.x + p.nx * off * side;
+    const y = p.y + p.ny * off * side;
+    // 要在水裡，而且四周都還有水，島才不會卡在岸上
+    const s = waterLine(track, x, y);
+    if (s < 230) continue;
+    if (trackDistance(track, x, y).d < half + 400) continue;
+    if (marks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r + 260)) continue;
+    // 半徑受限於離岸多遠，島與島之間至少隔兩個半徑
+    const r = Math.min(s * 0.62, 112 + rand(k, 864) * 150);
+    if (list.some((o) => Math.hypot(o.x - x, o.y - y) < (o.r + r) * 1.5)) continue;
+    list.push({ x, y, r, h: r * (0.38 + rand(k, 865) * 0.26), rot: rand(k, 866) * Math.PI * 2, k: rand(k, 867) });
+  }
+  return list;
+}
 
 /** 整體地勢：附近的路有多高，土地就大約多高 */
 function landAt(track, x, y) {
@@ -503,9 +536,10 @@ export function naturalHeight(track, x, y) {
   if (deco === 'water') {
     const isle = Math.hypot(x - 3120, y - 1480);
     if (isle < 170) h = Math.max(h, 9 - Math.max(0, isle - 34) * 0.55);
-    for (const [ix, iy, r, top] of ISLANDS) {
-      const q = Math.hypot(x - ix, y - iy) / r;
-      if (q < 1.3) h = Math.max(h, (1 - q) * top * (0.55 + fbm(x / 130, y / 130, 4, 12) * 0.9) - 6);
+    // 海岬／島本身是 Blender 模型，地形只把島腳下的海底墊淺，水色才會轉成碧綠、島邊也才翻得起白浪
+    for (const m of bayIsles(track)) {
+      const q = Math.hypot(x - m.x, y - m.y) / m.r;
+      if (q < 1.5) h = Math.max(h, lerp(-26, -3, smooth(1.5, 0.98, q)) + (fbm(x / 90, y / 90, 3, 12) - 0.5) * 7);
     }
   }
   return h;
@@ -608,7 +642,8 @@ const hex = (s) => [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), pa
 const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 const PALETTE = {
-  water: { a: hex('#5f8f3a'), b: hex('#86a84a'), c: hex('#a9ad5e'), edge: hex('#9a8a62'), sand: hex('#e6d2a0'), wet: hex('#b99f6e'), rock: hex('#a08a6c') },
+  // 海灣環道照實景照片：草坡壓低飽和度成橄欖綠，沙灘是偏灰褐的細沙，濕沙更暗，礁岩是深褐灰
+  water: { a: hex('#6b8a4a'), b: hex('#8aa05c'), c: hex('#a3a472'), edge: hex('#8a8070'), sand: hex('#b0aa9c'), wet: hex('#767567'), rock: hex('#8a8276') },
   trees: { a: hex('#476b2c'), b: hex('#6a8a3a'), c: hex('#6b5a36'), edge: hex('#77613f'), sand: hex('#8f7a52'), wet: hex('#574a30'), rock: hex('#7d7b75') },
   neon: { a: hex('#4a4d66'), b: hex('#575a76'), c: hex('#43465c'), edge: hex('#5e6180'), sand: hex('#343649'), wet: hex('#343649'), rock: hex('#4a4d66') },
   lantern: { a: hex('#4d7a45'), b: hex('#6b9150'), c: hex('#7d8a4e'), edge: hex('#8f8574'), sand: hex('#8c8470'), wet: hex('#4a4a40'), rock: hex('#86796a') },
@@ -656,7 +691,7 @@ export function groundColor(track, x, y, h, near, slope = 0) {
     }
   }
   const s = waterLine(track, x, y);
-  const beach = deco === 'water' ? smooth(-240, -140, s + (small - 0.5) * 34) * smooth(30, 16, h)
+  const beach = deco === 'water' ? smooth(-300, -170, s + (small - 0.5) * 34) * smooth(34, 18, h)
     : smooth(deco === 'valley' ? -184 : -92, -44, s + (small - 0.5) * 20) * smooth(22, 12, h);
   c = mix(c, p.sand, beach);
   if (h < 0) c = mix(c, p.wet, smooth(0, -5, h) * 0.8);
@@ -697,12 +732,15 @@ export function treePositions(track) {
   const gentle = deco === 'valley' ? (p) => steepness(track, p.x, p.y) < 14 : undefined;
   const sites = deco === 'trees' ? forestSites(track) : [];  // 森林：樹不長進房子，也不擋房子正面朝路的視線（2D 地圖與 3D 共用）
   const pick = (p) => (p.d < 400 || rand(p.i, 304) < 0.42) && (!gentle || gentle(p));
-  return scatter(track, { seed: 300, count: TREES[deco] * 2, clear: 42, test: pick }).slice(0, TREES[deco]).map((p, i) => {
+  // 海灣的樹離水線至少 90，照片裡的沙灘上是空的，樹都長在後面的沙丘與海岬上
+  return scatter(track, { seed: 300, count: TREES[deco] * 2, clear: 42, dry: deco === 'water' ? 90 : 14, test: pick }).slice(0, TREES[deco]).map((p, i) => {
     const k = rand(i, 303);
+    // 海灣照參考照片：靠海那一帶是棕櫚與低矮灌木（pine 這格在 foliage.js 的 LOOK.water 換成了灌木），
+    // 內陸才有矮闊葉樹，不再是整排規則的椰子樹
     const kind = deco === 'trees' ? (k > 0.28 ? 'pine' : 'leaf')
       : deco === 'lantern' ? (k > 0.42 ? 'cherry' : 'pine')
         : deco === 'valley' ? (k > 0.16 ? 'pine' : 'leaf')
-        : p.s > -150 ? 'palm' : 'leaf';
+        : p.s > -260 ? (k > 0.52 ? 'palm' : 'pine') : (k > 0.62 ? 'leaf' : 'pine');
     return { x: p.x, y: p.y, r: 13 + p.k * 13, kind };
   }).filter((t) => !sites.length || !blockedByBuilding(sites, t));
 }

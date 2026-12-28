@@ -3,7 +3,7 @@
 這個資料夾的圖檔全部來自 [Poly Haven](https://polyhaven.com/)，授權為 **CC0**（公眾領域，商業使用、修改、再散布都不需要標示來源）。
 這裡仍然逐筆列出材質名稱、作者和網址，表示尊重。圖檔經過縮圖與重新打包（AO 乘進顏色、法線與高度併成一張），內容來自原始材質。
 
-重新產生：`node tools/textures/fetch.mjs`（清單在 `tools/textures/recipe.js`，產生時間 2026-12-27）
+重新產生：`node tools/textures/fetch.mjs`（清單在 `tools/textures/recipe.js`，產生時間 2026-12-28）
 
 | 槽位 | 用途 | 材質名稱 | 作者 | 網址 | 授權 |
 | --- | --- | --- | --- | --- | --- |
@@ -14,6 +14,9 @@
 | drygrass | 乾草地 | Grass Ground | Charlotte Baglioni（All） | https://polyhaven.com/a/grass_ground | CC0 |
 | grass | 草地 | Leafy Grass | Charlotte Baglioni（All） | https://polyhaven.com/a/leafy_grass | CC0 |
 | asphalt | 柏油 | Asphalt 02 | Rob Tuytel（All） | https://polyhaven.com/a/asphalt_02 | CC0 |
+| beachsand | 沙灘細沙 | Coast Sand 01 | Rob Tuytel（All） | https://polyhaven.com/a/coast_sand_01 | CC0 |
+| coastrock | 海岸岩石 | Coast Land Rocks 01 | Rob Tuytel（Photography, Processing）、Rico Cilliers（Tiling, Adjustments） | https://polyhaven.com/a/coast_land_rocks_01 | CC0 |
+| coastgrass | 海岸草地 | Sparse Grass | Amal Kumar（All） | https://polyhaven.com/a/sparse_grass | CC0 |
 
 ## 檔案
 
@@ -23,6 +26,18 @@
 | asphalt_col_512.jpg | 91 KB |
 | asphalt_nrh_1024.jpg | 519 KB |
 | asphalt_nrh_512.jpg | 97 KB |
+| beachsand_col_1024.jpg | 345 KB |
+| beachsand_col_512.jpg | 81 KB |
+| beachsand_nrh_1024.jpg | 483 KB |
+| beachsand_nrh_512.jpg | 113 KB |
+| coastgrass_col_1024.jpg | 305 KB |
+| coastgrass_col_512.jpg | 71 KB |
+| coastgrass_nrh_1024.jpg | 673 KB |
+| coastgrass_nrh_512.jpg | 148 KB |
+| coastrock_col_1024.jpg | 284 KB |
+| coastrock_col_512.jpg | 68 KB |
+| coastrock_nrh_1024.jpg | 557 KB |
+| coastrock_nrh_512.jpg | 135 KB |
 | drygrass_col_1024.jpg | 288 KB |
 | drygrass_col_512.jpg | 63 KB |
 | drygrass_nrh_1024.jpg | 590 KB |
@@ -48,4 +63,4 @@
 | scree_nrh_1024.jpg | 637 KB |
 | scree_nrh_512.jpg | 137 KB |
 
-合計 7.53 MB（上限 40 MB）。
+合計 10.71 MB（上限 40 MB）。

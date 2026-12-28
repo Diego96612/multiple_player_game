@@ -124,6 +124,8 @@ export function photoKit(THREE, q) {
 // 地面分五層：
 //   a 主地面、b 次地面、c 水邊，這三層依「離河多遠、多高、離路多遠」分配權重，再用高度圖做邊界
 //   rock 陡坡的岩壁（三向投影的兩個垂直面）、ledge 緩坡的裸岩與岩階（水平面）
+// 另外可以加第六層 wet（選用，只有海灣有）：水面上一條還濕著的沙帶，蓋在 a/b/c 混出來的顏色上，
+//   span 是 [多高還算全乾, 多高開始全濕]（和水面比），rough 是濕的地方的粗糙度（比較平滑、會反光）
 // size 是一張圖蓋多大（世界單位，車長約 30）、tint 乘在顏色上、angle 是第一層尺度的旋轉角（弧度）
 // b、c 的權重算法：
 //   { by: 'shore', near, far, high } 離水面這麼近、而且比 high 低的地方
@@ -148,17 +150,20 @@ export const GROUND_RECIPES = Object.freeze({
     streak: 0.14,
     gain: 1.3,
   },
-  // 海灣環道：草地為主，高處乾草，沙灘接海
+  // 海灣環道：照實景照片調——乾沙灘偏灰褐（不是卡通亮黃沙）、水邊一條顏色更深的濕沙帶、
+  // 海岬與礁石是深褐色的海岸岩、坡地是壓低飽和度的乾草與沙地濱草
   water: {
-    a: { slot: 'grass', size: 38, tint: [0.94, 1.0, 0.86], angle: 0.0 },
-    b: { slot: 'drygrass', size: 44, tint: [1.06, 1.0, 0.82], angle: 1.4, weight: dry(260, 0.62, 0.5) },
-    c: { slot: 'riversand', size: 46, tint: [1.14, 1.06, 0.92], angle: 2.6, weight: shore(-240, -2, 30) },
-    rock: { slot: 'rockwall', size: 110, tint: [0.88, 0.9, 0.9], angle: 0.7 },
-    ledge: { slot: 'rockstep', size: 90, tint: [0.96, 0.96, 0.94], angle: 0.2 },
+    a: { slot: 'drygrass', size: 42, tint: [0.9, 0.96, 0.82], angle: 0.0 },
+    b: { slot: 'coastgrass', size: 32, tint: [1.0, 1.02, 0.9], angle: 1.4, weight: dry(240, 0.56, 0.62) },
+    c: { slot: 'beachsand', size: 36, tint: [0.78, 0.84, 0.94], angle: 2.6, weight: shore(-300, -2, 34) },
+    // 濕沙帶：潮水剛退的那一條，span 是「水面上多高還算濕」，照片的乾濕分色約是 #6a6866／#4c4e3e
+    wet: { slot: 'riversand', size: 24, tint: [0.64, 0.69, 0.66], angle: 0.8, span: [-12, -0.4], rough: 0.45 },
+    rock: { slot: 'coastrock', size: 76, tint: [0.96, 0.94, 0.9], angle: 0.7 },
+    ledge: { slot: 'coastrock', size: 52, tint: [1.04, 1.0, 0.94], angle: 2.1 },
     roadDust: 44,
     slope: [0.5, 0.95],
     strata: null,
-    streak: 0.15,
+    streak: 0.1,
   },
   // 森林S彎：濕潤的綠草與林地土
   trees: {
@@ -201,7 +206,7 @@ export const GROUND_RECIPES = Object.freeze({
 /** 路面的照片材質配方：一張圖蓋多大（沿路寬算）、染色 */
 export const ROAD_RECIPES = Object.freeze({
   valley: { slot: 'asphalt', size: 42, tint: [1.06, 1.0, 0.94] },
-  water: { slot: 'asphalt', size: 42, tint: [1.0, 1.0, 1.02] },
+  water: { slot: 'asphalt', size: 42, tint: [1.08, 1.04, 0.96] }, // 海岸公路：曬過的暖灰柏油
   trees: { slot: 'asphalt', size: 42, tint: [1.0, 0.99, 0.96] },
   lantern: { slot: 'asphalt', size: 42, tint: [0.94, 0.9, 0.88] },
   neon: { slot: 'asphalt', size: 42, tint: [0.66, 0.68, 0.76] },

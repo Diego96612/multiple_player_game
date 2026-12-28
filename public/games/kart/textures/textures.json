@@ -211,13 +211,104 @@
      "nrh": "asphalt_nrh_1024.jpg"
     }
    }
+  },
+  "beachsand": {
+   "slot": "beachsand",
+   "zh": "沙灘細沙",
+   "note": "海邊的乾沙，偏灰褐、帶風紋與細碎貝殼",
+   "asset": "coast_sand_01",
+   "name": "Coast Sand 01",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/coast_sand_01",
+   "license": "CC0",
+   "metres": 15,
+   "rough": 0.961,
+   "roughSpread": 0.009,
+   "avg": [
+    124,
+    109,
+    87
+   ],
+   "files": {
+    "512": {
+     "col": "beachsand_col_512.jpg",
+     "nrh": "beachsand_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "beachsand_col_1024.jpg",
+     "nrh": "beachsand_nrh_1024.jpg"
+    }
+   }
+  },
+  "coastrock": {
+   "slot": "coastrock",
+   "zh": "海岸岩石",
+   "note": "海岬與礁石的深褐色岩面，凹處有青苔",
+   "asset": "coast_land_rocks_01",
+   "name": "Coast Land Rocks 01",
+   "authors": {
+    "Rob Tuytel": "Photography, Processing",
+    "Rico Cilliers": "Tiling, Adjustments"
+   },
+   "url": "https://polyhaven.com/a/coast_land_rocks_01",
+   "license": "CC0",
+   "metres": 20,
+   "rough": 0.814,
+   "roughSpread": 0.034,
+   "avg": [
+    73,
+    60,
+    41
+   ],
+   "files": {
+    "512": {
+     "col": "coastrock_col_512.jpg",
+     "nrh": "coastrock_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "coastrock_col_1024.jpg",
+     "nrh": "coastrock_nrh_1024.jpg"
+    }
+   }
+  },
+  "coastgrass": {
+   "slot": "coastgrass",
+   "zh": "海岸草地",
+   "note": "沙地上稀疏的濱草，露出底下的土",
+   "asset": "sparse_grass",
+   "name": "Sparse Grass",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/sparse_grass",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.942,
+   "roughSpread": 0.015,
+   "avg": [
+    71,
+    55,
+    19
+   ],
+   "files": {
+    "512": {
+     "col": "coastgrass_col_512.jpg",
+     "nrh": "coastgrass_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "coastgrass_col_1024.jpg",
+     "nrh": "coastgrass_nrh_1024.jpg"
+    }
+   }
   }
  },
  "sizes": [
   1024,
   512
  ],
- "generated": "2026-12-27",
+ "generated": "2026-12-28",
  "files": [
   [
    "asphalt_col_1024.jpg",
@@ -234,6 +325,54 @@
   [
    "asphalt_nrh_512.jpg",
    99499
+  ],
+  [
+   "beachsand_col_1024.jpg",
+   353269
+  ],
+  [
+   "beachsand_col_512.jpg",
+   83092
+  ],
+  [
+   "beachsand_nrh_1024.jpg",
+   494887
+  ],
+  [
+   "beachsand_nrh_512.jpg",
+   116136
+  ],
+  [
+   "coastgrass_col_1024.jpg",
+   312740
+  ],
+  [
+   "coastgrass_col_512.jpg",
+   72299
+  ],
+  [
+   "coastgrass_nrh_1024.jpg",
+   688815
+  ],
+  [
+   "coastgrass_nrh_512.jpg",
+   151704
+  ],
+  [
+   "coastrock_col_1024.jpg",
+   290885
+  ],
+  [
+   "coastrock_col_512.jpg",
+   69317
+  ],
+  [
+   "coastrock_nrh_1024.jpg",
+   570237
+  ],
+  [
+   "coastrock_nrh_512.jpg",
+   138170
   ],
   [
    "drygrass_col_1024.jpg",

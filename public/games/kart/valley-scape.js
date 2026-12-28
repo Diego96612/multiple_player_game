@@ -7,8 +7,8 @@ import { material } from './materials.js';
 import { sceneryKit } from './scenery-models.js';
 import { valleyKeepOut } from './valley.js';
 
-/** 一組 Blender 模型的幾何；少一個就整組不用，呼叫端自己跳過 */
-function shapes(THREE, names) {
+/** 一組 Blender 模型的幾何；少一個就整組不用，呼叫端自己跳過（海灣的 bay-scape.js 也用這幾個工具） */
+export function shapes(THREE, names) {
   const out = {};
   for (const name of names) {
     const kit = sceneryKit(THREE, name);
@@ -19,7 +19,7 @@ function shapes(THREE, names) {
 }
 
 /** 大量複製：每個 {x, y, h, rot, scale:[x,y,z], tint} */
-function clones(THREE, geo, mat, list, name, shadow) {
+export function clones(THREE, geo, mat, list, name, shadow) {
   const mesh = new THREE.InstancedMesh(geo, mat, list.length);
   const m = new THREE.Matrix4();
   const pos = new THREE.Vector3();
@@ -91,7 +91,7 @@ const ROCK_BLEND = `
  * 岩體的照片材質：垂直面貼岩壁、水平面貼岩階（或碎石），再乘上砂岩的層色。
  * 沒有照片材質時回傳 null，呼叫端改用程式算的岩石材質
  */
-function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low, high, bump = 2.6 }) {
+export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low, high, bump = 2.6 }) {
   const { THREE } = ctx;
   if (!kit || !ctx.q.pbr) return null;
   const w = kit.maps(wall);
@@ -136,7 +136,7 @@ function rockMaterials(ctx) {
 // --- 遠景的平頂台地 ---------------------------------------------------------
 
 /** 賽道的外接圓（中心與半徑）：地圖放大時跟著放大 */
-function trackBounds(track) {
+export function trackBounds(track) {
   let x0 = Infinity;
   let x1 = -Infinity;
   let y0 = Infinity;

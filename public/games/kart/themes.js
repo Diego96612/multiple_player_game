@@ -7,6 +7,7 @@ import { Kit, object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
 import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
+import { buildBayScape } from './bay-scape.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
@@ -246,6 +247,8 @@ export function buildBay(ctx) {
     place(ctx, plain(false), list.filter((p) => !close(p)), paint);
   }
 
+  // 海岸地景：海岬、遠處的島、礁石、漂流木（照實景照片做，見 bay-scape.js）
+  buildBayScape(ctx);
   waterfall(ctx, [3000, 500], [3200, 500], 92);
   buildBalloons(ctx, [[0xe8503a, 0xfff3dc], [0x2d8fc4, 0xf6d34a], [0x7a5fc4, 0xffe9b8]], [[1800, -1000, 430, 150], [5000, -1040, 420, 130], [-800, 1400, 390, 130], [3000, 2260, 330, 90], [7000, 1800, 420, 140]]);
 }

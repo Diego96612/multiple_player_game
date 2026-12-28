@@ -288,8 +288,9 @@ const TERRAIN_BLEND = `
 /** 照片材質的地面著色器：五層（主地面、次地面、水邊、岩壁、岩階），
  *  每層兩種尺度、各自旋轉，權重用低頻雜訊打散，所以看不出重複的格子；
  *  陡的地方用三向投影，垂直面貼岩壁、水平面貼岩階 */
-const PHOTO_FRAGMENT = `
+const PHOTO_FRAGMENT = (wet) => `
   uniform sampler2D uColA, uNrhA, uColB, uNrhB, uColC, uNrhC, uColR, uNrhR, uColL, uNrhL;
+  ${wet ? 'uniform sampler2D uColW, uNrhW;\n  uniform vec3 uWetTint;\n  uniform vec3 uWet; // x 一張圖蓋多大 y 旋轉 z 粗糙度' : ''}
   uniform vec3 uTint[ 5 ];
   uniform float uSize[ 5 ];
   uniform float uAngle[ 5 ];
@@ -327,7 +328,7 @@ const PHOTO_FRAGMENT = `
     return normalize( abs( det ) * n - grad );
   }
 `;
-const PHOTO_BLEND = `
+const PHOTO_BLEND = (wet) => `
   vec3 tn = normalize( vWorldNor );
   float slope = sqrt( max( 0.0, 1.0 - tn.y * tn.y ) ) / max( tn.y, 0.05 );
   vec2 xz = vWorldPos.xz;
@@ -348,7 +349,13 @@ const PHOTO_BLEND = `
   vec3 softCol = lA.rgb * uTint[ 0 ] * bw.x + lB.rgb * uTint[ 1 ] * bw.y + lC.rgb * uTint[ 2 ] * bw.z;
   vec2 softNor = nA * bw.x + nB * bw.y + nC * bw.z;
   float softRough = uRough[ 0 ] * bw.x + uRough[ 1 ] * bw.y + uRough[ 2 ] * bw.z;
-  // 岩石：三向投影，兩個垂直面貼岩壁、水平面貼岩階
+${wet ? `  // 濕沙帶：潮水剛退的那一條，換成濕沙的照片、顏色壓暗、表面比較平滑
+  vec2 nW;
+  vec4 lW = photoLayer( uColW, uNrhW, xz, uWet.x, uWet.y, mw, nW );
+  softCol = mix( softCol, lW.rgb * uWetTint, vSurf.z );
+  softNor = mix( softNor, nW, vSurf.z );
+  softRough = mix( softRough, uWet.z, vSurf.z );
+` : ''}  // 岩石：三向投影，兩個垂直面貼岩壁、水平面貼岩階
   vec3 w3 = pow( abs( tn ), vec3( 4.0 ) );
   w3 /= w3.x + w3.y + w3.z;
   vec2 uzy = spin( vWorldPos.zy, uAngle[ 3 ] ) / uSize[ 3 ];
@@ -367,13 +374,13 @@ const PHOTO_BLEND = `
   float streak = texture2D( uNrhR, vec2( ( vWorldPos.x + vWorldPos.z ) / 110.0, vWorldPos.y / 420.0 ) ).b;
   rockCol *= mix( 1.0, 1.0 - uStreak, smoothstep( 0.55, 0.85, streak ) );
   float wr = smoothstep( 0.4, 0.62, smoothstep( uSlope.x, uSlope.y, slope ) + ( rockH - 0.5 ) * 0.4 );
-  diffuseColor.rgb *= mix( softCol, rockCol, wr ) * uGain * mix( 1.0, 0.72, vSurf.z );
+  diffuseColor.rgb *= mix( softCol, rockCol, wr ) * uGain * mix( 1.0, ${wet ? '0.94' : '0.72'}, vSurf.z );
   // 近看要有法線細節，遠看要淡掉才不會閃爍（加上 mipmap 與各向異性）
   float near = 1.0 / ( 1.0 + length( vWorldPos - cameraPosition ) * 0.0055 );
   vec3 flatNor = normalize( tn + vec3( softNor.x, 0.0, softNor.y ) * uBump * near );
   vec3 rockNor = worldBump( tn, rockH * 2.6 * near, vWorldPos );
   vec3 worldNor = normalize( mix( flatNor, rockNor, wr ) );
-  float photoRough = mix( softRough, rockRough, wr ) * mix( 1.0, 0.45, vSurf.z );
+  float photoRough = mix( softRough, rockRough, wr ) * mix( 1.0, ${wet ? '0.8' : '0.45'}, vSurf.z );
 `;
 
 /** 照片材質的地面材質：把配方的五層貼圖和數值接到 MeshStandardMaterial 上 */
@@ -401,15 +408,24 @@ function photoTerrainMaterial(THREE, kit, recipe) {
     uGain: { value: recipe.gain ?? 1.22 },
     uBump: { value: recipe.bump ?? 1.5 },
   };
+  const wet = recipe.wet;
+  if (wet) {
+    const w = kit.maps(wet.slot);
+    Object.assign(uniforms, {
+      uColW: { value: w.col }, uNrhW: { value: w.nrh },
+      uWetTint: { value: vec3(wet.tint) },
+      uWet: { value: new THREE.Vector3(wet.size, wet.angle, wet.rough ?? 0.5) },
+    });
+  }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.5 });
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
-  chain(mat, 'terrain-photo', (shader) => {
+  chain(mat, `terrain-photo${wet ? '-wet' : ''}`, (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute vec3 surf;\nvarying vec3 vSurf;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSurf = surf;\n  vWorldPos = position;\n  vWorldNor = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${PHOTO_FRAGMENT}\nvoid main() {`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${PHOTO_BLEND}`)
+      .replace('void main() {', `${PHOTO_FRAGMENT(wet)}\nvoid main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${PHOTO_BLEND(wet)}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = photoRough;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( worldNor, 0.0 ) ).xyz );');
   });
@@ -516,10 +532,12 @@ export function buildTerrain(THREE, track, q) {
       } else {
         // 泥土：路邊被壓過的地、谷底的乾地；砂：水邊；濕：快碰到水的地方
         const dry = deco === 'valley' ? smooth(0.45, 0.7, fbm(x / 210, z / 210, 3, 441)) * 0.75 : smooth(0.62, 0.8, fbm(x / 260, z / 260, 3, 441)) * 0.5;
-        sand = deco === 'water' ? smooth(-240, -140, shore) * smooth(30, 16, h) : smooth(-100, -40, shore) * smooth(24, 12, h);
+        sand = deco === 'water' ? smooth(-300, -170, shore) * smooth(34, 18, h) : smooth(-100, -40, shore) * smooth(24, 12, h);
         dirt = Math.max(smooth(half + 46, half + 8, d), dry) * (1 - sand);
       }
-      surf.set([dirt, sand, smooth(-6, -0.5, depth[i])], i * 3);
+      // 濕度：配方有濕沙帶時用它的範圍（海灣的潮間帶比較寬），否則只有快碰到水的地方才算濕
+      const [dryAt, wetAt] = (photo && recipe.wet?.span) || [-6, -0.5];
+      surf.set([dirt, sand, smooth(dryAt, wetAt, depth[i])], i * 3);
     }
   }
   // 照片材質接手顏色以後，頂點色只留「這一區偏哪個色調」，所以除掉整張圖的平均
@@ -579,8 +597,13 @@ export function buildTerrain(THREE, track, q) {
   return { mesh, depth };
 }
 
-// [淺處, 深處]；峽谷照參考照片用藍綠色（約 #3FB8B0～#2A8C8A）
-const WATERS = { water: [0x4fd0c4, 0x0b4f86], trees: [0x5f8f78, 0x12404a], valley: [0x55c6b8, 0x1f7e7c], lantern: [0x4a6a8a, 0x101c3c] };
+// [淺處, 深處] 或 [淺處, 中段, 深處]；峽谷照參考照片用藍綠色（約 #3FB8B0～#2A8C8A）
+// 海灣照實景照片分三段：淺灘碧綠 → 外海藍綠 → 深海藍，壓低飽和度，不是整片一樣的亮藍
+const WATERS = {
+  water: [0x5aa294, 0x35707e, 0x163c58], trees: [0x5f8f78, 0x12404a], valley: [0x55c6b8, 0x1f7e7c], lantern: [0x4a6a8a, 0x101c3c],
+};
+/** 岸邊成排捲上來的白浪（只有海灣這種外海才有） */
+const SURF = { water: 1 };
 
 export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
   const geo = new THREE.BufferGeometry();
@@ -596,13 +619,16 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
   geo.setIndex(idx);
-  const [shallow, deepest] = WATERS[track.theme.deco];
+  const tones = WATERS[track.theme.deco];
+  const [shallow, middle, deepest] = tones.length > 2 ? tones : [tones[0], tones[0], tones[1]];
   const rapids = track.theme.deco === 'valley' ? 1 : 0; // 只有峽谷的河有淺灘白浪
+  const surf = SURF[track.theme.deco] ?? 0;
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uShallow: { value: new THREE.Color(shallow) },
+      uMid: { value: new THREE.Color(middle) },
       uDeep: { value: new THREE.Color(deepest) },
       uZenith: { value: new THREE.Color(mood.zenith) },
       uHorizon: { value: new THREE.Color(mood.horizon) },
@@ -624,7 +650,7 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
       #include <fog_pars_fragment>
       uniform float uTime;
       uniform sampler2D uWaves;
-      uniform vec3 uShallow, uDeep, uZenith, uHorizon, uSun, uSunColor;
+      uniform vec3 uShallow, uMid, uDeep, uZenith, uHorizon, uSun, uSunColor;
       varying float vDepth;
       varying vec3 vWorld;
       void main() {
@@ -640,7 +666,9 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
         float fresnel = 0.03 + 0.97 * pow( 1.0 - max( dot( n, eye ), 0.0 ), 5.0 );
         vec3 bounce = reflect( -eye, n );
         vec3 sky = mix( uHorizon, uZenith, pow( max( bounce.y, 0.0 ), 0.5 ) );
-        vec3 body = mix( uShallow, uDeep, smoothstep( 0.5, 15.0, vDepth + slope.x * 3.0 ) );
+        // 水色由淺到深分兩段內插：淺灘先轉到中段的藍綠，再慢慢沉成深海藍
+        float wade = vDepth + slope.x * 3.0;
+        vec3 body = mix( mix( uShallow, uMid, smoothstep( 0.4, 9.0, wade ) ), uDeep, smoothstep( 9.0, 52.0, wade ) );
         vec3 col = mix( body * 0.85, sky, min( fresnel, 0.85 ) );
         float spark = pow( max( dot( bounce, uSun ), 0.0 ), 420.0 );
         col += uSunColor * spark * 2.2;
@@ -649,6 +677,10 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
         // 淺灘的白浪：水淺的地方成片翻起白花，沙洲邊緣最明顯
         float rip = texture2D( uWaves, p / 88.0 + uTime * vec2( 0.05, 0.021 ) ).z;
         foam += ${rapids.toFixed(2)} * smoothstep( 6.5, 0.6, vDepth ) * smoothstep( 0.42, 0.82, rip ) * 1.1;
+        // 外海的白浪線：成排的浪順著等深線（也就是順著海岸）往岸上捲，最靠岸的那一條最白
+        float roll = sin( vDepth * 0.78 - uTime * 2.1 + a.y * 1.6 + b.x * 0.8 );
+        foam += ${surf.toFixed(2)} * ( smoothstep( 11.0, 1.0, vDepth ) * smoothstep( 0.3, 0.96, roll ) * 0.85
+          + smoothstep( 2.2, 0.15, vDepth ) * 0.55 );
         foam *= 0.6 + b.y * 0.9 + 0.35;
         foam = clamp( foam, 0.0, 1.0 );
         col = mix( col, vec3( ${mood.night ? '0.45' : '0.95'} ), foam );

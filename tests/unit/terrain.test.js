@@ -151,7 +151,8 @@ test('散布點避開賽道、地標和水', () => {
 
 test('四種主題的樹種不同，霓虹沒有樹', () => {
   const kinds = (t) => new Set(treePositions(t).map((p) => p.kind));
-  assert.deepEqual([...kinds(bay)].sort(), ['leaf', 'palm']);
+  // 海灣照參考照片：靠海是棕櫚與低矮灌木（pine 這一格在 foliage.js 換成灌木），內陸才有矮闊葉樹
+  assert.deepEqual([...kinds(bay)].sort(), ['leaf', 'palm', 'pine']);
   assert.deepEqual([...kinds(forest)].sort(), ['leaf', 'pine']);
   assert.deepEqual([...kinds(lantern)].sort(), ['cherry', 'pine']);
   assert.deepEqual([...kinds(valley)].sort(), ['leaf', 'pine']);

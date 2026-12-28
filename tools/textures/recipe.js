@@ -9,6 +9,10 @@ export const TEXTURE_SET = Object.freeze([
   { slot: 'drygrass', zh: '乾草地', asset: 'grass_ground', note: '乾黃的稀疏草地' },
   { slot: 'grass', zh: '草地', asset: 'leafy_grass', note: '河岸鮮綠的草' },
   { slot: 'asphalt', zh: '柏油', asset: 'asphalt_02', note: '有細裂縫的灰柏油路面' },
+  // 海灣環道照實景照片補的四組：乾沙灘、濕沙帶（沿用上面的河岸沙 damp_sand）、海岸礁岩、海岸稀疏草
+  { slot: 'beachsand', zh: '沙灘細沙', asset: 'coast_sand_01', note: '海邊的乾沙，偏灰褐、帶風紋與細碎貝殼' },
+  { slot: 'coastrock', zh: '海岸岩石', asset: 'coast_land_rocks_01', note: '海岬與礁石的深褐色岩面，凹處有青苔' },
+  { slot: 'coastgrass', zh: '海岸草地', asset: 'sparse_grass', note: '沙地上稀疏的濱草，露出底下的土' },
 ]);
 
 /** 輸出尺寸：電腦（高畫質）1024、手機與分割畫面 512 */

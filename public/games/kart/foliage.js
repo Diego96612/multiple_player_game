@@ -89,11 +89,13 @@ export function plantKit(ctx) {
 
 /** 依地圖與樹種決定外觀：葉色、實際高度比例 */
 const LOOK = {
+  // 海灣環道照實景照片：海岸植物，全部壓低飽和度——矮而寬的闊葉樹、被風吹斜的棕櫚、
+  // 整片低矮的濱海灌木（原本的針葉樹位子換成灌木），沒有櫻花
   water: {
-    leaf: { species: 'broad', tones: [0x7ba142, 0x68933c, 0x8fae4c, 0x5c8a3e], h: 3.9 },
-    palm: { species: 'palm', tones: [0x7fa844, 0x93b04a, 0x6b9a40], h: 4.4 },
-    pine: { species: 'pine', tones: [0x5f8f4a, 0x4a7a5a, 0x7f9a48, 0x6c9a50], h: 5.4 },
-    cherry: { species: 'cherry', tones: [0xffc2d8, 0xffa8c8, 0xffd6e4], h: 3.6 },
+    leaf: { species: 'broad', tones: [0x6b8442, 0x5e7a3c, 0x7a9150, 0x55703a], h: 3.4 },
+    palm: { species: 'palm', tones: [0x6f8f44, 0x7d9a4c, 0x63853e], h: 4.2 },
+    pine: { species: 'scrub', tones: [0x72854e, 0x647a44, 0x808f5a, 0x5a6f3e], h: 1.9 },
+    cherry: { species: 'scrub', tones: [0x6c8148, 0x7a8c52], h: 1.9 },
   },
   trees: {
     leaf: { species: 'broad', tones: [0x7f9a3c, 0x93a03c, 0xc49a35, 0x6d8c3a, 0xb8702c], h: 4.1 },
@@ -211,11 +213,12 @@ function buildUndergrowth(ctx) {
   const { half, corner } = trackInfo(track);
   const n = track.pts.length;
   const color = new THREE.Color();
-  const straw = deco === 'valley' ? [0.62, 0.52, 0.32] : [0.78, 0.66, 0.4];
+  // 枯草的顏色；海灣照參考照片用比較暗的沙褐色，原本那種接近白的亮稻草色太搶眼
+  const straw = deco === 'valley' ? [0.62, 0.52, 0.32] : deco === 'water' ? [0.58, 0.54, 0.37] : [0.78, 0.66, 0.4];
   /** 草的顏色：跟著地面的顏色走，乾的地方偏稻草色 */
   const grassTone = (p) => {
     const [r, g, b] = groundColor(track, p.x, p.y, p.h + 1, { d: p.d, index: p.index });
-    const v = 0.95 + p.k * 0.4;
+    const v = deco === 'water' ? 0.8 + p.k * 0.24 : 0.95 + p.k * 0.4;
     const dry = p.dry ?? 0;
     return color.setRGB(clamp01(lerp((r / 255) * v, straw[0] * v, dry * 0.8)), clamp01(lerp((g / 255) * v, straw[1] * v, dry * 0.8)), clamp01(lerp((b / 255) * v, straw[2] * v, dry * 0.8)), THREE.SRGBColorSpace).getHex();
   };
@@ -248,12 +251,15 @@ function buildUndergrowth(ctx) {
     const r = rand(i, 512);
     // 海邊的高草叢、成片的野花
     const wild = fbm(x / 110, y / 110, 3, 531);
-    if (wild > 0.64 && r < 0.45 && deco !== 'valley') {
+    // 海灘上照參考照片沒有野花，只有沙和濱草
+    if (wild > 0.64 && r < 0.45 && deco !== 'valley' && !(deco === 'water' && s > -220)) {
       flowers[Math.floor(rand(i, 513) * 4)].push({ ...base, size: 7 + base.k * 7 });
       continue;
     }
     let cell = r < 0.5 ? 0 : r < 0.75 ? 1 : r < 0.92 ? 2 : deco === 'lantern' || deco === 'valley' ? 3 : 0;
-    if (deco === 'water' && s > -120) cell = r < 0.7 ? 2 : 3;
+    // 海灘上照參考照片幾乎只有沙：濕沙那一段不長草，乾沙上只有矮矮的濱草叢
+    if (deco === 'water' && s > -50) continue;
+    if (deco === 'water' && s > -170) cell = r < 0.62 ? 1 : 2;
     cells[cell].push({ ...base, size: (cell === 3 ? 22 : cell === 2 ? 14 : cell === 1 ? 8 : 11) * (0.75 + base.k * 0.6) });
   }
   const grassMat = k.leaf('grass', k.map('grassBlades'), { trans: 0.25, amp: 0.2 });
@@ -270,18 +276,18 @@ function buildUndergrowth(ctx) {
 
   // 灌木、蕨、乾灌木與其他叢生植物
   const bush = (species, variant) => k.geo(`${species}|${variant}`, () => plant.shrub(THREE, species, variant, tier));
-  const putShrub = (species, list, { leafMat, bloomMat, tone, shadow = true, name }) => {
+  const putShrub = (species, list, { leafMat, bloomMat, tone, bloomTone, shadow = true, name }) => {
     for (let v = 0; v < 3; v++) {
       const part = list.filter((_, i) => i % 3 === v);
       if (!part.length) continue;
       const model = bush(species, v);
       if (model.wood) group.add(instances(THREE, model.wood, k.bark(), part, { name: `${name}-stems`, shadow, color: () => 0xffffff }));
       if (model.leaf) group.add(instances(THREE, model.leaf, leafMat, part, { color: tone, shadow, name }));
-      if (model.bloom) group.add(instances(THREE, model.bloom, bloomMat, part, { color: () => 0xe8408f, shadow: false, name: `${name}-bloom` }));
+      if (model.bloom) group.add(instances(THREE, model.bloom, bloomMat, part, { color: bloomTone ?? (() => 0xe8408f), shadow: false, name: `${name}-bloom` }));
     }
   };
   const green = {
-    water: [0x86ad4e, 0x74a047, 0x9ab85a], trees: [0x7d9a48, 0x97a04a, 0x6a8a44], lantern: [0x6d9a46, 0x7fa84e, 0x5d8a40], valley: [0x8a9a58, 0x9aa865, 0x7d8c4e],
+    water: [0x7e8f54, 0x6f804a, 0x8c9a62], trees: [0x7d9a48, 0x97a04a, 0x6a8a44], lantern: [0x6d9a46, 0x7fa84e, 0x5d8a40], valley: [0x8a9a58, 0x9aa865, 0x7d8c4e],
   }[deco] ?? [0x86ad4e];
   const leafMat = k.leaf('leaves', k.map('leaves'), { trans: 0.5 });
   const plantMat = k.leaf('plants', k.map('plantCards'), { trans: 0.3, amp: 1.5 });
@@ -293,8 +299,13 @@ function buildUndergrowth(ctx) {
     putShrub('fern', sites(ctx, 540, 600, { clear: 34 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.7, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'ferns', shadow: false });
     buildFloor(ctx);
   } else if (deco === 'water') {
-    putShrub('bougainvillea', sites(ctx, 550, 84, { clear: 52, test: (p) => p.d < half + 240 }).map((p) => ({ ...p, size: 1 + p.k * 0.8, h: p.h - 0.3 })), { leafMat, bloomMat: k.leaf('bloom', k.map('blossoms'), { trans: 0.5 }), tone: () => 0x6f9a44, name: 'bougainvillea' });
-    putShrub('agave', sites(ctx, 560, 128, { clear: 40, test: (p) => p.s > -340 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: k.plain('agave'), tone: (p) => pick([0xffffff, 0xe9f2ec], p.k), name: 'agave', shadow: true });
+    // 九重葛只留在靠小鎮那一段（照片裡沒有這麼鮮豔的花，數量減少、葉色壓暗）
+    putShrub('bougainvillea', sites(ctx, 550, 36, { clear: 52, test: (p) => p.d < half + 200 && p.s < -420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.7, h: p.h - 0.3 })), { leafMat, bloomMat: k.leaf('bloom', k.map('blossoms'), { trans: 0.5 }), tone: () => 0x5f8a3e, bloomTone: () => 0x9c5f78, name: 'bougainvillea' });
+    putShrub('agave', sites(ctx, 560, 150, { clear: 40, test: (p) => p.s > -340 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: k.plain('agave'), tone: (p) => pick([0xd8ddd2, 0xc6cfc0], p.k), name: 'agave', shadow: true });
+    // 海岸的低矮灌木：成片長在沙地上，葉色偏灰綠（照片裡的海岸灌木沒有鮮綠，也沒有花）
+    putShrub('round', sites(ctx, 565, 420, { clear: 36 }).map((p) => ({ ...p, size: 0.6 + p.k * 0.6, h: p.h - 0.4 })), { leafMat, tone: (p) => pick([0x7d8a60, 0x6e7d52, 0x8c9870], p.k), name: 'coast-scrub', shadow: false });
+    // 沙丘上曬乾的濱草叢
+    putShrub('dry', sites(ctx, 575, 300, { clear: 34, test: (p) => p.s > -420 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xcfc4a4, 0xbdb292, 0xded3b4], p.k), name: 'dune-grass', shadow: false });
   } else if (deco === 'lantern') {
     putShrub('bamboo', sites(ctx, 570, 80, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo' });
     buildPetals(ctx);
@@ -330,7 +341,7 @@ function buildRocks(ctx) {
       }
     }
   });
-  const tones = deco === 'valley' ? [0xc98a64, 0xb87654, 0xd49a70, 0xa8694a] : deco === 'water' ? [0xb2ada0, 0x9d988c, 0xc4bdad] : deco === 'lantern' ? [0x9a958a, 0x8a867c, 0xa9a396] : [0x9a958a, 0x847f76, 0xaaa496];
+  const tones = deco === 'valley' ? [0xc98a64, 0xb87654, 0xd49a70, 0xa8694a] : deco === 'water' ? [0x968c7e, 0x80766a, 0xa89e90] : deco === 'lantern' ? [0x9a958a, 0x8a867c, 0xa9a396] : [0x9a958a, 0x847f76, 0xaaa496];
   const mat = material(ctx, 'rock');
   for (let v = 0; v < 3; v++) {
     const part = list.filter((_, i) => i % 3 === v);

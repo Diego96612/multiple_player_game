@@ -259,6 +259,107 @@ test('峽谷的河：寬到路上看得到，有露出水面的沙洲，水色�
   assert.ok(wet > bars * 2, `沙洲太多，河都沒水了：${bars} 對 ${wet}`);
 });
 
+test('海灣的海岸模組（海岬、小島、礁石、漂流木）都載得到，面數有節制，名目尺寸對得上', async () => {
+  await loadSceneryModels();
+  const headlands = ['headland-a', 'headland-b', 'headland-c'];
+  const islets = ['islet-a', 'islet-b', 'islet-c'];
+  const reefs = ['reef-a', 'reef-b', 'reef-c'];
+  const woods = ['driftwood-a', 'driftwood-b'];
+  for (const name of [...headlands, ...islets, ...reefs, ...woods]) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+      assert.equal(g.attributes.color.count, g.attributes.position.count);
+    }
+    assert.ok(triangles > 150, `${name} 太少：${triangles}`);
+    assert.ok(triangles < 14000, `${name} 會沿岸大量複製，太多：${triangles}`);
+  }
+  // 海岬與小島：岩岸貼照片材質（rock）、樹冠用頂點色（canopy），名目半徑 100、水面以上高 100
+  for (const name of [...headlands, ...islets]) {
+    const geos = sceneryKit(THREE, name).geometries();
+    for (const key of ['rock', 'canopy']) assert.ok(geos[key], `${name} 少了 ${key}`);
+    for (const g of Object.values(geos)) {
+      g.computeBoundingBox();
+      const b = g.boundingBox;
+      assert.ok(b.min.x >= -190 && b.max.x <= 190, `${name} 的半徑不對：${b.min.x}～${b.max.x}`);
+      assert.ok(b.min.y >= -46 && b.max.y <= 152, `${name} 的高度不對：${b.min.y}～${b.max.y}`);
+    }
+    // 水面以下要有一圈礁盤，島才不會浮在水上
+    const rock = geos.rock.attributes.position;
+    let under = 0;
+    for (let i = 0; i < rock.count; i++) if (rock.getY(i) < -2) under++;
+    assert.ok(under > 10, `${name} 水面下沒有礁盤：${under}`);
+  }
+  // 海岬頂上要有棕櫚（wood 是樹幹），小島沒有
+  for (const name of headlands) assert.ok(sceneryKit(THREE, name).geometries().wood, `${name} 少了棕櫚`);
+  for (const name of islets) assert.ok(!sceneryKit(THREE, name).geometries().wood, `${name} 不該有棕櫚`);
+  for (const name of reefs) assert.ok(sceneryKit(THREE, name).geometries().rock, `${name} 少了岩石`);
+  for (const name of woods) assert.ok(sceneryKit(THREE, name).geometries().wood, `${name} 少了木頭`);
+});
+
+test('海灣的海岸地景放進場景：海岬在水裡、礁石與漂流木在沙灘上、都不擋路；手機用省面的小島模型', async () => {
+  await loadSceneryModels();
+  const { SHOULDER, bayIsles, trackDistance, trackInfo, waterLine } = await import('../../public/games/kart/terrain.js');
+  const track = TRACKS.find((t) => t.theme.deco === 'water');
+  const build = (quality) => {
+    const { scene } = createKartScene(THREE, { track, players: [{ id: 1, name: 'P1', color: '#ff0000' }], quality });
+    const found = new Map();
+    scene.traverse((o) => o.isInstancedMesh && !found.has(o.name) && found.set(o.name, o));
+    return found;
+  };
+  const high = build('high');
+  for (const name of ['headland-a', 'islet-a', 'reef-a', 'driftwood-a']) assert.ok(high.has(name), `高畫質少了 ${name}`);
+  const { half } = trackInfo(track);
+  const m = new THREE.Matrix4();
+  const at = new THREE.Vector3();
+  // 礁石與漂流木在水線附近，而且都在護欄外面
+  for (const name of ['reef-a', 'reef-b', 'reef-c', 'driftwood-a', 'driftwood-b']) {
+    const mesh = high.get(name);
+    if (!mesh) continue;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      at.setFromMatrixPosition(m);
+      assert.ok(trackDistance(track, at.x, at.z).d > half + SHOULDER, `${name} 第 ${i} 個離路太近`);
+      const s = waterLine(track, at.x, at.z);
+      assert.ok(s > -170 && s < 60, `${name} 第 ${i} 個不在水線附近：${s}`);
+    }
+  }
+  // 海岬都在水裡、離路夠遠，而且和地形算出來的那一份是同一組位置
+  const isles = bayIsles(track);
+  assert.ok(isles.length >= 4, `海岬太少：${isles.length}`);
+  for (const m2 of isles) {
+    assert.ok(waterLine(track, m2.x, m2.y) > m2.r, '海岬要整座在水裡');
+    assert.ok(trackDistance(track, m2.x, m2.y).d > half + 400, '海岬離路太近');
+  }
+  assert.equal(bayIsles(track), isles, '同一條賽道要回傳同一份（有快取）');
+  // 手機改用面數只有三分之一的小島模型當海岬
+  const low = build('low');
+  assert.ok(!low.has('headland-a'), '手機不該用精緻海岬');
+  assert.ok(low.has('islet-a'), '手機仍要有島');
+});
+
+test('海灣的海與沙灘：水色由淺到深分三段、岸邊翻白浪，沙灘有一條濕沙帶', async () => {
+  const { GROUND_RECIPES } = await import('../../public/games/kart/photo-materials.js');
+  const track = TRACKS.find((t) => t.theme.deco === 'water');
+  const { scene } = createKartScene(THREE, { track, players: [{ id: 1, name: 'P1', color: '#ff0000' }], quality: 'high' });
+  let water = null;
+  scene.traverse((o) => { if (o.name === 'water') water = o; });
+  assert.ok(water, '少了水面');
+  const u = water.material.uniforms;
+  // 淺灘偏綠、深海偏藍，而且越深越暗
+  const [sh, mid, deep] = [u.uShallow.value, u.uMid.value, u.uDeep.value];
+  assert.ok(sh.g > sh.b && deep.b > deep.g, '淺灘要偏綠、深海要偏藍');
+  assert.ok(sh.g > mid.g && mid.g > deep.g, '三段要由亮到暗');
+  assert.match(water.material.fragmentShader, /外海的白浪線/, '海灣要有岸邊的白浪線');
+  // 濕沙帶：配方裡有第六層，而且範圍在水面上
+  const wet = GROUND_RECIPES.water.wet;
+  assert.ok(wet, '海灣的配方要有濕沙帶');
+  assert.ok(wet.span[0] < wet.span[1] && wet.span[1] <= 0);
+});
+
 test('森林S彎的建築模型都載得到，小木屋面數有節制，吊橋塔不擋路中間', async () => {
   await loadSceneryModels();
   const names = ['cabin0', 'cabin1', 'cabin2', 'lookout', 'tent', 'mill', 'waterwheel', 'boardwalk', 'boardwalk-b', 'bridgetower-trees'];
