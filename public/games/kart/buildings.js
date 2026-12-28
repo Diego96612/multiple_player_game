@@ -61,6 +61,16 @@ function windowAt(kit, s, side, x, y, w, h, { arch = false, t = 3, lit = false, 
   }
   if (arch) put('glass', pane(THREE, x, y + h - w * 0.7, w - inner * 2, w * 0.62 + inner, true, s.fine ? 5 : 2), 0.8, { color: lit ? s.warm[0] : s.glass });
   if (sill && s.fine) kit.box(s.sillKind ?? 'stone', [w + 3, 1.2, 3], rot(x, y - 1.2, out + 0.6, side), s.sillColor ?? 0xe8e2d4, { rot: [0, (side * Math.PI) / 2, 0] });
+  // 木窗框凸邊（只有設 frameBorder 的地圖會開，目前只有天燈山城用）：窗洞外圈加一圈凸出牆面的木條窗楣，
+  // 近看才看得出「木窗框」而不是一片平貼牆上的玻璃
+  if (s.frameBorder && s.fine) {
+    const half = w / 2 + 1.1;
+    const topY = y + h + (arch ? w * 0.5 : 0);
+    put(s.frameKind ?? 'wood', new THREE.BoxGeometry(1.4, topY - y + 2.4, 1.1), 0.9, { at: rot(x - half, (y + topY) / 2, out - t + 0.9, side), color: s.trim });
+    put(s.frameKind ?? 'wood', new THREE.BoxGeometry(1.4, topY - y + 2.4, 1.1), 0.9, { at: rot(x + half, (y + topY) / 2, out - t + 0.9, side), color: s.trim });
+    put(s.frameKind ?? 'wood', new THREE.BoxGeometry(w + 2.8, 1.4, 1.1), 0.9, { at: rot(x, y - 1, out - t + 0.9, side), color: s.trim });
+    put(s.frameKind ?? 'wood', new THREE.BoxGeometry(w + 2.8, 1.4, 1.1), 0.9, { at: rot(x, topY + 1, out - t + 0.9, side), color: s.trim });
+  }
   if (shutter && s.fine) {
     for (const k of [-1, 1]) {
       kit.box('wood', [w / 2 - 0.2, h, 0.8], rot(x + k * (w / 2 + w / 4 + 0.4), y, out + 0.3, side), shutter, { rot: [0, (side * Math.PI) / 2, 0] });
@@ -712,7 +722,8 @@ const BLACK_TILE = 0x2b2a2e;
  */
 export function oldHouseKit(THREE, style = 0, { fine = true, night = true } = {}) {
   const kit = new Kit(THREE);
-  const base = { fine, night, lit: 0.85, grid: [3, 4], frameKind: 'wood', trim: 0x4a2c1c, sillKind: 'wood', sillColor: 0x4a2c1c, glass: 0x24303a, warm: WARM, tint: '*', band: 0x5a3a24, bandKind: 'wood', base: 0x8f8a80, doorColor: 0x7a2a1c, window: { w: 10, h: 14, sill: 9 } };
+  // frameBorder：窗框加一圈凸出牆面的木條，照參考照片的老街窗戶要看得出「木窗框」而不是貼在牆上的一片玻璃
+  const base = { fine, night, lit: 0.85, grid: [3, 4], frameKind: 'wood', frameBorder: true, trim: 0x4a2c1c, sillKind: 'wood', sillColor: 0x4a2c1c, glass: 0x24303a, warm: WARM, tint: '*', band: 0x5a3a24, bandKind: 'wood', base: 0x8f8a80, doorColor: 0x7a2a1c, window: { w: 10, h: 14, sill: 9 } };
   const lantern = (x, y, z) => kit.add('glow', new THREE.SphereGeometry(2.2, 6, 4), { at: [x, y, z], scale: [1, 1.3, 1], color: 0xff4a2a });
   if (style === 0) {
     house(kit, { ...base, W: 46, D: 40, floors: 2, fh: 30, wall: 'brick', wallColor: 0xffffff, roof: 'gable', ridge: 'z', rise: 19, over: 7, roofKind: 'tile', roofColor: BLACK_TILE, ridgeColor: 0x3a3a40, balcony: [1], balconyKind: 'wood', seed: 2, pitch: 22, chimney: [-12, -10], chimneyColor: 0x8a5a44, door: { w: 11, h: 22 }, ac: [[12, 22, 0]], pipe: [-22, 3] });

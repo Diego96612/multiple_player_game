@@ -9,6 +9,7 @@ import { buildForestScape } from './forest-scape.js';
 import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
+import { buildLanternScape, installLanternWalls } from './lantern-scape.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
@@ -503,6 +504,9 @@ export function buildFireworks({ THREE, group, tick, q }, spots) {
 
 export function buildLantern(ctx) {
   const { THREE, track, q, group, tick, lanternGeo } = ctx;
+  // 牆面、屋瓦照片材質的鉤子要在蓋任何房子之前先掛上去（見 lantern-scape.js），
+  // kit.js 的材質是蓋的當下就決定、蓋好以後才掛鉤子來不及換
+  installLanternWalls(ctx);
   const fine = q.crowd === 1;
   const built = (name, make) => builtKit(THREE, fine, name, make);
   const { half, landmarks } = trackInfo(track);
@@ -619,6 +623,9 @@ export function buildLantern(ctx) {
   place(ctx, built('stone-lantern', () => stoneLanternKit(THREE)), stones, { name: 'stone-lanterns' });
 
   waterfall(ctx, [3920, 1720], [3760, 1520], 80);
+
+  // 山城的地景：環繞半山腰的雲霧帶、茶園梯田的矮灌木列（見 lantern-scape.js）
+  buildLanternScape(ctx);
 }
 
 /** 每隔一段路就有一道橫跨賽道的掛旗：兩根桅桿拉纜繩，掛三角旗和燈泡串（峽谷、森林用木桿，霓虹是鋼拱） */

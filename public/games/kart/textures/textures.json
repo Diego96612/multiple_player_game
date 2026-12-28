@@ -483,6 +483,216 @@
      "nrh": "mossgreen_nrh_1024.jpg"
     }
    }
+  },
+  "cobblestone": {
+   "slot": "cobblestone",
+   "zh": "石板鋪面",
+   "note": "老街與廟埕的不規則石板，縫裡帶苔",
+   "asset": "cobblestone_05",
+   "name": "Cobblestone 05",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/cobblestone_05",
+   "license": "CC0",
+   "metres": 2.4,
+   "rough": 0.772,
+   "roughSpread": 0.13,
+   "avg": [
+    117,
+    108,
+    89
+   ],
+   "files": {
+    "512": {
+     "col": "cobblestone_col_512.jpg",
+     "nrh": "cobblestone_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "cobblestone_col_1024.jpg",
+     "nrh": "cobblestone_nrh_1024.jpg"
+    }
+   }
+  },
+  "stonewall": {
+   "slot": "stonewall",
+   "zh": "粗石砌牆",
+   "note": "大小不一的毛石疊砌，縫隙深，做房屋牆基與擋土牆",
+   "asset": "broken_wall",
+   "name": "Broken Wall",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/broken_wall",
+   "license": "CC0",
+   "metres": 3,
+   "rough": 0.842,
+   "roughSpread": 0.057,
+   "avg": [
+    114,
+    107,
+    99
+   ],
+   "files": {
+    "512": {
+     "col": "stonewall_col_512.jpg",
+     "nrh": "stonewall_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "stonewall_col_1024.jpg",
+     "nrh": "stonewall_nrh_1024.jpg"
+    }
+   }
+  },
+  "soil": {
+   "slot": "soil",
+   "zh": "裸土",
+   "note": "壓實的灰褐裸土，房舍周邊與陡坡裸露處",
+   "asset": "brown_mud",
+   "name": "Brown Mud",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/brown_mud",
+   "license": "CC0",
+   "metres": 1.3,
+   "rough": 0.963,
+   "roughSpread": 0.041,
+   "avg": [
+    77,
+    71,
+    62
+   ],
+   "files": {
+    "512": {
+     "col": "soil_col_512.jpg",
+     "nrh": "soil_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "soil_col_1024.jpg",
+     "nrh": "soil_nrh_1024.jpg"
+    }
+   }
+  },
+  "teasoil": {
+   "slot": "teasoil",
+   "zh": "茶園紅土",
+   "note": "茶園梯田裸露處的紅棕色土",
+   "asset": "red_laterite_soil_stones",
+   "name": "Red Laterite Soil Stones",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/red_laterite_soil_stones",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.736,
+   "roughSpread": 0.034,
+   "avg": [
+    74,
+    46,
+    34
+   ],
+   "files": {
+    "512": {
+     "col": "teasoil_col_512.jpg",
+     "nrh": "teasoil_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "teasoil_col_1024.jpg",
+     "nrh": "teasoil_nrh_1024.jpg"
+    }
+   }
+  },
+  "redbrick": {
+   "slot": "redbrick",
+   "zh": "紅磚牆",
+   "note": "風化過的紅磚牆，磚縫灰泥斑駁",
+   "asset": "brick_wall_02",
+   "name": "Brick Wall 02",
+   "authors": {
+    "Dimitrios Savva": "All"
+   },
+   "url": "https://polyhaven.com/a/brick_wall_02",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.787,
+   "roughSpread": 0.019,
+   "avg": [
+    146,
+    128,
+    106
+   ],
+   "files": {
+    "512": {
+     "col": "redbrick_col_512.jpg",
+     "nrh": "redbrick_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "redbrick_col_1024.jpg",
+     "nrh": "redbrick_nrh_1024.jpg"
+    }
+   }
+  },
+  "washstone": {
+   "slot": "washstone",
+   "zh": "洗石子牆面",
+   "note": "米白色顆粒感抹灰牆面",
+   "asset": "white_stucco",
+   "name": "White Stucco",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/white_stucco",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.879,
+   "roughSpread": 0.006,
+   "avg": [
+    212,
+    208,
+    205
+   ],
+   "files": {
+    "512": {
+     "col": "washstone_col_512.jpg",
+     "nrh": "washstone_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "washstone_col_1024.jpg",
+     "nrh": "washstone_nrh_1024.jpg"
+    }
+   }
+  },
+  "rooftile": {
+   "slot": "rooftile",
+   "zh": "瓦屋頂",
+   "note": "風化斑駁的傳統陶瓦，一片片交疊",
+   "asset": "clay_roof_tiles_02",
+   "name": "Clay Roof Tiles 02",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/clay_roof_tiles_02",
+   "license": "CC0",
+   "metres": 2.5,
+   "rough": 0.914,
+   "roughSpread": 0.021,
+   "avg": [
+    125,
+    69,
+    37
+   ],
+   "files": {
+    "512": {
+     "col": "rooftile_col_512.jpg",
+     "nrh": "rooftile_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "rooftile_col_1024.jpg",
+     "nrh": "rooftile_nrh_1024.jpg"
+    }
+   }
   }
  },
  "sizes": [
@@ -570,6 +780,22 @@
   [
    "coastrock_nrh_512.jpg",
    138170
+  ],
+  [
+   "cobblestone_col_1024.jpg",
+   273183
+  ],
+  [
+   "cobblestone_col_512.jpg",
+   71681
+  ],
+  [
+   "cobblestone_nrh_1024.jpg",
+   246247
+  ],
+  [
+   "cobblestone_nrh_512.jpg",
+   75652
   ],
   [
    "drygrass_col_1024.jpg",
@@ -668,6 +894,22 @@
    154813
   ],
   [
+   "redbrick_col_1024.jpg",
+   391239
+  ],
+  [
+   "redbrick_col_512.jpg",
+   105213
+  ],
+  [
+   "redbrick_nrh_1024.jpg",
+   478322
+  ],
+  [
+   "redbrick_nrh_512.jpg",
+   108120
+  ],
+  [
    "riversand_col_1024.jpg",
    311319
   ],
@@ -716,6 +958,22 @@
    120963
   ],
   [
+   "rooftile_col_1024.jpg",
+   266271
+  ],
+  [
+   "rooftile_col_512.jpg",
+   76935
+  ],
+  [
+   "rooftile_nrh_1024.jpg",
+   393271
+  ],
+  [
+   "rooftile_nrh_512.jpg",
+   113902
+  ],
+  [
    "scree_col_1024.jpg",
    426027
   ],
@@ -746,6 +1004,70 @@
   [
    "shoulder_nrh_512.jpg",
    168976
+  ],
+  [
+   "soil_col_1024.jpg",
+   304545
+  ],
+  [
+   "soil_col_512.jpg",
+   75722
+  ],
+  [
+   "soil_nrh_1024.jpg",
+   518777
+  ],
+  [
+   "soil_nrh_512.jpg",
+   142568
+  ],
+  [
+   "stonewall_col_1024.jpg",
+   322670
+  ],
+  [
+   "stonewall_col_512.jpg",
+   92729
+  ],
+  [
+   "stonewall_nrh_1024.jpg",
+   482897
+  ],
+  [
+   "stonewall_nrh_512.jpg",
+   135480
+  ],
+  [
+   "teasoil_col_1024.jpg",
+   299147
+  ],
+  [
+   "teasoil_col_512.jpg",
+   72763
+  ],
+  [
+   "teasoil_nrh_1024.jpg",
+   722650
+  ],
+  [
+   "teasoil_nrh_512.jpg",
+   157703
+  ],
+  [
+   "washstone_col_1024.jpg",
+   168030
+  ],
+  [
+   "washstone_col_512.jpg",
+   34466
+  ],
+  [
+   "washstone_nrh_1024.jpg",
+   348904
+  ],
+  [
+   "washstone_nrh_512.jpg",
+   56181
   ]
  ]
 }

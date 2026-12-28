@@ -23,6 +23,13 @@
 | bark | 闊葉樹皮 | Bark Brown 01 | Rob Tuytel（All） | https://polyhaven.com/a/bark_brown_01 | CC0 |
 | pinebark | 針葉樹皮 | Knotted Pine Bark | Dimitrios Savva（All） | https://polyhaven.com/a/knotted_pine_bark | CC0 |
 | mossgreen | 苔蘚 | Mossy Rock | Rob Tuytel（All） | https://polyhaven.com/a/mossy_rock | CC0 |
+| cobblestone | 石板鋪面 | Cobblestone 05 | Rob Tuytel（All） | https://polyhaven.com/a/cobblestone_05 | CC0 |
+| stonewall | 粗石砌牆 | Broken Wall | Rob Tuytel（All） | https://polyhaven.com/a/broken_wall | CC0 |
+| soil | 裸土 | Brown Mud | Rob Tuytel（All） | https://polyhaven.com/a/brown_mud | CC0 |
+| teasoil | 茶園紅土 | Red Laterite Soil Stones | Amal Kumar（All） | https://polyhaven.com/a/red_laterite_soil_stones | CC0 |
+| redbrick | 紅磚牆 | Brick Wall 02 | Dimitrios Savva（All） | https://polyhaven.com/a/brick_wall_02 | CC0 |
+| washstone | 洗石子牆面 | White Stucco | Amal Kumar（All） | https://polyhaven.com/a/white_stucco | CC0 |
+| rooftile | 瓦屋頂 | Clay Roof Tiles 02 | Amal Kumar（All） | https://polyhaven.com/a/clay_roof_tiles_02 | CC0 |
 
 ## 檔案
 
@@ -48,6 +55,10 @@
 | coastrock_col_512.jpg | 68 KB |
 | coastrock_nrh_1024.jpg | 557 KB |
 | coastrock_nrh_512.jpg | 135 KB |
+| cobblestone_col_1024.jpg | 267 KB |
+| cobblestone_col_512.jpg | 70 KB |
+| cobblestone_nrh_1024.jpg | 240 KB |
+| cobblestone_nrh_512.jpg | 74 KB |
 | drygrass_col_1024.jpg | 288 KB |
 | drygrass_col_512.jpg | 63 KB |
 | drygrass_nrh_1024.jpg | 590 KB |
@@ -72,6 +83,10 @@
 | pinebark_col_512.jpg | 66 KB |
 | pinebark_nrh_1024.jpg | 638 KB |
 | pinebark_nrh_512.jpg | 151 KB |
+| redbrick_col_1024.jpg | 382 KB |
+| redbrick_col_512.jpg | 103 KB |
+| redbrick_nrh_1024.jpg | 467 KB |
+| redbrick_nrh_512.jpg | 106 KB |
 | riversand_col_1024.jpg | 304 KB |
 | riversand_col_512.jpg | 61 KB |
 | riversand_nrh_1024.jpg | 540 KB |
@@ -84,6 +99,10 @@
 | rockwall_col_512.jpg | 70 KB |
 | rockwall_nrh_1024.jpg | 403 KB |
 | rockwall_nrh_512.jpg | 118 KB |
+| rooftile_col_1024.jpg | 260 KB |
+| rooftile_col_512.jpg | 75 KB |
+| rooftile_nrh_1024.jpg | 384 KB |
+| rooftile_nrh_512.jpg | 111 KB |
 | scree_col_1024.jpg | 416 KB |
 | scree_col_512.jpg | 100 KB |
 | scree_nrh_1024.jpg | 637 KB |
@@ -92,5 +111,21 @@
 | shoulder_col_512.jpg | 106 KB |
 | shoulder_nrh_1024.jpg | 649 KB |
 | shoulder_nrh_512.jpg | 165 KB |
+| soil_col_1024.jpg | 297 KB |
+| soil_col_512.jpg | 74 KB |
+| soil_nrh_1024.jpg | 507 KB |
+| soil_nrh_512.jpg | 139 KB |
+| stonewall_col_1024.jpg | 315 KB |
+| stonewall_col_512.jpg | 91 KB |
+| stonewall_nrh_1024.jpg | 472 KB |
+| stonewall_nrh_512.jpg | 132 KB |
+| teasoil_col_1024.jpg | 292 KB |
+| teasoil_col_512.jpg | 71 KB |
+| teasoil_nrh_1024.jpg | 706 KB |
+| teasoil_nrh_512.jpg | 154 KB |
+| washstone_col_1024.jpg | 164 KB |
+| washstone_col_512.jpg | 34 KB |
+| washstone_nrh_1024.jpg | 341 KB |
+| washstone_nrh_512.jpg | 55 KB |
 
-合計 17.14 MB（上限 40 MB）。
+合計 23.37 MB（上限 40 MB）。

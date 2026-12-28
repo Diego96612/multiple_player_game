@@ -21,6 +21,15 @@ export const TEXTURE_SET = Object.freeze([
   { slot: 'beachsand', zh: '沙灘細沙', asset: 'coast_sand_01', note: '海邊的乾沙，偏灰褐、帶風紋與細碎貝殼' },
   { slot: 'coastrock', zh: '海岸岩石', asset: 'coast_land_rocks_01', note: '海岬與礁石的深褐色岩面，凹處有青苔' },
   { slot: 'coastgrass', zh: '海岸草地', asset: 'sparse_grass', note: '沙地上稀疏的濱草，露出底下的土' },
+  // 天燈山城老街照實景照片補的六組：石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面
+  // （苔蘚沿用森林那組 mossgreen，不重複下載）
+  { slot: 'cobblestone', zh: '石板鋪面', asset: 'cobblestone_05', note: '老街與廟埕的不規則石板，縫裡帶苔' },
+  { slot: 'stonewall', zh: '粗石砌牆', asset: 'broken_wall', note: '大小不一的毛石疊砌，縫隙深，做房屋牆基與擋土牆' },
+  { slot: 'soil', zh: '裸土', asset: 'brown_mud', note: '壓實的灰褐裸土，房舍周邊與陡坡裸露處' },
+  { slot: 'teasoil', zh: '茶園紅土', asset: 'red_laterite_soil_stones', note: '茶園梯田裸露處的紅棕色土' },
+  { slot: 'redbrick', zh: '紅磚牆', asset: 'brick_wall_02', note: '風化過的紅磚牆，磚縫灰泥斑駁' },
+  { slot: 'washstone', zh: '洗石子牆面', asset: 'white_stucco', note: '米白色顆粒感抹灰牆面' },
+  { slot: 'rooftile', zh: '瓦屋頂', asset: 'clay_roof_tiles_02', note: '風化斑駁的傳統陶瓦，一片片交疊' },
 ]);
 
 /** 輸出尺寸：電腦（高畫質）1024、手機與分割畫面 512 */

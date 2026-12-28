@@ -205,9 +205,12 @@ def oldhouse0():
     hanging_sign("小吃", 19.4, 31, d / 2 + 4.6, 6.4)
     beam("wood", DARK_WOOD, (19.4, 46.2, d / 2), (19.4, 46.2, d / 2 + 5), 0.8, 0.8)
     gable_roof(w, d, 2 * fh, 18, 5, BLACK_TILE, along_x=False)
-    for i in range(len(parts)):  # 山牆也用磚
+    for i in range(len(parts)):  # 山牆也用磚；素瓦屋頂（含門口披簷）換成老街專用的瓦片材質鍵，
+        # 遊戲端會貼照片材質（風化陶瓦，見 lantern-scape.js），跟寺廟寶塔的琉璃瓦（原樣 tile）分開
         if parts[i][0] == "plaster*":
             parts[i] = ("brick*", 0xFFFFFF, parts[i][2])
+        if parts[i][0] == "tile":
+            parts[i] = ("oldtile", parts[i][1], parts[i][2])
     # 山牆上的圓窗
     disc("stone", 0xD8CDB4, front, 0, 2 * fh + 7, 4, 0.5, 1)
     disc("glow", WARM, front, 0, 2 * fh + 7, 3.1, 0.7, 0.4)

@@ -178,15 +178,16 @@ export const GROUND_RECIPES = Object.freeze({
     strata: null,
     streak: 0.12,
   },
-  // 天燈山城：黃昏的山坡，草偏乾、土偏暖
+  // 天燈山城：照石巷參考照片——老街與廟埕一帶鋪不規則石板（roadDust 加大蓋住整段老街），
+  // 陡坎（梯田擋土牆、房屋牆基）貼粗石砌牆，緩坡裸露處是裸土，草地維持原本偏乾偏暖的色調
   lantern: {
     a: { slot: 'grass', size: 36, tint: [0.9, 0.94, 0.76], angle: 0.9 },
-    b: { slot: 'drygrass', size: 42, tint: [1.0, 0.92, 0.72], angle: 2.4, weight: dry(260, 0.6, 0.55) },
+    b: { slot: 'cobblestone', size: 26, tint: [0.98, 0.95, 0.88], angle: 2.4, weight: dry(300, 0.72, 0.35) },
     c: { slot: 'riversand', size: 42, tint: [1.0, 0.94, 0.82], angle: 1.5, weight: shore(-100, -2, 24) },
-    rock: { slot: 'rockwall', size: 104, tint: [0.86, 0.84, 0.82], angle: 0.3 },
-    ledge: { slot: 'rockstep', size: 88, tint: [0.94, 0.9, 0.84], angle: 1.7 },
-    roadDust: 44,
-    slope: [0.5, 0.95],
+    rock: { slot: 'stonewall', size: 68, tint: [0.92, 0.88, 0.8], angle: 0.3 },
+    ledge: { slot: 'soil', size: 56, tint: [1.08, 0.9, 0.74], angle: 1.7 },
+    roadDust: 210,
+    slope: [0.42, 0.9],
     strata: null,
     streak: 0.2,
   },
@@ -210,7 +211,8 @@ export const ROAD_RECIPES = Object.freeze({
   water: { slot: 'asphalt', size: 42, tint: [1.08, 1.04, 0.96] }, // 海岸公路：曬過的暖灰柏油
   // 林蔭下常年潮濕：比其他地圖更暗更冷的灰，看起來帶一點濕氣
   trees: { slot: 'asphalt', size: 42, tint: [0.9, 0.95, 1.02] },
-  lantern: { slot: 'asphalt', size: 42, tint: [0.94, 0.9, 0.88] },
+  // 照參考照片的石巷柏油壓低亮度、偏暖灰（接近 #5b534c），不要太乾淨平整
+  lantern: { slot: 'asphalt', size: 42, tint: [1.1, 1.02, 0.96] },
   neon: { slot: 'asphalt', size: 42, tint: [0.66, 0.68, 0.76] },
 });
 

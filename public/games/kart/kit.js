@@ -5,8 +5,9 @@ import { material } from './materials.js';
 
 export const TAU = Math.PI * 2;
 
-/** 會投影的材質；其餘（玻璃、發光、細小金屬）不投影，省下陰影的繪製次數 */
-const CAST = new Set(['plaster', 'brick', 'stone', 'tile', 'concrete', 'wood', 'rock']);
+/** 會投影的材質；其餘（玻璃、發光、細小金屬）不投影，省下陰影的繪製次數。
+ * oldtile 是天燈山城老街房屋的瓦頂（見 lantern-scape.js），跟 tile 一樣要投影 */
+const CAST = new Set(['plaster', 'brick', 'stone', 'tile', 'oldtile', 'concrete', 'wood', 'rock']);
 
 /**
  * 零件收集器：每個零件指定表面材質（plaster、brick、tile、glass、metal、glow……），
@@ -73,12 +74,24 @@ function parse(key) {
   return { kind, tint, double: side === 'double' };
 }
 
-/** 材質；fade 時每組零件各用自己的材質（跨在路上的東西，靠近鏡頭會變透明） */
+/**
+ * 材質；fade 時每組零件各用自己的材質（跨在路上的東西，靠近鏡頭會變透明）。
+ * `ctx.photoWall`（天燈山城專用，見 lantern-scape.js）可以把某種材質換成三向投影的照片材質，
+ * 只有這個 ctx（單一場景）才會生效，其他地圖沒有設這個鉤子就完全不受影響；
+ * 照片材質目前只支援 fade=false（牆面、屋瓦、石作本來就不會跨路淡出）。
+ */
 const surface = (ctx, key, fade) => {
   const { THREE } = ctx;
   const { kind, double } = parse(key);
   const side = double ? { side: THREE.DoubleSide } : {};
   if (kind === 'glow') return fade ? fadeNear(glowing(THREE)) : (ctx.glowMat ??= glowing(THREE));
+  if (!fade) {
+    const photo = ctx.photoWall?.(kind);
+    if (photo) {
+      if (double) photo.side = THREE.DoubleSide;
+      return photo;
+    }
+  }
   return fade ? fadeNear(material(ctx, kind, { own: true, ...side })) : material(ctx, kind, side);
 };
 

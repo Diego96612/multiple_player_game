@@ -75,7 +75,7 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 | 1 | 加速板 `padBoost` 0.75 → 1.6 秒。地圖：`WORLD` 和控制點的平面座標都放大 2 倍（高度、路寬不變），彎的數量不變、直線變長、彎變大。加速板、道具箱、跳台、大門的數量跟著加倍。寫死座標的地方要一起改：`terrain.js`（河道、島、峽谷壁）、`valley.js`、`sites.js`、`streets.js`、`foliage.js`、小地圖、`maxRaceTime`。放大後佈景密度不能變稀，近路的地面網格不能變粗 | **完成**（見下面「加長地圖做了什麼」） |
 | 2 | 照片材質：下載工具（寫明來源與授權）、載入器、地面多層混合（岩、碎石、沙、草、路面），岩壁用三向投影，加上打散重複的處理。手機低畫質用小尺寸 | 已完成（見下面「照片材質系統」） |
 | 3 | 裂谷峭壁照上面那張照片重做：崖壁和岩柱用 Blender 建模、碎石坡、河、灌木、遠景平頂山和藍霧 | 第一版完成（見下面「裂谷峭壁照片重做」）。還要修：崖腳的岩階太規則，看起來像疊起來的方塊，要做得更破碎；路面的修補塊太大、太暗、太方正 |
-| 4 | 海灣、森林、天燈山城、霓虹（五張地圖全部都要改，不是只改峽谷）：各選照片，換材質、地形、植物、遠景 | **海灣第一版完成**（見下面「海灣照片重做」）。還要修：海岬和小島的樹冠、路邊灌木是一塊塊有稜角的綠色塊，等森林的新樹（葉簇卡片做法）做好就換上。**森林完成**（見下面「森林S彎照片重做」；海灣島上的樹冠可以改用森林這套葉簇卡片樹）。霓虹進行中：路面改成夜雨濕柏油、三組城市材質（cityasphalt／cityconcrete／citywalk）與配方做完，遠處過亮白方塊修到一半，天際線、高架橋、看圖、測試未做；草稿在本機分支 `neonp`（commit `691af32`，沒推）。天燈山城進行中：照片材質配方做到一半（新增 6 組），其餘未做；草稿在本機分支 `lanternp`（commit `dfdfadb`，沒推）。兩個分支都在 `/tmp/claude-0/s/397678979234/scratchpad/wt/` 底下，續做的人本機沒有就從 main 重做。參考照片已選好（Poly Haven 的實拍全景照，只看不放進專案）：海灣 `ivy_beach_sunrise`（補充 `victoria_curve_01`、`blue_lagoon`）；森林 `mossy_forest`（補充 `monbachtal_riverbank`）；天燈山城 `stone_alley`（補充 `kloofendal_misty_morning`、`fouriesburg_mountain_lookout`）；霓虹 `shanghai_bund`。天燈山城和霓虹在 Poly Haven 找不到像的老街、紅燈籠、高架夜景，需求方如果有照片就照那張做。看得出要改的：森林針葉樹像玩具、遠山是尖雪峰、林下太乾淨；霓虹路面太亮太白 |
+| 4 | 海灣、森林、天燈山城、霓虹（五張地圖全部都要改，不是只改峽谷）：各選照片，換材質、地形、植物、遠景 | **海灣第一版完成**（見下面「海灣照片重做」）。還要修：海岬和小島的樹冠、路邊灌木是一塊塊有稜角的綠色塊，等森林的新樹（葉簇卡片做法）做好就換上。**森林完成**（見下面「森林S彎照片重做」；海灣島上的樹冠可以改用森林這套葉簇卡片樹）。霓虹進行中：路面改成夜雨濕柏油、三組城市材質（cityasphalt／cityconcrete／citywalk）與配方做完，遠處過亮白方塊修到一半，天際線、高架橋、看圖、測試未做；草稿在本機分支 `neonp`（commit `691af32`，沒推）。**天燈山城完成**（見下面「天燈山城照片重做」）。霓虹草稿分支在 `/tmp/claude-0/s/397678979234/scratchpad/wt/` 底下，續做的人本機沒有就從 main 重做。參考照片已選好（Poly Haven 的實拍全景照，只看不放進專案）：海灣 `ivy_beach_sunrise`（補充 `victoria_curve_01`、`blue_lagoon`）；森林 `mossy_forest`（補充 `monbachtal_riverbank`）；天燈山城 `stone_alley`（補充 `kloofendal_misty_morning`、`fouriesburg_mountain_lookout`）；霓虹 `shanghai_bund`。天燈山城和霓虹在 Poly Haven 找不到像的老街、紅燈籠、高架夜景，需求方如果有照片就照那張做。看得出要改的：森林針葉樹像玩具、遠山是尖雪峰、林下太乾淨；霓虹路面太亮太白 |
 
 ### 裂谷峭壁照片重做（階段 3，已完成）
 
@@ -188,6 +188,67 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
   手機 716,385（上限 80 萬）。
 - **還差在哪**：遊戲是正午頂光、照片是晨昏柔光，整體還是比照片亮、對比高（燈光沒有動，不在這次範圍）；
   海岬的灌木叢在近處看得出是一塊塊多面體；外海的白沫比照片多；沙灘沒有照片上那種風吹出來的細波紋與腳印。
+
+### 天燈山城照片重做（階段 4，已完成）
+
+照 `stone_alley`（地中海山城窄巷，石板鋪面＋粗石砌牆）做，補充 `kloofendal_misty_morning`（山坡霧氣濃度與層次）、
+`fouriesburg_mountain_lookout`（多層遠山的空氣透視）。Poly Haven 完全沒有台灣山城老街、紅燈籠、茶園梯田這類
+東亞場景，紅燈籠串、廟宇牌樓、天燈、櫻花樹、石燈籠這些原創識別元素**全部維持原樣**，只把地面、牆面、屋瓦、
+遠山、霧氣的質感往參考照片的寫實質感靠。
+
+- **照片材質**：`tools/textures/recipe.js` 尾端加七組 Poly Haven CC0 材質 —— 老街石板鋪面 `cobblestone_05`、
+  粗石砌牆 `broken_wall`、裸土 `brown_mud`、茶園紅土 `red_laterite_soil_stones`、紅磚牆 `brick_wall_02`、
+  洗石子牆面 `white_stucco`、風化陶瓦 `clay_roof_tiles_02`；苔蘚沿用森林已有的 `mossgreen`，不重複下載。
+  16 組變 23 組，合計 7.53 MB → **23.37 MB**（上限 40 MB），`SOURCES.md` 自動重新產生。
+- **地面配方**（`photo-materials.js` 的 `lantern`）：老街與廟埕一帶鋪石板（`roadDust` 加大蓋住整段老街）、
+  陡坎（梯田擋土牆、房屋牆基）貼粗石砌牆、緩坡裸露處是裸土，草地維持原本偏乾偏暖的色調；路面照片柏油壓低
+  亮度、偏暖灰。
+- **老街建築質感**：`kit.js` 的 `surface()` 新增 `ctx.photoWall` 鉤子——某種材質（`stone`／`brick`／`plaster`／
+  `oldtile`）如果掛了這個鉤子就換成三向投影的照片材質，沒掛的地圖完全不受影響。`lantern-scape.js` 的
+  `installLanternWalls()` 在 `buildLantern()` 蓋任何房子之前就掛上去：
+  - `stone`（房屋牆基、台階、石燈籠、寺廟基座、寶塔基座）→ 粗石砌牆
+  - `brick`（磚造民宅）→ 紅磚牆
+  - `plaster`（灰泥牆，含寺廟紅牆）→ 洗石子牆面（貼上去以後紅色調還在，只是多了風化紋理）
+  - `oldtile`（老街房屋樣式 0 的素瓦人字頂與門口披簷，程式版 `buildings.js` 的 `oldHouseKit` 和 Blender 版
+    `tools/blender/lantern.py` 的 `oldhouse0` 都把這部分的材質鍵從 `tile` 改成 `oldtile`）→ 風化陶瓦
+  - 寺廟、寶塔、涼亭、老街樣式 1 的琉璃瓦**刻意不換**，材質鍵還是原本的 `tile`，維持原創的紅綠琉璃色，
+    只有牆面與基座被精修；沒有照片材質（手機、Node、載入失敗）時四種都退回原本程式算的材質，比賽照常能開。
+  - `buildings.js` 的 `windowAt()` 加一個 `frameBorder` 選項（只有天燈山城的 `oldHouseKit` 開）：窗洞四周
+    加一圈凸出牆面的木條窗楣。Blender 版的窗戶（`scene_common.py` 的 `window()`）本來就有立體窗框、拱楣、
+    窗台，這個選項主要是讓程式版（手機、Blender 模型載入失敗時的備援）也有同等的細節。
+  - Blender 版重新跑過 `npm run forge -- --scene=lantern`：`models/lantern.bin` 1,950,576 → 1,950,345 bytes，
+    面數沒變（只是材質鍵字串換了），各模型面數 oldhouse0 4,770、oldhouse1 13,228、oldhouse2 4,824、
+    temple 70,074、pagoda 91,660（超過 90,000 面的上限，是先前就有的狀況，這次沒有動寶塔的幾何）、
+    pavilion 16,256、stone-lantern 376、lantern-pole 404。
+- **遠景與霧**（`terrain.js`）：`groundColor()` 的 `lantern` 分支做三層空氣透視（`LANTERN_RIDGE`）——
+  近層墨綠灰、中層藍灰、最遠層幾乎被霧吃掉的淡灰白，取代原本單一灰白色塊。另外用新的 `lantern-scape.js`
+  的 `buildMist()` 鋪一圈環繞整個場地外緣的直立霧帶，貼 `textures.js` 新增的 `mistBand()` 貼圖（上下邊緣
+  柔化、橫向用低頻雜訊揉出濃淡起伏，濃度壓得偏低，視線斜著穿過一整圈霧帶也不會疊成一片死白）；半山腰看得
+  到霧、山頭還是清晰的剪影。
+- **植物**：山城的樹本來就是走 `plants.js` 的葉簇卡片系統（`foliage.js` 的 `LOOK.lantern`），不是像森林
+  退回重做前那樣的 Blender 疙瘩樹，這條原本就成立，不用大改。新增**茶園梯田的矮灌木列**
+  （`lantern-scape.js` 的 `buildTeaTerraces()`）：沿著地形等高線（`terrain.js` 的 `naturalHeight` 在
+  `lantern` 把地勢高於 0 的地方量成一階一階的梯田，本來就有，只是階高只有 15、不容易看出來）走出一排一排
+  的茶樹叢，每一步都重新量切線方向，坡地彎、茶樹列就跟著彎，一離開平台（踩到梯田的坎）就提早結束這一排；
+  茶樹用跟裂谷矮松、森林灌木同一套卡片式灌木（`plants.js` 的 `scrub`），染成深綠色。位置離路 260～1,000、
+  避開水邊與地標，手機畫質（`q.crowd!==1`）跳過，跟森林的地被同邏輯。
+- 高畫質三角形：3,812,868 → **4,141,272（1.086 倍，上限 1.3 倍）**；手機 609,172（上限 80 萬）。
+- 測試：`tests/unit/photo-materials.test.js` 的材質槽位 22→23（加 `rooftile`），`DIRECT_USE` 另外放行
+  `redbrick`／`washstone`／`rooftile`／`teasoil`（這四組不透過地面配方混合，是天燈山城老街房屋與茶園
+  直接貼上去的）；`kit.js` 的 `CAST` 集合加 `oldtile`，陰影跟原本的 `tile` 一樣會投影。
+- **還差在哪**：
+  - 老街樣式 1（捲棚頂茶樓）、樣式 2（騎樓街屋）的瓦頂／外牆沒有改材質鍵，只有樣式 0 有風化陶瓦；
+    樣式 1 的屋頂用的是跟寺廟共用的 `curved_roof`／`tile/double`，沒有獨立拆出來，要再做需要另外拆分
+    `scene_common.py` 的 `curved_roof()` 才能只換老街那一份、不影響寺廟。
+  - 霧帶是一圈貼在固定距離的直立薄帶，賽道有些路段視線被房屋、樹木擋住看不到，跟峽谷的平頂台地、海灣的
+    小島一樣「只在賽道開闊處看得到」；從很斜的角度穿過霧帶會疊出好幾層，已經把濃度壓低，但近距離斜著看
+    還是比正面看稍微白一點。
+  - 茶園梯田目前沒有照片可以照著畫（Poly Haven 找不到對應場景），壟溝紋理與種植方式是原創設計，跟真正
+    的茶園外觀仍有差距；梯田本身的「坎」只靠地形坡度分層貼粗石砌牆／裸土，沒有另外做擋土牆的幾何模型。
+  - 看圖比對：`/tmp/claude-0/s/397678979234/scratchpad/out/lanternp/` 下的 `v-0.png`～`v-3.png`（指定鏡頭）、
+    `close-0.png`～`close-3.png`（寺廟／寶塔／路面近景）、`house2-0.png`～`house2-1.png`／`roof-0.png`～
+    `roof-1.png`（老街房屋牆面與屋瓦近景）、`mistdbg4-0.png`～`mistdbg4-1.png`（遠山與霧帶）、
+    `tea2-0.png`（茶園矮灌木列）、`compare-round2.png`（跟參考照片並排）。
 
 ### 照片材質系統（階段 2，已完成）
 

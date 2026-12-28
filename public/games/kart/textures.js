@@ -674,3 +674,17 @@ export function softSpot(THREE, size, square = false) {
     return [255, 255, 255, k * 255];
   }, { srgb: false, repeat: false });
 }
+
+/** 環繞半山腰的雲霧帶：上下邊緣柔和暈開，橫向用低頻雜訊揉出一絲絲的濃淡（天燈山城的山嵐），
+ * 左右可以無縫接起來（環狀的霧帶），上下不重複（一張圖只貼一次） */
+export function mistBand(THREE, size) {
+  return make(THREE, size, size, (x, y) => {
+    const v = y / size;
+    const band = smooth(0, 0.22, v) * smooth(1, 0.68, v);
+    // 濃淡起伏控制在 0.12～0.5，霧帶才有「半透明、看得到後面」的層次，不會整片糊成不透明的白牆；
+    // 山城的霧帶是一整圈繞著場地的環帶，視線斜著穿過去會連續穿過好幾段，濃度要壓得更低才不會疊成一片死白
+    const wisp = 0.12 + fbm((x / size) * 3, (y / size) * 1.1, 4, 220, 3) * 0.38;
+    const k = clamp01(band * wisp);
+    return [255, 255, 255, k * 255];
+  }, { srgb: false, repeat: true, aniso: 2 });
+}

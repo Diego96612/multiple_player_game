@@ -12,10 +12,12 @@ import { createKartScene } from '../../public/games/kart/scene3d.js';
 
 const DIR = fileURLToPath(new URL('../../public/games/kart/textures/', import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'textures.json'), 'utf8'));
-const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen'];
+const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen', 'cobblestone', 'stonewall', 'soil', 'teasoil', 'redbrick', 'washstone', 'rooftile'];
 // bark、pinebark、mossgreen 不透過地面配方（GROUND_RECIPES／ROAD_RECIPES）混合，是森林S彎的樹幹與溪邊岩石
-// 直接在 forest-scape.js／foliage.js 用三向投影貼上去的，所以下面「每組材質都要有地圖用到」那條要另外放行
-const DIRECT_USE = new Set(['bark', 'pinebark', 'mossgreen']);
+// 直接在 forest-scape.js／foliage.js 用三向投影貼上去的；redbrick、washstone、rooftile 同樣不透過地面配方，
+// 是天燈山城老街房屋的牆面與屋瓦（kit.js 用三向投影貼上去）；teasoil 是茶園梯田裸露的土條（lantern-scape.js
+// 直接貼上去，不是地面配方的一層），所以下面「每組材質都要有地圖用到」那條要另外放行
+const DIRECT_USE = new Set(['bark', 'pinebark', 'mossgreen', 'redbrick', 'washstone', 'rooftile', 'teasoil']);
 const LIMIT = 40 * 1024 * 1024;
 
 /** 測試用的假解圖：不用真的解 jpg，只要有個物件讓 Three.js 包成貼圖 */
@@ -32,7 +34,7 @@ function terrainOf(track, quality) {
   return { terrain, road };
 }
 
-test('十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、闊葉樹皮、針葉樹皮、苔蘚）都有兩種尺寸的顏色與法線高度圖', () => {
+test('二十三組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、闊葉樹皮、針葉樹皮、苔蘚、石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面、瓦屋頂）都有兩種尺寸的顏色與法線高度圖', () => {
   assert.deepEqual(Object.keys(manifest.materials).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) {
     for (const size of [1024, 512]) {

@@ -672,6 +672,8 @@ export function strataColor(x, y, h) {
 }
 const HAZE = hex('#bfd5df'); // 森林遠山的空氣透視霧色，取自參考照片裡透過樹冠縫隙看到的天空色
 const GRAVEL = hex('#c2ae86');
+// 天燈山城的遠山照參考照片（石巷＋山坡霧氣）做三層空氣透視：近層墨綠灰調亮、中層偏藍灰、最遠層幾乎被霧吃掉
+const LANTERN_RIDGE = [hex('#56624a'), hex('#7f8da0'), hex('#d8dde6')];
 
 /** 地面顏色（sRGB 0~255） */
 export function groundColor(track, x, y, h, near, slope = 0) {
@@ -706,6 +708,15 @@ export function groundColor(track, x, y, h, near, slope = 0) {
   if (deco === 'trees') {
     const out = outside(x, y);
     if (out > 80) c = mix(c, HAZE, smooth(400, 2600, out) * 0.6);
+  }
+  // 天燈山城的遠山照參考照片做「近深遠淺」的三層空氣透視，一層比一層更淡更藍，不是單一灰白色塊
+  if (deco === 'lantern') {
+    const out = outside(x, y);
+    if (out > 80) {
+      c = mix(c, LANTERN_RIDGE[0], smooth(80, 700, out) * 0.5);
+      c = mix(c, LANTERN_RIDGE[1], smooth(700, 2000, out) * 0.6);
+      c = mix(c, LANTERN_RIDGE[2], smooth(2000, 4800, out) * 0.8);
+    }
   }
   return c;
 }
