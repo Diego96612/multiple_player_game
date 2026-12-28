@@ -78,13 +78,14 @@ function makeLabel(THREE, text, color) {
 }
 
 /** 設定色調與陰影；電視跟手機共用 */
-export function setupRenderer(THREE, renderer, track) {
+export function setupRenderer(THREE, renderer, track, quality = 'high') {
   const mood = MOOD[track.theme.deco] ?? MOOD.water;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = mood.exposure;
   // 會投影的東西都不會動，所以陰影只在第一幀算一次
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  // 取景縮小之後邊緣已經細很多，高畫質再用軟陰影把鋸齒抹掉；低畫質維持原樣
+  renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 }
@@ -190,7 +191,10 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   scene.add(map.sky, map.hemi, map.sunLight, map.sunLight.target, map.group);
   map.update(0);
   // 比賽中太陽慢慢移動，天色、霧、影子跟著變
-  const daylight = createDaylight(THREE, { scene, map, deco: track.theme.deco, quality });
+  // focus 是每一台車的位置，給影子取景用。karts 一定要宣告在 createDaylight 之前，
+  // 因為 createDaylight 建構時就會跑一次 apply(0)，那時就會讀到它
+  const karts = new Map();
+  const daylight = createDaylight(THREE, { scene, map, deco: track.theme.deco, quality, focus: () => [...karts.values()].map((m) => m.position) });
   // 霓虹城市的路面是夜晚微濕的柏油：標記成會反射（只有 high 的後製看得到）
   // 照片柏油版會自己逐像素決定反射強度（積水最強），只有退回程式貼圖時才用固定值
   const road = track.theme.deco === 'neon' && scene.getObjectByName('asphalt');
@@ -239,7 +243,6 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   }
 
   // 卡丁車
-  const karts = new Map();
   for (const p of players) {
     const mesh = buildKart(THREE, { color: p.color, loadout: cleanLoadout(p.loadout), quality, shadowMap: kartShadow });
     const label = makeLabel(THREE, p.name, p.color);
@@ -261,6 +264,8 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   return {
     scene,
     karts,
+    /** 把影子取景縮到這些世界座標附近（截圖工具用；比賽中由 daylight 自己呼叫） */
+    fitShadow: (points) => map.fitShadow(points),
     sky: map.sky,
     daylight,
     fx: kartFx,

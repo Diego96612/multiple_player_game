@@ -81,9 +81,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     // 反鋸齒在後製的 HDR 畫面裡用 MSAA 做，畫布本身不用再開
     renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: false, powerPreference: 'high-performance' });
     renderer.setScissorTest(true);
-    setupRenderer(THREE, renderer, track);
     // 沒有顯示卡的電腦用手機那套精簡畫質，才跑得動
     const quality = isSoftwareRenderer(renderer) ? 'low' : humanOrder.length > 2 ? 'mid' : 'high';
+    // 陰影的種類依畫質決定，所以要先知道 quality
+    setupRenderer(THREE, renderer, track, quality);
     world = createKartScene(THREE, { track, players: all, quality });
     // HDRI 天空與環境光：載不到就回傳 false，場景維持原本程式算的天空
     world.setupHdri(renderer);

@@ -28,8 +28,10 @@ window.info = [Math.round(tris), Object.entries(by).sort((a, b) => b[1] - a[1]).
 const camera = new THREE.PerspectiveCamera(50, 1.6, 1, 20000);
 window.shot = (name, i, fwd, side, up, look) => { const list = []; world.scene.traverse((o) => o.name === name && list.push(o)); let p, ry; const m = list[0]; if (!m) return false;
   if (m.isInstancedMesh) { const x = new THREE.Matrix4(); m.getMatrixAt(Math.min(i, m.count - 1), x); const q = new THREE.Quaternion(), s = new THREE.Vector3(); p = new THREE.Vector3(); x.decompose(p, q, s); ry = new THREE.Euler().setFromQuaternion(q, 'YXZ').y; } else { p = m.position; ry = m.rotation.y; }
-  camera.position.set(p.x + Math.sin(ry) * fwd + Math.cos(ry) * side, p.y + up, p.z + Math.cos(ry) * fwd - Math.sin(ry) * side); camera.lookAt(p.x, p.y + look, p.z); renderer.render(world.scene, camera); return true; };
-window.road = (k, up, ahead) => { const a = track.pts[k % track.n], b = track.pts[(k + ahead) % track.n]; camera.position.set(a.x, a.z + up, a.y); camera.lookAt(b.x, b.z + up * 0.9, b.y); renderer.render(world.scene, camera); return true; };
+  camera.position.set(p.x + Math.sin(ry) * fwd + Math.cos(ry) * side, p.y + up, p.z + Math.cos(ry) * fwd - Math.sin(ry) * side); camera.lookAt(p.x, p.y + look, p.z); focusShadow(p.x, p.z); renderer.render(world.scene, camera); return true; };
+// 比賽時影子的取景會跟著車子縮小，截圖也要照做，不然看到的影子會比實際粗
+const focusShadow = (x, z) => { if (${process.env.NO_SHADOW_FIT ? 'true' : 'false'}) return; world.fitShadow?.([{ x, z }]); renderer.shadowMap.needsUpdate = true; };
+window.road = (k, up, ahead) => { const a = track.pts[k % track.n], b = track.pts[(k + ahead) % track.n]; camera.position.set(a.x, a.z + up, a.y); camera.lookAt(b.x, b.z + up * 0.9, b.y); focusShadow(a.x, a.y); renderer.render(world.scene, camera); return true; };
 window.done = true;
 </script>`;
 await page.route('**/__shot', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));

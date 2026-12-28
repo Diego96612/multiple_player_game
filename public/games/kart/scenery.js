@@ -224,6 +224,17 @@ function chevronData(neon) {
  * 建立整張地圖
  * @returns {{group:any, sky:any, sun:any, sunLight:any, hemi:any, mood:any, update:(time:number)=>void}}
  */
+// 影子取景的全圖半徑：原本是 3680×2800，改成正方形取最大邊，太陽轉向時才不會缺角
+const SHADOW_FULL = 3680;
+// 玩家周圍要多照多遠。要比遠樹的繪製距離（looks.js 的 farTrees，最遠 1800）大，
+// 不然會在畫面裡看到影子的邊界
+const SHADOW_MARGIN = 1900;
+// 照全圖時用的偏移值，取景縮小時會照比例縮
+// 太陽光源離 target 多遠。daylight.js 每幀重算位置時用同一個值
+export const SUN_DISTANCE = 2900;
+const SHADOW_BIAS = -0.0006;
+const SHADOW_NORMAL_BIAS = 1.2;
+
 export function buildScenery(THREE, track, quality = 'high') {
   const q = QUALITY[quality] ?? QUALITY.high;
   const deco = track.theme.deco;
@@ -251,16 +262,57 @@ export function buildScenery(THREE, track, quality = 'high') {
 
   const hemi = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.ambient);
   const sunLight = new THREE.DirectionalLight(mood.sunColor, mood.sunPower);
-  sunLight.position.copy(sun).multiplyScalar(5000).add(new THREE.Vector3(WORLD.w / 2, 0, WORLD.h / 2));
+  sunLight.position.copy(sun).multiplyScalar(SUN_DISTANCE).add(new THREE.Vector3(WORLD.w / 2, 0, WORLD.h / 2));
   sunLight.target.position.set(WORLD.w / 2, 0, WORLD.h / 2);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(q.shadow, q.shadow);
-  Object.assign(sunLight.shadow.camera, { left: -3680, right: 3680, top: 2800, bottom: -2800, near: 100, far: 10000 });
-  sunLight.shadow.bias = -0.0006;
-  sunLight.shadow.normalBias = 1.2;
+  // 預設照全圖；高、中畫質會由 fitShadow 縮到玩家附近
+  Object.assign(sunLight.shadow.camera, { left: -SHADOW_FULL, right: SHADOW_FULL, top: SHADOW_FULL, bottom: -SHADOW_FULL, near: 100, far: 10000 });
+  sunLight.shadow.bias = SHADOW_BIAS;
+  sunLight.shadow.normalBias = SHADOW_NORMAL_BIAS;
 
   return {
     group, sky, sun, sunLight, hemi, mood, deco, q,
+    /**
+     * 把影子的取景範圍縮到這些點附近，近處的影子邊緣就會細很多。
+     * 一張 4096 的影子圖攤在 7360 單位寬的全圖上，一個 texel 要管 1.8 個單位，
+     * 近處的邊緣自然是粗的。縮到玩家周圍之後 texel 密度可以差到四倍以上，
+     * 而遠處超出範圍的地方沒有影子，靠霧和距離本來就看不太出來。
+     * 只在既有的影子更新時機呼叫，不會增加重畫影子的次數。
+     * 玩家散開時範圍會自己長回去，最大就是原本的全圖，所以不會比以前差。
+     * @param {{x:number,z:number}[]} points 要照到的世界座標，通常是每一台車
+     */
+    fitShadow(points) {
+      if (!points?.length) return;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const p of points) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+      // 正方形取景，太陽轉到哪個方向都不會缺角
+      const half = Math.min(SHADOW_FULL, Math.max(maxX - minX, maxZ - minZ) / 2 + SHADOW_MARGIN);
+      const cam = sunLight.shadow.camera;
+      if (Math.abs(cam.right - half) > 1) {
+        cam.left = -half;
+        cam.right = half;
+        cam.top = half;
+        cam.bottom = -half;
+        cam.updateProjectionMatrix();
+        // bias 是照全圖那個大小調出來的，取景縮小後 texel 跟著變細，
+        // 原本的值會過頭，讓影子整個離開投影的物體，所以要照比例縮
+        const k = half / SHADOW_FULL;
+        sunLight.shadow.bias = SHADOW_BIAS * k;
+        sunLight.shadow.normalBias = SHADOW_NORMAL_BIAS * k;
+      }
+      // target 一動，光源位置就要跟著重算，否則光的方向會跑掉，影子會打到別的地方去
+      sunLight.target.position.set((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+      sunLight.position.copy(sun).multiplyScalar(SUN_DISTANCE).add(sunLight.target.position);
+    },
     environment: q.pbr ? environmentMap(THREE, mood) : null,
     update(time) {
       clock.value = time;

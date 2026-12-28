@@ -145,3 +145,45 @@ test('場景可以整個釋放，釋放後還能再建新的', () => {
   cache.delete('neon-low');
   assert.equal(worldOf(TRACKS[2], 'low').karts.size, 6);
 });
+
+// 分段陰影：一張 4096 的影子圖攤在 7360 單位寬的全圖上，一個 texel 要管 1.8 個單位，
+// 近處的影子邊緣因此很粗。取景縮到玩家附近之後 texel 密度會差好幾倍。
+test('影子取景會縮到玩家附近，玩家散開時自己長回全圖', () => {
+  const world = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'high' });
+  let light = null;
+  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) light = o; });
+  assert.ok(light, '找不到會投影的太陽光源');
+  const cam = light.shadow.camera;
+  const full = cam.right;
+  assert.ok(full > 3000, `一開始應該照全圖，現在是 ${full}`);
+  const fullBias = light.shadow.normalBias;
+  const dirBefore = light.position.clone().sub(light.target.position).normalize();
+
+  // 一台車：縮到這台車周圍
+  world.fitShadow([{ x: 1000, z: 900 }]);
+  assert.ok(cam.right < full / 1.5, `一台車時取景應該明顯縮小，現在是 ${cam.right}`);
+  assert.equal(cam.right, -cam.left, '取景要是正方形，太陽轉向才不會缺角');
+  assert.equal(cam.top, cam.right);
+  assert.equal(light.target.position.x, 1000);
+  assert.equal(light.target.position.z, 900);
+  // bias 要跟著縮，否則影子會離開投影的物體
+  assert.ok(light.shadow.normalBias < fullBias, 'normalBias 沒跟著取景縮');
+  // 光源位置要跟著 target 重算，不然光的方向會跑掉、影子會打到別的地方
+  const dirAfter = light.position.clone().sub(light.target.position).normalize();
+  assert.ok(dirAfter.angleTo(dirBefore) < 1e-6, '取景移動後光的方向變了，影子會打錯位置');
+
+  // 玩家散到地圖兩端：取景長回全圖，不會比以前差
+  world.fitShadow([{ x: 0, z: 0 }, { x: 6400, z: 3600 }]);
+  assert.equal(cam.right, full, '玩家散開時應該回到全圖大小');
+  assert.equal(light.shadow.normalBias, fullBias, 'bias 也要回到全圖的值');
+});
+
+test('低畫質（手機）不縮影子取景，因為影子十秒才重算一次，車會跑出範圍', () => {
+  const world = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'low' });
+  let light = null;
+  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) light = o; });
+  assert.ok(light);
+  const before = light.shadow.camera.right;
+  world.daylight.seek(30); // 跑過好幾次影子更新的時機
+  assert.equal(light.shadow.camera.right, before, '低畫質的取景不該被縮');
+});

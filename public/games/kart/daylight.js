@@ -1,5 +1,6 @@
 // 比賽中的光影變化：太陽（或月亮）沿弧線慢慢移動，天色、霧、環境光、影子跟著平順變化
 import { MOOD, MOOD_END } from './looks.js';
+import { SUN_DISTANCE } from './scenery.js';
 import { updateHdriTint } from './sky.js';
 
 /** 從起點走到終點要幾秒，之後原路折返 */
@@ -92,10 +93,12 @@ export const SHADOW_EVERY = { high: 1.5, mid: 2, low: 10 };
  * @param {string} o.deco
  * @param {'high'|'mid'|'low'} [o.quality]
  */
-export function createDaylight(THREE, { scene, map, deco, quality = 'high' }) {
+export function createDaylight(THREE, { scene, map, deco, quality = 'high', focus = null }) {
   const { sky, sun, sunLight, hemi } = map;
   const u = sky.material.uniforms;
-  const center = sunLight.target.position.clone();
+  // 低畫質的影子十秒才重算一次，車子在這段時間可以跑三千單位，
+  // 取景縮小就會跑出範圍，所以只有高、中畫質才跟著玩家縮
+  const fitsShadow = quality !== 'low';
   const ambient0 = (MOOD[deco] ?? MOOD.water).ambient;
   const env0 = scene.environmentIntensity ?? 1;
   const every = SHADOW_EVERY[quality] ?? SHADOW_EVERY.high;
@@ -148,7 +151,8 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high' }) {
     scene.background?.copy?.(scene.fog.color);
     sunLight.color.setRGB(...now.sunColor, srgb);
     sunLight.intensity = now.power;
-    sunLight.position.copy(sun).multiplyScalar(2900).add(center);
+    // target 會被 fitShadow 移到玩家中心，所以這裡要讀現在的值，不能用一開始的
+    sunLight.position.copy(sun).multiplyScalar(SUN_DISTANCE).add(sunLight.target.position);
     hemi.color.setRGB(...now.skyLight, srgb);
     hemi.groundColor.setRGB(...now.groundLight, srgb);
     hemi.intensity = now.ambient;
@@ -163,6 +167,8 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high' }) {
     if (moved && (local - shadowAt >= every || local < shadowAt)) {
       shadowAt = local;
       shadowDir = (shadowDir ?? new THREE.Vector3()).copy(sun);
+      // 趁這次要重畫影子，順便把取景範圍縮到玩家附近
+      if (fitsShadow) map.fitShadow?.(focus?.());
       dirty = true;
     }
   }
