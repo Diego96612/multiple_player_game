@@ -164,16 +164,16 @@
 
 | 檔案 | 大小 |
 | --- | --- |
-| aarfontein_dirt_road_env.png | 63.0 KB |
-| aarfontein_dirt_road_sky.jpg | 904.5 KB |
-| ivy_beach_sunrise_env.png | 55.9 KB |
-| ivy_beach_sunrise_sky.jpg | 776.0 KB |
-| kloofendal_misty_morning_env.png | 55.5 KB |
-| kloofendal_misty_morning_sky.jpg | 794.9 KB |
-| mossy_forest_env.png | 81.9 KB |
-| mossy_forest_sky.jpg | 1174.1 KB |
-| shanghai_bund_env.png | 65.3 KB |
-| shanghai_bund_sky.jpg | 824.1 KB |
+| aarfontein_dirt_road_env.png | 58.2 KB |
+| aarfontein_dirt_road_sky.jpg | 245.6 KB |
+| ivy_beach_sunrise_env.png | 42.1 KB |
+| ivy_beach_sunrise_sky.jpg | 147.5 KB |
+| kloofendal_misty_morning_env.png | 43.9 KB |
+| kloofendal_misty_morning_sky.jpg | 176.0 KB |
+| mossy_forest_env.png | 80.5 KB |
+| mossy_forest_sky.jpg | 501.8 KB |
+| shanghai_bund_env.png | 75.1 KB |
+| shanghai_bund_sky.jpg | 216.3 KB |
 
-合計 4.68 MB（上限 6 MB）。
+合計 1.55 MB（上限 6 MB）。
 <!-- HDRI-END -->

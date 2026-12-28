@@ -219,11 +219,13 @@
 
 ### HDRI 天空與環境光
 
-- 五張地圖各配一張 Poly Haven 的 CC0 全景天空：海灣 `ivy_beach_sunrise`、森林 `mossy_forest`、天燈山城 `kloofendal_misty_morning`、霓虹 `shanghai_bund`、裂谷 `aarfontein_dirt_road`，合計約 4.7 MB（上限 6 MB）
+- 五張地圖各配一張 Poly Haven 的 CC0 全景天空：海灣 `ivy_beach_sunrise`、森林 `mossy_forest`、天燈山城 `kloofendal_misty_morning`、霓虹 `shanghai_bund`、裂谷 `aarfontein_dirt_road`，合計約 1.6 MB（上限 6 MB）
 - 每張拆成兩個檔：`<名稱>_env.png` 是 256×128 的 RGBE 編碼圖，解碼方式 `linear_rgb = rgb / 256 * pow(2, a - 128)`，給環境光與金屬反射用；`<名稱>_sky.jpg` 是 2048×1024、已色調映射的等距柱狀投影天空圖，給背景用
 - 高畫質兩個檔都載，中畫質只載 `env.png`，手機不載
 - 重新下載：`node tools/textures/hdri.mjs`。只重寫來源清單裡的 HDRI 段落、不重新下載：`node tools/textures/hdri.mjs --sources-only`
 - `textures/SOURCES.md` 裡照片材質與 HDRI 各佔一段，用 `<!-- HDRI-START -->`／`<!-- HDRI-END -->` 標記隔開。`fetch.mjs` 只重寫照片材質那段、`hdri.mjs` 只重寫 HDRI 那段，兩支工具不會把對方的來源清單洗掉
+- 天空球只用全景照片的上半部，越接近地平線就越淡回程式算的漸層天空，避免拍攝當下的地面（沙灘、樹叢、岩石）出現在天空上
+- 太陽的線性亮度可以到好幾萬，超過 half float 上限就會變成 Infinity，PMREM 一模糊會污染整張環境圖讓材質全黑，所以解碼時一定要夾住；環境光強度再依每張圖的平均亮度正規化，不可以寫死
 - **載不到時會把載入狀態整個清空並退回原本程式算的天空**，不會留下半套資料，比賽照常能開
 
 ### 畫質

@@ -12,6 +12,9 @@ export const HDRI_QUALITY = Object.freeze({
   low: { env: false, sky: false },  // 手機：都不載
 });
 
+const HALF_MAX = 65504; // half float 能表示的最大值
+const TARGET_MEAN = 0.55; // 環境光正規化後的平均亮度
+
 let manifest = null;
 let images = null;
 let pending = null;
@@ -59,19 +62,24 @@ export function decodeRGBE(image) {
 
   // 轉成 Half Float（Three.js 支援）
   const out = new Uint16Array(width * height * 4);
+  let sum = 0;
   for (let i = 0; i < width * height; i++) {
-    const r = data[i * 4];
-    const g = data[i * 4 + 1];
-    const b = data[i * 4 + 2];
     const a = data[i * 4 + 3];
     // RGBE 解碼：linear = rgb / 256 * 2^(a - 128)
     const scale = Math.pow(2, a - 128) / 256;
-    out[i * 4] = toHalf(r * scale);
-    out[i * 4 + 1] = toHalf(g * scale);
-    out[i * 4 + 2] = toHalf(b * scale);
+    // 一定要夾住：天空的太陽linear 值可以到好幾萬，超過 half float 上限就變成 Infinity，
+    // PMREM 模糊時會把 Infinity 抹開到整張環境圖，所有 PBR 材質就會變全黑
+    const r = Math.min(data[i * 4] * scale, HALF_MAX);
+    const g = Math.min(data[i * 4 + 1] * scale, HALF_MAX);
+    const b = Math.min(data[i * 4 + 2] * scale, HALF_MAX);
+    out[i * 4] = toHalf(r);
+    out[i * 4 + 1] = toHalf(g);
+    out[i * 4 + 2] = toHalf(b);
     out[i * 4 + 3] = toHalf(1); // alpha 設為 1
+    sum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
-  return { data: out, width, height };
+  // mean 是整張圖的平均亮度，給呼叫端把不同 HDRI 的絕對亮度拉到同一個基準用
+  return { data: out, width, height, mean: sum / (width * height) };
 }
 
 /** 把 float 轉成 IEEE 754 半精度浮點數（16 位元） */
@@ -173,7 +181,7 @@ export function hdriKit(THREE, renderer, deco, q) {
   const wantSky = q.pbr && q.crowd === 1;
 
   // 解碼 RGBE 並建立 DataTexture
-  const { data: envData, width, height } = decodeRGBE(data.env);
+  const { data: envData, width, height, mean } = decodeRGBE(data.env);
   const envTex = new THREE.DataTexture(envData, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   envTex.minFilter = THREE.LinearFilter;
@@ -192,16 +200,25 @@ export function hdriKit(THREE, renderer, deco, q) {
   if (wantSky && data.sky) {
     skyMap = new THREE.Texture(data.sky);
     skyMap.mapping = THREE.EquirectangularReflectionMapping;
+    // ImageBitmap 不吃 flipY（WebGL 的 UNPACK_FLIP_Y 對它無效），所以這裡明確設成 false，
+    // 讓取樣的上下方向固定由 sky.js 的 sampleHdri 決定，不會隨圖片型別而變
+    skyMap.flipY = false;
     skyMap.colorSpace = THREE.SRGBColorSpace;
     skyMap.minFilter = THREE.LinearFilter;
     skyMap.magFilter = THREE.LinearFilter;
     skyMap.needsUpdate = true;
   }
 
+  // 五張 HDRI 的絕對亮度差很多（夕陽、霧天、夜景各不同），照原值打光不是爆掉就是全黑。
+  // 把平均亮度正規化到同一個基準，再乘上這張圖自己的 exposure
+  const exposure = data.info.exposure ?? 1;
+  const intensity = Math.min(4, Math.max(0.0001, (mean > 0 ? TARGET_MEAN / mean : 1) * exposure));
+
   return {
     envMap,
     skyMap,
-    exposure: data.info.exposure ?? 1,
+    exposure,
+    intensity,
     sunDir: null, // 太陽方向由 HDRI 圖本身決定，之後 sky.js 會用
   };
 }

@@ -45,67 +45,73 @@ async function cached(url, name) {
 }
 
 function parseHdr(buffer) {
-  const text = buffer.toString('utf8', 0, Math.min(500, buffer.length));
-  const lines = text.split(/\r?\n/);
+  // 標頭是 ASCII，一行一行找解析度行，並且用「位元組位置」記住資料從哪裡開始。
+  // 不可以先把 buffer 轉成 utf8 字串再量 .length：二進位資料轉字串時，
+  // 大於 0x7f 的位元組會被換成替代字元，字元數和位元組數對不起來，
+  // 資料起點就會算錯，整張圖解出來會是雜訊
+  let pos = 0;
   let resLine = null;
-  let dataStart = 0;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].match(/^-Y\s+\d+\s+\+X\s+\d+/)) {
-      resLine = lines[i];
-      dataStart = buffer.toString('utf8', 0, 2000).split('\n').slice(0, i + 2).join('\n').length + 1;
-      break;
-    }
+  while (pos < buffer.length) {
+    const end = buffer.indexOf(0x0a, pos);
+    if (end < 0) break;
+    const line = buffer.toString('latin1', pos, end).replace(/\r$/, '');
+    pos = end + 1;
+    if (/^-Y\s+\d+\s+\+X\s+\d+/.test(line)) { resLine = line; break; }
+    if (pos > 4096) break; // 標頭不可能這麼長，再找下去就是格式不對
   }
   if (!resLine) throw new Error('找不到 HDR 解析度行');
   const m = resLine.match(/^-Y\s+(\d+)\s+\+X\s+(\d+)/);
-  const height = parseInt(m[1]);
-  const width = parseInt(m[2]);
+  const height = parseInt(m[1], 10);
+  const width = parseInt(m[2], 10);
 
-  // 簡化版：直接讀 RLE 或 flat 像素
   const pixels = new Uint8Array(width * height * 4);
-  let pos = dataStart;
+  const chan = new Uint8Array(width * 4); // 一條掃描線的四個通道，先解到這裡
 
   for (let y = 0; y < height; y++) {
-    if (buffer[pos] === 2 && buffer[pos + 1] === 2) {
-      // 新 RLE 格式
-      pos += 2;
-      const widthHi = buffer[pos++];
-      const widthLo = buffer[pos++];
-      const lineWidth = (widthHi << 8) | widthLo;
+    const rle = width >= 8 && width < 0x8000
+      && buffer[pos] === 2 && buffer[pos + 1] === 2
+      && (((buffer[pos + 2] << 8) | buffer[pos + 3]) === width);
 
-      // 四個通道各自 RLE 解碼
-      const channels = [[], [], [], []];
+    if (rle) {
+      // 新版 RLE：四個通道各自壓縮，不是一個像素接一個像素
+      pos += 4;
       for (let ch = 0; ch < 4; ch++) {
         let x = 0;
+        const base = ch * width;
         while (x < width) {
+          if (pos >= buffer.length) throw new Error('HDR 資料在第 ' + y + ' 行就沒了');
           const code = buffer[pos++];
           if (code > 128) {
+            // 連續重複 code-128 次
             const count = code - 128;
             const val = buffer[pos++];
-            for (let i = 0; i < count; i++) channels[ch].push(val);
+            if (x + count > width) throw new Error('HDR 第 ' + y + ' 行的重複段超出寬度');
+            chan.fill(val, base + x, base + x + count);
             x += count;
           } else {
-            for (let i = 0; i < code; i++) channels[ch].push(buffer[pos++]);
+            // 接下來 code 個位元組各自是一個值
+            if (code === 0) throw new Error('HDR 第 ' + y + ' 行出現長度 0 的段');
+            if (x + code > width) throw new Error('HDR 第 ' + y + ' 行的資料段超出寬度');
+            for (let i = 0; i < code; i++) chan[base + x + i] = buffer[pos++];
             x += code;
           }
         }
       }
-
       for (let x = 0; x < width; x++) {
         const idx = (y * width + x) * 4;
-        pixels[idx] = channels[0][x] || 0;
-        pixels[idx + 1] = channels[1][x] || 0;
-        pixels[idx + 2] = channels[2][x] || 0;
-        pixels[idx + 3] = channels[3][x] || 0;
+        pixels[idx] = chan[x];
+        pixels[idx + 1] = chan[width + x];
+        pixels[idx + 2] = chan[width * 2 + x];
+        pixels[idx + 3] = chan[width * 3 + x];
       }
     } else {
-      // Flat 格式
+      // 舊版（沒壓縮）：一個像素四個位元組接著放
       for (let x = 0; x < width; x++) {
         const idx = (y * width + x) * 4;
-        pixels[idx] = buffer[pos++] || 0;
-        pixels[idx + 1] = buffer[pos++] || 0;
-        pixels[idx + 2] = buffer[pos++] || 0;
-        pixels[idx + 3] = buffer[pos++] || 0;
+        pixels[idx] = buffer[pos++];
+        pixels[idx + 1] = buffer[pos++];
+        pixels[idx + 2] = buffer[pos++];
+        pixels[idx + 3] = buffer[pos++];
       }
     }
   }
@@ -348,7 +354,12 @@ async function main() {
   if (total > LIMIT) throw new Error(`超過上限：${(total / 1024 / 1024).toFixed(2)} MB > 6 MB`);
 }
 
-main().catch((e) => {
-  console.error(`\n錯誤：${e.message}`);
-  process.exit(1);
-});
+// 只有被直接執行時才下載；被測試 import 時不要跑 main
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(`\n錯誤：${e.message}`);
+    process.exit(1);
+  });
+}
+
+export { parseHdr };

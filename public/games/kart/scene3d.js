@@ -449,8 +449,9 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         // 先釋放舊的環境圖
         scene.environment?.dispose?.();
         scene.environment = hdri.envMap;
-        // 調整 environmentIntensity：HDRI 通常比程式版亮，降低強度讓金屬與玻璃的亮度差不多
-        scene.environmentIntensity = 0.32;
+        // 強度由 hdriKit 依這張 HDRI 的平均亮度算出來，不能寫死：
+        // 五張圖的絕對亮度差好幾個數量級，寫死會讓某些地圖爆掉、某些全黑
+        scene.environmentIntensity = hdri.intensity;
       }
 
       // 把 sky.jpg 設給天空球

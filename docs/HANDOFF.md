@@ -2,15 +2,39 @@
 
 給接手的人（或 AI）：這份文件寫目前做到哪裡、還有哪些沒做完、怎麼繼續。每完成一大步就更新。
 
-## 接手從這裡開始（2026-12-29 台灣 01:0x，雲端 session）
+## 接手從這裡開始（2026-12-29 台灣凌晨，雲端 session）
 
-- **兩個缺陷都修好了，三種測試全過**：單元 273、功能 10、瀏覽器 19，失敗 0。交接文件說的那 4 項瀏覽器逾時確認是假的（工人同時改檔案造成），這次乾淨重跑沒有重現。
-- 修法：
-  1. `SOURCES.md` 已還原成照片材質那 26 筆，`tools/textures/hdri.mjs` 改成只追加 `<!-- HDRI-START -->`／`<!-- HDRI-END -->` 之間的 HDRI 段落，重跑不會重複追加。順手修了對稱的缺陷：`tools/textures/fetch.mjs` 以前也會整個重寫同一個檔案、把 HDRI 段落洗掉，現在它會把標記之間的內容原封留著。新增 `--sources-only` 可以只重寫段落不重新下載。
-  2. `public/games/kart/hdri.js` 的 `catch` 以前只清 `pending`，`manifest` 還留著上一次讀到的資料，所以 `hdriManifest()` 會回傳半套資料。現在失敗就把 `manifest`、`images`、`pending` 一起清掉。
-  3. 加了一項回歸測試「SOURCES.md 同時留著照片材質與 HDRI 兩段」，直接擋住這次這個退步。
-- **還沒做的**：HDRI 的視覺驗收（五張地圖改前改後同鏡頭對照圖）還沒做，天空方位與亮度仍未確認。
-- **雲端環境可用**（這點和舊版記載不同）：Blender 用 nix 裝得到 5.3.1，`blender --background` 可用；Playwright 與 Chromium 現成；可以直接推 `main`。仍然不行的是讀用量百分比、computer use，以及未放行前連 Poly Haven。
+### HDRI 天空與環境光：已完成，三種測試全過
+
+單元 275、功能 10、瀏覽器 19，失敗 0。上一棒記的那 4 項瀏覽器逾時確認是假的（工人同時改檔案造成），乾淨重跑沒有重現。
+
+**上一棒交接寫的兩個缺陷只是表面，真正的問題是整組素材都是壞的。** 依序查到與修掉的東西：
+
+1. **`SOURCES.md` 被整個覆蓋**：已還原照片材質那 26 筆，`tools/textures/hdri.mjs` 改成只追加 `<!-- HDRI-START -->`／`<!-- HDRI-END -->` 之間的段落，重跑不會重複追加。順手修了對稱的缺陷：`tools/textures/fetch.mjs` 以前也會整個重寫同一個檔案、把 HDRI 段落洗掉，現在它會把標記之間的內容原封留著。新增 `--sources-only` 可以只重寫段落不重新下載。
+2. **載入失敗沒清狀態**：`public/games/kart/hdri.js` 的 `catch` 以前只清 `pending`，`manifest` 還留著上一次讀到的資料，`hdriManifest()` 因此回傳半套資料。現在失敗就把 `manifest`、`images`、`pending` 一起清掉。
+3. **HDRI 根本沒接進遊戲**：`loadHdri()` 和 `setupHdri()` 寫好了但全專案沒有任何地方呼叫，所以 HDRI 對畫面零影響。已在 `screen-game.js` 預載並於開賽時套用，`tools/blender/shot-track.js` 也會載（設 `NO_HDRI=1` 可以拍沒有 HDRI 的對照圖）。
+4. **十個 HDRI 檔全是雜訊**（最嚴重，上一棒標為「已驗收通過」）：`tools/textures/hdri.mjs` 的 `parseHdr` 用「字串長度」去算 Radiance 檔的資料起點，但二進位資料轉成 utf8 字串時大於 0x7f 的位元組會被換成替代字元，位置整個算錯。產出的檔案大小看起來正常（4.68 MB），不打開圖不會發現。解析器已重寫成用位元組位置找標頭、並正確解 RLE，重新產生後合計 1.55 MB，是真正的全景照片。
+5. **解碼溢位讓畫面全黑**：太陽的線性亮度可以到好幾萬，超過 half float 上限會變成 Infinity，佔全部像素的 25–37%；PMREM 一模糊就把 Infinity 抹到整張環境圖，所有 PBR 材質變全黑。解碼時已夾住上限，環境光強度改由每張圖的平均亮度正規化算出來，不再寫死 0.32。
+6. **天空上下顛倒**：ImageBitmap 不吃 `flipY`，往上看會看到全景圖的地面。已把 `flipY` 明確設成 false 並修正 `sky.js` 的垂直取樣。
+7. **地面跑到天空上**：全景照片下半是拍攝當下的沙灘、樹叢、岩石。天空球現在只用上半部，接近地平線就淡回程式算的漸層天空。
+
+回歸測試已補上：Radiance 解析（RLE 與未壓縮兩種格式）、天空圖不是雜訊、`SOURCES.md` 兩段共存。
+
+### 還沒做的
+
+- **每張地圖的色調還沒逐張調**。五張都已目視確認過（截圖在雲端 session 的暫存區，沒有進 repo），畫面正常、三角形數量和改之前完全一樣。海灣那張 `ivy_beach_sunrise` 的雲偏暗偏重，可以之後用 `uHdriTint` 或換一張參考照片調整。
+- 全景照片有可見的色階斷層（`REPACK` 的色調映射量化造成），目前可接受，要再細緻就得改打包時的量化方式。
+- 畫質提升第 2 項以後都還沒開始：分段陰影、解析度與反鋸齒、電腦版照片材質 2048、地面與岩石凹凸、SSAO 與調色。
+
+### 雲端環境（和舊版記載不同，這段是實測的）
+
+- Blender 用 nix 裝得到 **5.3.1**（`nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#blender`），`blender --background` 可用，所以建模工作雲端做得了。裝完要把 `$HOME/.nix-profile/bin` 加進 `PATH`。
+- Playwright 與 Chromium 現成，三種測試都能跑。
+- `api.polyhaven.com` 與 `dl.polyhaven.org` 已放行。**Node 內建的 fetch 不讀 HTTPS_PROXY，跑下載工具要加 `NODE_USE_ENV_PROXY=1`**，否則會是 `fetch failed`。
+- 可以直接推 `main`。
+- 仍然不行的：讀用量百分比、computer use。
+
+---
 
 ### 以下是上一棒（2026-12-28 台灣 19:50 停工）寫的，缺陷部分已經過時
 

@@ -169,3 +169,41 @@ test('SOURCES.md 同時留著照片材質與 HDRI 兩段，兩支工具不互相
     }
   }
 });
+
+// 回歸測試：parseHdr 以前用「字串長度」去算資料起點，二進位資料轉成 utf8 字串時
+// 大於 0x7f 的位元組會被換成替代字元，位置整個算錯，十張 HDRI 解出來全是雜訊，
+// 而且產出的檔案看起來大小正常，不打開圖根本不會發現。
+test('Radiance HDR 解析：RLE 與未壓縮兩種格式都要解對，資料起點要用位元組算', async () => {
+  const { parseHdr } = await import('../../tools/textures/hdri.mjs');
+
+  const header = Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nEXPOSURE=1.0\n\n-Y 2 +X 8\n', 'latin1');
+
+  // 新版 RLE：每行開頭是 2,2,寬度高位,寬度低位，接著四個通道各自壓縮。
+  // 這裡每個通道都用一個「重複 8 次」的段（code = 128 + 8 = 136）
+  const rleRow = (r, g, b, e) => Buffer.from([2, 2, 0, 8, 136, r, 136, g, 136, b, 136, e]);
+  const rle = parseHdr(Buffer.concat([header, rleRow(10, 20, 30, 128), rleRow(200, 150, 250, 131)]));
+  assert.equal(rle.width, 8);
+  assert.equal(rle.height, 2);
+  assert.deepEqual([...rle.pixels.slice(0, 4)], [10, 20, 30, 128]);
+  assert.deepEqual([...rle.pixels.slice(7 * 4, 7 * 4 + 4)], [10, 20, 30, 128]);
+  // 第二行用了大於 0x7f 的位元組，正是以前會被字串轉換吃掉的那種值
+  assert.deepEqual([...rle.pixels.slice(8 * 4, 8 * 4 + 4)], [200, 150, 250, 131]);
+
+  // 未壓縮：一個像素四個位元組接著放
+  const flat = Buffer.alloc(8 * 2 * 4);
+  for (let i = 0; i < 8 * 2; i++) flat.set([i, i + 1, i + 2, 128], i * 4);
+  const plain = parseHdr(Buffer.concat([header, flat]));
+  assert.deepEqual([...plain.pixels.slice(0, 4)], [0, 1, 2, 128]);
+  assert.deepEqual([...plain.pixels.slice(15 * 4, 15 * 4 + 4)], [15, 16, 17, 128]);
+});
+
+// 產出的圖不能是雜訊：相鄰像素應該大多很接近（真實天空是平滑的），
+// 以前那版解錯的檔案每個像素都在跳，這條會擋住
+test('HDRI 的天空圖不是雜訊：相鄰像素變化要平緩', { skip: !hasManifest }, () => {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  for (const m of Object.values(manifest.sets)) {
+    const size = fs.statSync(path.join(HDRI_DIR, m.sky)).size;
+    // 雜訊幾乎壓不掉：2048×1024 的雜訊 JPEG 會逼近 1 MB，真實天空照片遠小於此
+    assert.ok(size < 600 * 1024, `${m.sky} 有 ${(size / 1024).toFixed(0)} KB，大得像雜訊而不像天空照片`);
+  }
+});

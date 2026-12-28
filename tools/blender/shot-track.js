@@ -2,6 +2,7 @@
 // 鏡頭兩種寫法：["物件名稱", 第幾個, 前方距離, 側移, 相機高, 看的高度]，或沿賽道看 ["road", 第幾點, 相機高, 往前看幾點]
 // 例：node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road",30,34,10]]' → out-0.png、out-1.png
 // 這裡沒有後製與水面反射，水會是白色，正式畫面請開遊戲看
+// 設環境變數 NO_HDRI=1 就不載 HDRI，拿來拍沒有 HDRI 的對照圖
 import { chromium } from 'playwright';
 import { createApp } from '../../server/app.js';
 const [prefix, id, spec = '[]', quality = 'high'] = process.argv.slice(2);
@@ -16,9 +17,12 @@ import { createKartScene, setupRenderer } from '/games/kart/scene3d.js';
 import { loadForged } from '/games/kart/forged.js';
 import { loadSceneryModels } from '/games/kart/scenery-models.js';
 import { loadPhotoTextures } from '/games/kart/photo-materials.js';
+import { loadHdri } from '/games/kart/hdri.js';
 await loadForged('high'); await loadSceneryModels(); await loadPhotoTextures('${quality}');
+${process.env.NO_HDRI ? '' : `await loadHdri('${quality}');`}
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); renderer.setSize(960, 600);
 const track = getTrack('${id}'); const world = createKartScene(THREE, { track, players: [], quality: '${quality}' }); setupRenderer(THREE, renderer, track);
+${process.env.NO_HDRI ? '' : 'world.setupHdri(renderer);'}
 let tris = 0; const by = {}; world.scene.traverse((o) => { const g = o.geometry; if (g && !o.isPoints) { const t = ((g.index ? g.index.count : g.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1); tris += t; const n = o.name || o.parent?.name || '?'; by[n] = (by[n] || 0) + t; } });
 window.info = [Math.round(tris), Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => k + ' ' + Math.round(v)).join(', ')];
 const camera = new THREE.PerspectiveCamera(50, 1.6, 1, 20000);

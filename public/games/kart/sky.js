@@ -249,7 +249,9 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         vec3 rd = vec3( d.x * c - d.z * s, d.y, d.x * s + d.z * c );
         // 等距柱狀投影 UV：u = atan2(z, x) / 2π + 0.5, v = asin(y) / π + 0.5
         float u = atan( rd.z, rd.x ) * 0.15915494 + 0.5;
-        float v = asin( clamp( rd.y, -1.0, 1.0 ) ) * 0.31830988 + 0.5;
+        // 貼圖是 flipY = false，所以圖片第 0 列（天頂那一側）落在 v = 0，
+        // 往上看要對到 v = 0，往下看對到 v = 1
+        float v = 0.5 - asin( clamp( rd.y, -1.0, 1.0 ) ) * 0.31830988;
         return texture2D( uHdriSky, vec2( u, v ) ).rgb;
       }
       #endif
@@ -307,7 +309,10 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         // 有 HDRI 時：用 HDRI 圖當底，乘上天色調變
         vec3 hdriCol = sampleHdri( dir, uHdriRot ) * uHdriTint;
         // 混合：HDRI 當底，程式版天空的漸層作為調色參考
-        vec3 col = hdriCol * ( 0.5 + gradSky * 0.5 );
+        vec3 hdriSky = hdriCol * ( 0.5 + gradSky * 0.5 );
+        // 全景照片的下半部是拍攝當下的地面（沙灘、樹叢、岩石），絕對不能讓它出現在天空球上。
+        // 越接近地平線就越淡回程式算的漸層天空，交界才不會看到一圈深色的地景
+        vec3 col = mix( gradSky, hdriSky, smoothstep( 0.0, 0.22, dir.y ) );
         #else
         vec3 col = gradSky;
         #endif
