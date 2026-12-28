@@ -211,6 +211,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       uClouds: { value: clouds },
       uCover: { value: new THREE.Vector2(...mood.clouds) },
       uNight: { value: mood.night },
+      uGlare: { value: mood.glare ?? 0 }, // 城市光害：星星變少變暗，地平線一圈暖色的天空輝光
       uVolume: { value: null },
       uSteps: { value: 32 },
     },
@@ -222,7 +223,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         gl_Position = p.xyww;
       }`,
     fragmentShader: `
-      uniform float uTime, uNight, uSteps;
+      uniform float uTime, uNight, uSteps, uGlare;
       uniform vec3 uZenith, uHorizon, uHaze, uSun, uDay, uMoon, uSunColor;
       uniform sampler2D uClouds;
       #ifndef VOLUME
@@ -287,18 +288,22 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         // 星星與月亮
         float dark = smoothstep( 0.3, 0.9, uNight );
         vec3 cell = floor( dir * 210.0 );
-        float star = step( 0.9965, hash( cell ) ) * smoothstep( 0.05, 0.4, up ) * dark;
+        // 光害越重，看得到的星星越少、越暗，而且只剩天頂附近看得到
+        float star = step( 0.9965 + uGlare * 0.0031, hash( cell ) ) * smoothstep( 0.05 + uGlare * 0.42, 0.4 + uGlare * 0.42, up ) * dark * ( 1.0 - uGlare * 0.8 );
         col += star * ( 0.35 + 0.65 * abs( sin( uTime * 1.4 + hash( cell + 3.0 ) * 40.0 ) ) );
+        // 市區燈火把地平線一帶的天空打亮（暖橘偏洋紅），越往天頂越淡
+        col += uGlare * dark * vec3( 0.17, 0.085, 0.13 ) * pow( 1.0 - min( up, 1.0 ), 10.0 );
         float moonVis = smoothstep( 0.15, 0.7, uNight ) * smoothstep( -0.02, 0.03, uMoon.y );
         float m = max( dot( dir, uMoon ), 0.0 );
         vec3 moonColor = mix( vec3( 0.92, 0.94, 1.0 ), uSunColor, 0.4 );
         float disc = smoothstep( 0.9982, 0.9986, m ) * moonVis;
         col = mix( col, moonColor * ( 1.1 - 0.35 * texture2D( uClouds, dir.xz * 5.0 ).g ), disc );
         col += moonColor * moonVis * ( pow( m, 260.0 ) * 0.35 + pow( m, 18.0 ) * 0.05 );
-        float lightUp = mix( 1.25, 0.16, uNight );
+        // 光害重的夜空：雲不是被月亮照白的，是被底下的城市燈火映成暖紫，頂上反而更暗
+        float lightUp = mix( 1.25, 0.16, uNight ) * ( 1.0 - uGlare * 0.5 );
         #ifdef VOLUME
         // 雲底的環境光：白天是天空色，夜晚被城市或燈火從下面照亮一點
-        vec3 amb = mix( mix( uHorizon, uZenith, 0.5 ) * 0.5, uHorizon * 0.55, uNight );
+        vec3 amb = mix( mix( uHorizon, uZenith, 0.5 ) * 0.5, uHorizon * 0.55, uNight ) + uGlare * vec3( 0.085, 0.04, 0.065 );
         vec4 cloud = marchClouds( cameraPosition, dir, amb, mix( uSunColor, vec3( 1.0 ), 0.25 ) * lightUp );
         col = col * cloud.a + cloud.rgb;
         #else

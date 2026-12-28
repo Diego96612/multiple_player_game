@@ -8,6 +8,7 @@ import { chain, material } from './materials.js';
 import { place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
 import { photoKit, roadRecipe } from './photo-materials.js';
+import { photoRock } from './valley-scape.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
@@ -25,6 +26,7 @@ const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b 
 
 /** 照片柏油模式下，程式畫的路面貼圖用這個中灰當底色，著色器再除掉它，只留修補、胎痕、油漬的明暗 */
 const ROAD_BASE = 108;
+const TAU = Math.PI * 2;
 
 /**
  * 照片柏油的路面材質：照片當底，程式畫的貼圖只當明暗調變，標線（data 的 B 通道）原樣蓋上去
@@ -34,23 +36,44 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
   const recipe = roadRecipe(deco);
   const photo = kit.maps(recipe.slot);
   const base = new THREE.Color().setRGB(ROAD_BASE / 255, ROAD_BASE / 255, ROAD_BASE / 255, THREE.SRGBColorSpace).r;
+  const wet = recipe.wet ?? null;
   const uniforms = {
     uRoadCol: { value: photo.col },
     uRoadNrh: { value: photo.nrh },
     uRoadScale: { value: track.width / recipe.size },
     uRoadTint: { value: new THREE.Vector3(...recipe.tint) },
     uRoadBase: { value: base },
+    uRoadRough: { value: recipe.rough ?? 1 },
   };
+  if (wet) Object.assign(uniforms, {
+    // x 大尺度雜訊沿路走多快 y 橫向取樣的尺度 z、w 這層雜訊的 [開始積水, 全是水] 門檻
+    uWetShape: { value: new THREE.Vector4(wet.scale, wet.across, wet.cover[0], wet.cover[1]) },
+    // x 水裡的粗糙度 y 水裡的金屬度（反射強度）z 水面壓暗多少 w 霓虹倒影有多亮
+    uWetLook: { value: new THREE.Vector4(wet.rough, wet.metal, wet.dark, wet.glow) },
+    // 倒影的霓虹色：沿賽道一段一段環狀內插這三色（青、洋紅、暖黃）
+    uWetC: { value: wet.colors.map((c) => new THREE.Vector3(...c)) },
+    uWetEvery: { value: wet.every },
+  });
   const mat = new THREE.MeshStandardMaterial({ vertexColors: false, roughness: 1, metalness: 0, ...extra });
   Object.assign(mat, { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data });
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
-  chain(mat, 'road-photo', (shader) => {
+  if (wet) mat.userData.wetRoad = true; // 反射強度自己逐像素決定，scene3d.js 不要再蓋一次固定值
+  chain(mat, `road-photo${wet ? '-wet' : ''}`, (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = `varying vec3 vRoadWorld;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRoadWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uRoadCol, uRoadNrh;
-        uniform float uRoadScale, uRoadBase;
+        uniform float uRoadScale, uRoadBase, uRoadRough;
         uniform vec3 uRoadTint;
+        varying vec3 vRoadWorld;
+        float roadPool;
+        vec3 roadWetGlow;
+        ${wet ? `
+        uniform vec4 uWetShape, uWetLook;
+        uniform vec3 uWetC[ 3 ];
+        uniform float uWetEvery;` : ''}
         vec3 roadBump( vec3 n, float h, float face ) {
           vec3 sx = dFdx( - vViewPosition );
           vec3 sy = dFdy( - vViewPosition );
@@ -67,10 +90,37 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
         float roadLine = texture2D( bumpMap, vMapUv ).b;
         // 柏油＝照片 × 程式貼圖的相對明暗（修補、胎痕、油漬、接縫）；標線原樣蓋上去
         diffuseColor.rgb *= mix( roadPhoto * ( roadProc.rgb / uRoadBase ), roadProc.rgb, roadLine );
-        float roadHeight = texture2D( uRoadNrh, roadUv ).b;`)
+        float roadHeight = texture2D( uRoadNrh, roadUv ).b;
+        roadPool = 0.0;
+        roadWetGlow = vec3( 0.0 );
+        ${wet ? `
+        // 雨後的積水：遮罩畫在程式貼圖的 A 通道（沿前進方向拉長的水窪），
+        // 再乘上一層走得很慢的大尺度雜訊，整條路才不會每隔一個貼圖長度就出現同一組水窪
+        float wetBig = texture2D( uRoadNrh, vec2( vMapUv.y * uWetShape.x, vMapUv.x * uWetShape.y ) + 0.41 ).b;
+        roadPool = texture2D( bumpMap, vMapUv ).a * smoothstep( uWetShape.z, uWetShape.w, wetBig ) * smoothstep( 0.86, 0.4, roadHeight );
+        // 水面比乾柏油暗，而且映著附近的霓虹燈：顏色沿賽道一段一段換（青、洋紅、暖黃）
+        diffuseColor.rgb *= mix( 1.0, uWetLook.z, roadPool );
+        vec3 roadEye = normalize( cameraPosition - vRoadWorld );
+        float graze = pow( 1.0 - clamp( roadEye.y, 0.0, 1.0 ), 4.5 );
+        // 三個霓虹色環狀內插：走完 uWetEvery 個貼圖長度剛好換完一輪
+        vec3 ring = abs( fract( vMapUv.y / uWetEvery - vec3( 0.0, 0.3333, 0.6667 ) + 0.5 ) - 0.5 ) * 3.0;
+        vec3 wsum = max( 1.0 - ring, 0.0 );
+        wsum /= max( 0.001, wsum.x + wsum.y + wsum.z );
+        vec3 hue = uWetC[ 0 ] * wsum.x + uWetC[ 1 ] * wsum.y + uWetC[ 2 ] * wsum.z;
+        roadWetGlow = hue * roadPool * graze * uWetLook.w;` : ''}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor *= uRoadRough;${wet ? `
+        roughnessFactor = mix( roughnessFactor, uWetLook.x, roadPool );` : ''}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>${wet ? `
+        metalnessFactor = mix( metalnessFactor, uWetLook.y, roadPool );` : ''}`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += roadWetGlow;')
+      // 畫面反射（post.js 的 markReflective）：畫面 alpha 記錄「1 - 反射強度」，積水處反射最強
+      .replace('#include <opaque_fragment>', wet
+        ? '#include <opaque_fragment>\n        gl_FragColor.a = mix( 0.72, 0.16, roadPool );'
+        : '#include <opaque_fragment>')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float roadNear = 1.0 / ( 1.0 + length( vViewPosition ) * 0.006 );
-        normal = roadBump( normal, roadHeight * 1.6 * roadNear * ( 1.0 - roadLine ), faceDirection );`);
+        normal = roadBump( normal, roadHeight * 1.6 * roadNear * ( 1.0 - roadLine ) * ( 1.0 - roadPool * 0.92 ), faceDirection );`);
   });
   return mat;
 }
@@ -92,8 +142,9 @@ function dataTexture(THREE, data, size, aniso, srgb) {
  * 柏油顆粒、細裂縫、灌縫膠、修補過的方塊、常走的兩條線、油漬、煞車胎痕、磨損的標線。
  * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度、B 是標線遮罩
  * photo 為真時底色改成平的中灰，顏色圖只剩「相對明暗」，照片柏油才不會被乘兩次顆粒
+ * wet 為真時 data 的 A 通道再畫一張「雨後積水」的遮罩
  */
-function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, photo = false) {
+function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, photo = false, wet = false) {
   const col = new Uint8Array(size * size * 4);
   const dat = pbr ? new Uint8Array(size * size * 4) : null;
   const patches = [0, 1, 2].map((k) => {
@@ -196,6 +247,17 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
         hgt += 0.12 * k;
         rough = lerp(rough, 0.6, k);
       }
+      // 雨後的積水：沿前進方向拉長的一塊塊水窪。v 用整數頻率的波疊起來，貼圖頭尾才接得上；
+      // u 方向用雜訊把波打彎，窪的形狀才不會變成一條條直紋。路緣與標線上不積水
+      let pool = 0;
+      if (wet) {
+        const bendA = fbm(u * 9, 0.31, 3, 83, 9);
+        const bendB = fbm(u * 4.2, 0.77, 3, 84, 4);
+        const w = 0.5 * Math.sin(TAU * (v + bendA * 1.7))
+          + 0.3 * Math.sin(TAU * (v * 2 + bendB * 2.2 + 0.37))
+          + 0.2 * Math.sin(TAU * (v * 3 + bendA * 2.9 + 0.73));
+        pool = smooth(0.26, 0.72, w) * smooth(0.016, 0.055, rim) * (1 - lineMask);
+      }
       const q = (y * size + x) * 4;
       col[q] = Math.max(0, Math.min(255, r));
       col[q + 1] = Math.max(0, Math.min(255, g));
@@ -205,7 +267,7 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
         dat[q] = Math.max(0, Math.min(1, hgt)) * 255;
         dat[q + 1] = Math.max(0.05, Math.min(1, rough)) * 255;
         dat[q + 2] = Math.max(0, Math.min(1, lineMask)) * 255;
-        dat[q + 3] = 255;
+        dat[q + 3] = Math.max(0, Math.min(1, pool)) * 255;
       }
     }
   }
@@ -224,10 +286,14 @@ function buildSurface(ctx) {
   const usePhoto = Boolean(kit) && q.pbr;
   // 照片模式下底色改成平的中灰、不加程式顆粒，著色器再把照片乘上來
   const lines = usePhoto ? { ...LINES[deco], tint: [1, 1, 1] } : LINES[deco];
-  const maps = roadMaps(THREE, q.tex, q.aniso, lines, q.pbr, usePhoto);
+  const maps = roadMaps(THREE, q.tex, q.aniso, lines, q.pbr, usePhoto, usePhoto && Boolean(roadRecipe(deco).wet));
   // 霓虹路面像剛下過雨：粗糙度低、反射強
   // 貼圖在建好材質以後才指定（material() 會把參數轉成字串當快取的鍵）
-  const shine = { bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.5 : 1, envMapIntensity: neon ? 1.6 : 0.8, ...lay };
+  // 霓虹的路面是夜雨後的濕柏油：乾的地方只有一點點潤澤感（粗糙度由配方的 rough 再壓一次），
+  // 真正的鏡面反光集中在積水處（photoRoadMaterial 的 wet 配方）
+  // 環境反射（天空）壓低，積水才不會整片反出淡紫灰的天色、像路上鋪了一層霧；
+  // 真正看得到的霓虹倒影是後製的畫面反射（post.js）畫出來的
+  const shine = { bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.92 : 1, envMapIntensity: neon ? 0.85 : 0.8, ...lay };
   const asphalt = usePhoto
     ? photoRoadMaterial(THREE, kit, deco, maps, track, shine)
     : q.pbr
@@ -268,8 +334,10 @@ function buildPads({ THREE, track, clock, group, neon }) {
   // 往前流動的箭頭
   const map = paint(THREE, 32, 32, (x, y) => {
     const k = (((x + Math.abs(y - 15.5) * 0.9) % 16) + 16) % 16;
-    if (y < 2 || y > 29) return [255, 255, 255];
-    return k < 7 ? [255, 236, 110] : neon ? [170, 30, 220] : [240, 96, 30];
+    // 夜景的加速板滾邊不能用純白：遠一點時整張貼圖被縮到只剩兩三個像素，
+    // 上下兩道白邊會併成一條不受色調映射的白槓，看起來就是路面上浮著一塊發亮的白方塊
+    if (y < 2 || y > 29) return neon ? [236, 110, 224] : [255, 255, 255];
+    return k < 7 ? (neon ? [120, 248, 238] : [255, 236, 110]) : neon ? [150, 26, 186] : [240, 96, 30];
   });
   const mat = new THREE.MeshBasicMaterial({ map, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
   mat.onBeforeCompile = (shader) => {
@@ -328,6 +396,8 @@ function buildBarriers(ctx) {
   const idx = [];
   const glowPos = [];
   const glowIdx = [];
+  const glowCol = [];
+  const hue = new THREE.Color();
   const posts = [];
   barriers(track).forEach((wall, at) => {
     const side = at ? 1 : -1;
@@ -339,7 +409,7 @@ function buildBarriers(ctx) {
       return { x, y, h: Math.max(p.z, Math.min(p.z + 6, groundHeight(track, x, y))) };
     };
     // 一條沿著護欄的帶子：每個取樣點一排頂點，相鄰兩排之間接成四邊形
-    const strip = (profile, list, faces) => {
+    const strip = (profile, list, faces, hues) => {
       const base = list.length / 3;
       const rows = [];
       for (let i = 0; i <= n; i += step) {
@@ -347,6 +417,8 @@ function buildBarriers(ctx) {
         for (const [o, y] of profile) {
           const s = spot(i, o);
           list.push(s.x, s.h + y, s.y);
+          // 燈帶顏色沿路一段一段換（青、洋紅、暖黃），不是整條橋同一種青色
+          if (hues) hues.push(...stripColor(THREE, i, hue).toArray());
         }
       }
       const w = profile.length;
@@ -360,16 +432,17 @@ function buildBarriers(ctx) {
       }
     };
     strip(shape, pos, idx);
-    if (neon) strip([[2.1, 6.9], [2.16, 7.3]], glowPos, glowIdx);
+    if (neon) strip([[2.1, 6.9], [2.16, 7.3]], glowPos, glowIdx, glowCol);
     const every = neon ? 8 : fine ? 2 : 6;
     for (let i = 0; i < n; i += every) {
       if (pts[i].wall) continue;
       posts.push({ ...spot(i, neon ? 3.1 : 2), rot: -pts[i].angle + (side > 0 ? 0 : Math.PI) });
     }
   });
-  const mesh = (p, f, mat, name) => {
+  const mesh = (p, f, mat, name, colors) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    if (colors?.length) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(f);
     geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, mat);
@@ -380,7 +453,7 @@ function buildBarriers(ctx) {
   };
   const steel = { color: 0xc4c9ce, side: THREE.DoubleSide, vertexColors: false, roughness: 0.42, metalness: 0.7 };
   mesh(pos, idx, neon ? material(ctx, 'concrete', { color: 0x9a9cb0, side: THREE.DoubleSide, vertexColors: false }) : material(ctx, 'metal', steel), 'barrier');
-  if (glowPos.length) mesh(glowPos, glowIdx, new THREE.MeshBasicMaterial({ color: 0x30f2ff, side: THREE.DoubleSide, toneMapped: false }), 'barrier-glow');
+  if (glowPos.length) mesh(glowPos, glowIdx, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }), 'barrier-glow', glowCol);
   // 立柱：H 型鋼加上隔離塊（霓虹是護牆頂上的反光標）
   const post = neon
     ? mergeParts(THREE, [{ geo: new THREE.BoxGeometry(1.6, 3, 1.2), at: [0, 9.8, 0], color: 0xffb13d }])
@@ -398,6 +471,61 @@ const BRIDGES = {
   lantern: { kind: 'girder', deck: 0x9c9086, rail: 0xb03a2a, pier: 0x9c9086, every: 9 },
   valley: { kind: 'stone' },
 };
+
+/** 霓虹高架的燈帶顏色：照參考照片，整條橋不是同一種青色，而是一段青、一段洋紅、一段暖黃 */
+const NEON_STRIP = [[0x30f2ff, 0xff46d2, 0xffb13d], 64];
+
+/** 第 i 個取樣點該用哪個燈帶顏色（交界處淡入淡出，接起來不會有硬邊） */
+function stripColor(THREE, i, out = new THREE.Color()) {
+  const [list, every] = NEON_STRIP;
+  const t = i / every;
+  const k = Math.floor(t);
+  const f = t - k;
+  const blend = Math.min(1, Math.max(0, (f - 0.82) / 0.18));
+  return out.set(list[((k % list.length) + list.length) % list.length])
+    .lerp(new THREE.Color(list[((k + 1) % list.length + list.length) % list.length]), blend * blend * (3 - 2 * blend));
+}
+
+/** 高架橋混凝土的照片材質（三向投影的清水混凝土）；沒有照片材質時回傳 null */
+function viaductConcrete(ctx) {
+  const kit = photoKit(ctx.THREE, ctx.q);
+  return photoRock(ctx, kit, {
+    // 夜裡的高架只有月光和橋下的街燈照得到，亮度（gain）要壓得比白天的岩壁低很多，
+    // 不然整條橋會變成畫面裡最亮的一道淺灰帶
+    wall: 'cityconcrete', flat: 'cityconcrete', wallSize: 90, flatSize: 76,
+    tint: [0.5, 0.52, 0.62], low: [1, 1, 1], high: [1, 1, 1], bump: 1.5, vertex: false, gain: 0.78,
+  });
+}
+
+/**
+ * 高架橋墩：基礎墩座、往上收的柱身、頂上外伸的帽梁與支承墊。
+ * 比例照實景高架道路的單柱式橋墩抓，圓柱都用 24 面，近看才不會看到稜角
+ */
+function viaductPier(THREE, pt, x, y, base, tall, half, color) {
+  const top = base + tall;
+  const angle = pt.angle;
+  const parts = [
+    // 基礎：埋在地面的承台與一圈倒角
+    { geo: new THREE.BoxGeometry(34, 7, 34), at: [x, base + 3.5, y], rot: [0, -angle, 0], color },
+    { geo: new THREE.CylinderGeometry(13.5, 16.5, 6, 24), at: [x, base + 9, y], color },
+    // 柱身：下粗上細，接近帽梁處再放大成喇叭口
+    { geo: new THREE.CylinderGeometry(10.5, 13.5, tall - 24, 24), at: [x, base + 12 + (tall - 24) / 2, y], color },
+    { geo: new THREE.CylinderGeometry(13.5, 10.5, 7, 24), at: [x, top - 8.5, y], color },
+    // 帽梁：中間厚、兩端薄的外伸梁，下緣再收一階
+    { geo: new THREE.BoxGeometry(half * 1.72, 7.5, 26), at: [x, top - 1.2, y], rot: [0, -angle, 0], color },
+    { geo: new THREE.BoxGeometry(half * 1.24, 5, 26), at: [x, top - 7.4, y], rot: [0, -angle, 0], color },
+  ];
+  // 支承墊：帽梁上四塊，橋面就落在上面（橫向沿路面法線、縱向沿前進方向），另外合併成深色的一組
+  const pads = [];
+  for (const u of [-0.72, -0.26, 0.26, 0.72]) {
+    for (const v of [-7.5, 7.5]) {
+      const ax = pt.nx * u * half - pt.ny * v;
+      const az = pt.ny * u * half + pt.nx * v;
+      pads.push({ geo: new THREE.BoxGeometry(9, 3.4, 9), at: [x + ax, top + 3.9, y + az], rot: [0, -angle, 0], color: 0x3a3c44 });
+    }
+  }
+  return { parts, pads };
+}
 
 function buildBridges(ctx) {
   const { THREE, track, group } = ctx;
@@ -417,15 +545,23 @@ function buildBridges(ctx) {
       continue;
     }
     const e = half + 9;
-    const concrete = material(ctx, 'concrete', { color: look.deck, side: THREE.DoubleSide, vertexColors: false });
+    // 高架橋用照片的清水混凝土（三向投影），載不到照片材質時退回程式算的混凝土
+    const photoDeck = look.kind === 'viaduct' ? (ctx.viaductMat ??= viaductConcrete(ctx)) : null;
+    const concrete = photoDeck ?? material(ctx, 'concrete', { color: look.deck, side: THREE.DoubleSide, vertexColors: false });
     add(ribbon(THREE, track, () => [[-half + 2, 0.1], [-e, 0.1], [-e, -13], [-e * 0.6, -17], [e * 0.6, -17], [e, -13], [e, 0.1], [half - 2, 0.1]], { range }), concrete, 'bridge');
     const railMat = material(ctx, 'painted', { color: look.rail, side: THREE.DoubleSide, vertexColors: false });
+    const stripMat = () => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
+    const stripHue = (i) => stripColor(THREE, i);
     for (const side of [-1, 1]) {
       const x = side * (half + 4);
       if (look.kind === 'viaduct') {
-        // 高架道路：實心護牆，頂上一條燈帶
+        // 高架道路：實心護牆，頂上一條燈帶；燈帶顏色沿橋一段一段換（青、洋紅、暖黃）
         add(ribbon(THREE, track, () => [[x, 0], [x, 11]], { range }), concrete, 'rail');
-        add(ribbon(THREE, track, () => [[x - 1.6, 11], [x + 1.6, 12.4]], { range }), new THREE.MeshBasicMaterial({ color: look.cap, side: THREE.DoubleSide, toneMapped: false }), 'rail');
+        add(ribbon(THREE, track, () => [[x - 1.6, 11], [x + 1.6, 12.4]], { range, color: stripHue }), stripMat(), 'rail');
+        // 橋底的燈帶：外緣腹板下方一條，另一條藏在斜底板的折線上，從橋下抬頭就看得到
+        const out = side * (e + 0.3);
+        add(ribbon(THREE, track, () => [[out, -4.2], [out, -6.4]], { range, color: stripHue }), stripMat(), 'bridge-glow');
+        add(ribbon(THREE, track, () => [[side * (e - 1.2), -13.4], [side * (e - 3.4), -14.8]], { range, color: stripHue }), stripMat(), 'bridge-glow');
       } else {
         // 看得到風景的橋：矮矮的混凝土緣石加上兩道鋼管扶手
         add(ribbon(THREE, track, () => [[x - side * 1.5, 0], [x - side * 1.5, 3], [x + side * 1.5, 3], [x + side * 1.5, 0]], { range }), concrete, 'rail');
@@ -434,6 +570,7 @@ function buildBridges(ctx) {
     }
     const posts = [];
     const piers = [];
+    const pads = [];
     for (let i = range.from; i <= range.to; i++) {
       const p = track.pts[i % track.n];
       if (look.kind !== 'viaduct') for (const side of [-1, 1]) posts.push({ x: p.x + p.nx * side * (half + 4), y: p.y + p.ny * side * (half + 4), h: p.z + 3, rot: -p.angle });
@@ -445,13 +582,16 @@ function buildBridges(ctx) {
         const tall = p.z - 14 - base;
         // 橋墩不能落在底下的路上
         if (tall < 14 || groundDistance(track, x, y).d < half + 38) continue;
-        const big = look.kind === 'viaduct';
-        piers.push({ geo: new THREE.CylinderGeometry(big ? 11 : 6, big ? 13 : 8, tall, 12), at: [x, base + tall / 2, y], color: look.pier });
-        if (big) piers.push({ geo: new THREE.BoxGeometry(26, 9, half * 1.7), at: [x, p.z - 21, y], rot: [0, -p.angle, 0], color: look.pier });
+        if (look.kind === 'viaduct') {
+          const built = viaductPier(THREE, p, x, y, base, tall, half, look.pier);
+          piers.push(...built.parts);
+          pads.push(...built.pads);
+        } else piers.push({ geo: new THREE.CylinderGeometry(6, 8, tall, 12), at: [x, base + tall / 2, y], color: look.pier });
       }
     }
     if (posts.length) add(instances(THREE, new THREE.BoxGeometry(0.9, 8, 0.9).translate(0, 4, 0), railMat, posts), null, 'posts');
-    if (piers.length) add(mergeParts(THREE, piers), material(ctx, 'concrete'), 'piers');
+    if (piers.length) add(mergeParts(THREE, piers), look.kind === 'viaduct' ? concrete : material(ctx, 'concrete'), 'piers');
+    if (pads.length) add(mergeParts(THREE, pads), material(ctx, 'metal', { roughness: 0.6, metalness: 0.4 }), 'pier-pads');
     if (look.kind === 'suspension') suspension(ctx, range, half, look);
   }
 }

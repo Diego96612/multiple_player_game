@@ -30,6 +30,9 @@
 | redbrick | 紅磚牆 | Brick Wall 02 | Dimitrios Savva（All） | https://polyhaven.com/a/brick_wall_02 | CC0 |
 | washstone | 洗石子牆面 | White Stucco | Amal Kumar（All） | https://polyhaven.com/a/white_stucco | CC0 |
 | rooftile | 瓦屋頂 | Clay Roof Tiles 02 | Amal Kumar（All） | https://polyhaven.com/a/clay_roof_tiles_02 | CC0 |
+| cityasphalt | 城市柏油 | Clean Asphalt | Dimitrios Savva（All） | https://polyhaven.com/a/clean_asphalt | CC0 |
+| cityconcrete | 橋樑混凝土 | Concrete Panels | Amal Kumar（All） | https://polyhaven.com/a/concrete_panels | CC0 |
+| citywalk | 人行道鋪面 | Concrete Pavement 02 | Charlotte Baglioni（All） | https://polyhaven.com/a/concrete_pavement_02 | CC0 |
 
 ## 檔案
 
@@ -47,6 +50,18 @@
 | beachsand_col_512.jpg | 81 KB |
 | beachsand_nrh_1024.jpg | 483 KB |
 | beachsand_nrh_512.jpg | 113 KB |
+| cityasphalt_col_1024.jpg | 205 KB |
+| cityasphalt_col_512.jpg | 32 KB |
+| cityasphalt_nrh_1024.jpg | 242 KB |
+| cityasphalt_nrh_512.jpg | 30 KB |
+| cityconcrete_col_1024.jpg | 217 KB |
+| cityconcrete_col_512.jpg | 58 KB |
+| cityconcrete_nrh_1024.jpg | 318 KB |
+| cityconcrete_nrh_512.jpg | 75 KB |
+| citywalk_col_1024.jpg | 361 KB |
+| citywalk_col_512.jpg | 79 KB |
+| citywalk_nrh_1024.jpg | 516 KB |
+| citywalk_nrh_512.jpg | 89 KB |
 | coastgrass_col_1024.jpg | 305 KB |
 | coastgrass_col_512.jpg | 71 KB |
 | coastgrass_nrh_1024.jpg | 673 KB |
@@ -128,4 +143,4 @@
 | washstone_nrh_1024.jpg | 341 KB |
 | washstone_nrh_512.jpg | 55 KB |
 
-合計 23.37 MB（上限 40 MB）。
+合計 25.54 MB（上限 40 MB）。

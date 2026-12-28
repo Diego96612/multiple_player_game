@@ -190,8 +190,9 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   // 比賽中太陽慢慢移動，天色、霧、影子跟著變
   const daylight = createDaylight(THREE, { scene, map, deco: track.theme.deco, quality });
   // 霓虹城市的路面是夜晚微濕的柏油：標記成會反射（只有 high 的後製看得到）
+  // 照片柏油版會自己逐像素決定反射強度（積水最強），只有退回程式貼圖時才用固定值
   const road = track.theme.deco === 'neon' && scene.getObjectByName('asphalt');
-  if (road) markReflective(road.material, 0.38);
+  if (road && !road.material.userData.wetRoad) markReflective(road.material, 0.38);
   const kartShadow = softSpot(THREE, 64, true);
   const groundAt = (x, y, z) => surfaceHeight(track, x, y, z);
   /** 沒有附高度的東西就用地面高度 */

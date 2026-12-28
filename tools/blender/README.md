@@ -4,6 +4,7 @@
 
 ```bash
 npm run forge              # 全部重建（約 2 分鐘）
+npm run forge -- --scene=lantern   # 只重建一個場景（bay、coast、signs、lantern、valley、canyon、trees、citysigns、neon、cityfront，可用逗號隔開），不動車子
 npm run forge -- --scene=lantern   # 只重建一個場景（bay、signs、lantern、valley、canyon、trees、grove、citysigns、neon，可用逗號隔開），不動車子
 npm run forge -- --scene=lantern   # 只重建一個場景（bay、coast、signs、lantern、valley、canyon、trees、citysigns、neon，可用逗號隔開），不動車子
 npm run forge -- --cars    # 只重建車子、輪子和引擎，不動場景模型
@@ -49,7 +50,9 @@ node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road"
 12. `trees.py`：森林S彎的小木屋三款（圓木屋、板條牆林務站含「森林小屋」刻字牌、兩層林務站）、瞭望樹屋、圓頂帳篷、水車磨坊與水車、木棧道模組（長 20，兩款交錯）、吊橋塔 `bridgetower-trees`，打包成 `models/trees.bin`。橋塔的塔柱位置由 forge 傳進來的 `sizes.json`（`foot`）算；建築位置與樹的避讓共用 `public/games/kart/sites.js`。
 13. `citysigns.py`：霓虹高架的立體招牌，打包成 `models/citysigns.bin`。直式 10×56（上下留 8%、最上面一個行業小圖案、字平均分布）、橫式 48×9（字高占板高 76%、左邊圖案、字距撐到板寬約 78%、字少的加小副標）、停車場 20×20、飯店屋頂大字 100×22，四種做法輪流用（壓克力燈箱、立體發光字、霓虹燈管、跑馬燈泡），每塊 3,000 面以內；音樂廳與捷運站名牌的筆畫接頭加圓頭。字和圖案都用筆畫自己擠成實心筆畫或方形斷面燈管。`stroke-data.js` 把用到的字匯出成 `public/games/kart/strokes-data.js` 給畫布（LED 廣告、平面版招牌）用。
 14. `neon.py`：霓虹高架的地標：摩天輪（輪圈、腳架、吊艙分開，遊戲裡會轉）、音樂廳、電視塔、捷運站、墩柱、軌道梁、列車，打包成 `models/neon.bin`。
-15. `forge.js`：串起上面所有步驟，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）；場景的 `signs.bin`、`bay.bin`、`coast.bin`、`lantern.bin` 再用 gzip 壓過。
+15. `cityfront.py`：霓虹高架近路大樓的外牆細部，打包成 `models/cityfront.bin`。陽台（懸挑樓板、滴水線、兩側牆垛、混凝土矮牆與壓頂、鋁製方管欄杆、角撐、落水管、落地門框、花台）、鐵窗（外凸方管籠子、窗台、斜撐、窗框料）、冷氣室外機（鈑金機殼、橫向百葉、圓形風扇護網、L 型角鋼牆架、保溫冷媒管）、曬衣架（出挑臂、晾衣桿、幾件有垂墜的衣服）、屋頂水塔（不鏽鋼桶、環箍、弧形頂蓋與人孔、四支角鋼腳與斜撐、爬梯、進出水管）。原點在構件貼牆處的底部，牆面在 z = 0、+z 朝街、x 沿著牆；陽台、鐵窗、曬衣架會在遊戲裡照開間寬度沿 x 微幅縮放（名目寬度寫在 `NOMINAL`），所以細長的直桿一律沿 y 或 z 擺。每個都在 1,500 面以內，遊戲端（`city-buildings.js`）只給離賽道最近的那幾個用。
+
+16. `forge.js`：串起上面所有步驟，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）；場景的 `signs.bin`、`bay.bin`、`coast.bin`、`lantern.bin` 再用 gzip 壓過。
 
 試做時只建幾個模型：設環境變數 `KART_ONLY=temple,pagoda`，再直接用 Blender 跑那支 `.py`，幾秒就好。
 

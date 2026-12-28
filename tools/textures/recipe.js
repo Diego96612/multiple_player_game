@@ -30,6 +30,10 @@ export const TEXTURE_SET = Object.freeze([
   { slot: 'redbrick', zh: '紅磚牆', asset: 'brick_wall_02', note: '風化過的紅磚牆，磚縫灰泥斑駁' },
   { slot: 'washstone', zh: '洗石子牆面', asset: 'white_stucco', note: '米白色顆粒感抹灰牆面' },
   { slot: 'rooftile', zh: '瓦屋頂', asset: 'clay_roof_tiles_02', note: '風化斑駁的傳統陶瓦，一片片交疊' },
+  // 霓虹高架照實景夜景照片補的三組：高架橋面的深色柏油、橋墩與高架結構的混凝土、人行道與裙樓地面的鋪面磚
+  { slot: 'cityasphalt', zh: '城市柏油', asset: 'clean_asphalt', note: '乾淨的深灰柏油，細顆粒，夜裡濕了會反光' },
+  { slot: 'cityconcrete', zh: '橋樑混凝土', asset: 'concrete_panels', note: '一塊塊模板印痕的清水混凝土，用在橋墩與高架結構' },
+  { slot: 'citywalk', zh: '人行道鋪面', asset: 'concrete_pavement_02', note: '城市人行道的混凝土鋪面磚，有接縫與磨損' },
 ]);
 
 /** 輸出尺寸：電腦（高畫質）1024、手機與分割畫面 512 */

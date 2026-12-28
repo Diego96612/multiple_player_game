@@ -472,7 +472,9 @@ export function streetTrees(ctx, list) {
   const { THREE, group } = ctx;
   const k = plantKit(ctx);
   const out = [];
-  const tones = [0x6fa23f, 0x5f9a3a, 0x7fae46];
+  // 夜景的行道樹是被街燈從下面打亮的，照參考照片要偏暖黃綠（約 #6F8F52），不是白天那種飽和的綠。
+  // 夜裡只有月光和天光，單靠顏色會整棵變黑影，所以另外給葉子一點自發光，當作街燈的回光
+  const tones = ctx.neon ? [0x93ad66, 0x86a05c, 0xa3bb78] : [0x6fa23f, 0x5f9a3a, 0x7fae46];
   // 賽道邊的用完整模型，遠一點的用簡化模型
   const near = (t) => k.tier > 1 && trackDistance(ctx.track, t.x, t.y).d < 200;
   for (let v = 0; v < 6; v++) {
@@ -481,7 +483,10 @@ export function streetTrees(ctx, list) {
     if (!part.length) continue;
     const model = k.geo(`street|${v}`, () => plant.tree(THREE, 'street', v % 3, lod, k.tier));
     out.push(instances(THREE, model.wood, k.bark(), part, { name: 'street-trunks', color: () => 0xffffff }));
-    out.push(instances(THREE, model.leaf, k.leaf('leaves', k.map('leaves'), { trans: 0.5 }), part, { name: 'street-crowns', color: (t) => pick(tones, t.k) }));
+    const leaf = ctx.neon
+      ? k.leaf('leaves-night', k.map('leaves'), { trans: 0.5, emissive: 0x1b2512 })
+      : k.leaf('leaves', k.map('leaves'), { trans: 0.5 });
+    out.push(instances(THREE, model.leaf, leaf, part, { name: 'street-crowns', color: (t) => pick(tones, t.k) }));
   }
   for (const m of out) group.add(m);
   return out;

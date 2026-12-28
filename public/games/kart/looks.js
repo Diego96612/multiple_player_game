@@ -11,6 +11,7 @@ export const QUALITY = {
  * 每種地圖開賽時的天色與光線
  * sun 主光方向（夜晚是月亮）、moon 月亮方向（沒寫就等於 sun）、night 0 白天～1 夜晚
  * rays 光束強度、shade 雲影深淺、bloom 泛光門檻（HDR 線性亮度）
+ * glare 城市光害 0～1（只有夜景用）：星星變少變暗，地平線一帶的天空被燈火打亮
  */
 export const MOOD = {
   water: {
@@ -31,10 +32,12 @@ export const MOOD = {
     skyLight: 0xc6dcf0, groundLight: 0xb07a58, ambient: 2.6, clouds: [0.54, 0.78], exposure: 1.0, night: 0,
     rays: 0.55, shade: 0.28, bloom: 2.4,
   },
+  // 霓虹高架：照實景夜景照片調——深紫藍的夜空（#232136→#3E3C5D）、城市光害蓋掉大半星星，
+  // 天光壓低偏紫，地面反光帶暖橘（街燈與招牌），亮的只剩燈具本身
   neon: {
-    zenith: 0x081638, horizon: 0x35405e, fog: [450, 4400], sun: [0.4, 0.62, -0.68], sunColor: 0xb8c4dc, sunPower: 1.4,
-    skyLight: 0x8a9ab4, groundLight: 0x6a5a48, ambient: 2.6, clouds: [0.52, 0.85], exposure: 1.15, night: 1,
-    rays: 0.12, shade: 0, bloom: 0.8,
+    zenith: 0x1a1930, horizon: 0x353250, fog: [700, 7200], sun: [0.4, 0.62, -0.68], sunColor: 0xa8b2cc, sunPower: 1.2,
+    skyLight: 0x6e74a0, groundLight: 0x6a5038, ambient: 2.2, clouds: [0.66, 0.92], exposure: 1.15, night: 1,
+    rays: 0.12, shade: 0, bloom: 0.8, glare: 0.85,
   },
   lantern: {
     zenith: 0x27326c, horizon: 0xd88a62, fog: [600, 4600], sun: [-0.8, 0.1, -0.6], moon: [0.62, -0.08, -0.78], sunColor: 0xffa862, sunPower: 2.4,
@@ -61,7 +64,7 @@ export const MOOD_END = {
     skyLight: 0xcdd4e4, groundLight: 0xc07a50, ambient: 2.4, exposure: 1.04, rays: 0.8, bloom: 2.2,
   },
   neon: {
-    zenith: 0x0b1a40, horizon: 0x4a4560, sun: [-0.32, 0.7, -0.64], sunColor: 0xbcc6dc, clouds: [0.44, 0.78], exposure: 1.12,
+    zenith: 0x232136, horizon: 0x40395c, sun: [-0.32, 0.7, -0.64], sunColor: 0xaeb6d0, clouds: [0.6, 0.88], exposure: 1.12,
   },
   lantern: {
     zenith: 0x0c1440, horizon: 0x6a3a62, sun: [-0.86, -0.16, -0.48], moon: [0.42, 0.55, -0.72], sunColor: 0xaab8ff, sunPower: 1.5,

@@ -2,6 +2,7 @@
 import { barriers, lerp, rand, trackDistance, trackInfo } from './terrain.js';
 import * as tex from './textures.js';
 import { glowing, instances, ribbon, wordTexture } from './parts.js';
+import { mergeParts } from './models.js';
 import { buildFireworks } from './themes.js';
 import { CURB, GRID, Mesher, NIGHT, buildStreets, cityPlan, surface, toGrid, toWorld } from './streets.js';
 import { buildBuildings } from './city-buildings.js';
@@ -242,6 +243,34 @@ function hallName(ctx, site, u, v) {
   }
 }
 
+/** 地標塔身上的彩色環燈：照參考照片，塔是天際線裡唯一有多色環狀光帶的地標 */
+const TOWER_RINGS = [0xe24fd0, 0x4fe0e0, 0xe0b24f];
+
+/**
+ * 繞著塔身與觀景台的環燈：一圈圈水平光帶，三種顏色輪流，慢慢一起呼吸
+ * @param {number} shaft 塔身高度（和 buildTower 的一樣）
+ */
+function buildTowerRings(ctx, at, shaft) {
+  const { THREE, group, tick } = ctx;
+  // 塔身半徑：和塔的母線一樣由 22 收到 11.5，環燈貼著外皮再往外一點
+  const radius = (y) => lerp(22, 11.5, Math.min(1, Math.max(0, (y - 90) / (shaft - 90)))) + 1.6;
+  const rings = [];
+  for (let y = 132, k = 0; y < shaft - 120; y += 58, k++) rings.push([y, radius(y), 1.1, k]);
+  rings.push([shaft - 98, 55, 1.8, 1], [shaft - 44, 56, 1.8, 0], [shaft - 14, 28, 1.3, 2]);
+  const parts = rings.map(([y, r, t, k]) => ({
+    geo: new THREE.TorusGeometry(r, t, 8, 36).rotateX(Math.PI / 2),
+    at: [at.x, y, at.y],
+    color: TOWER_RINGS[k % TOWER_RINGS.length],
+  }));
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const ring = new THREE.Mesh(mergeParts(THREE, parts), mat);
+  ring.name = 'tower-rings';
+  group.add(ring);
+  tick.push((t) => {
+    mat.color.setScalar(0.72 + 0.28 * Math.sin(t * 0.55));
+  });
+}
+
 /** 現代電視塔：三腳基座、收細的混凝土塔身、玻璃觀景台、鋼構天線 */
 function buildTower(ctx, site, at) {
   const { THREE, group } = ctx;
@@ -255,6 +284,7 @@ function buildTower(ctx, site, at) {
     for (const y of [shaft + 134, shaft + 284]) site.beacons.push(at.x, y, at.y);
     for (let k = 0; k < 4; k++) site.beacons.push(at.x + Math.cos(k * 1.57) * 54, shaft - 40, at.y + Math.sin(k * 1.57) * 54);
     site.pools.push({ x: at.x, z: at.y, size: 260, color: 0xcfe0ff, y: CURB + 1.2 });
+    buildTowerRings(ctx, at, shaft);
     return;
   }
   const parts = new THREE.Group();
@@ -298,6 +328,7 @@ function buildTower(ctx, site, at) {
   const [u, v] = toGrid(at.x, at.y);
   site.mass(u + 62, v, 50, 90, 0, 34, 'box', 0, { floor: 34, bay: 18, seed: 0.81, lit: 0.9, tint: 1, color: 0xc8ccd0 });
   site.pools.push({ x: at.x, z: at.y, size: 260, color: 0xcfe0ff, y: CURB + 1.2 });
+  buildTowerRings(ctx, at, shaft);
 }
 
 /** 高架捷運：箱型軌道梁、T 形墩柱、玻璃車站，兩列車來回 */
@@ -551,7 +582,8 @@ export function buildCity(ctx) {
     const y = p.y + p.ny * side * (half + 33);
     if (p.tunnel || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
     const reach = p.bridge ? half + 5 : half + 33;
-    all.push({ x: p.x + p.nx * side * reach, z: p.y + p.ny * side * reach, y: p.z, rot: Math.atan2(p.ny * side, -p.nx * side), color: 0xdfe8ff });
+    // 高架上的燈一盞冷白、一盞暖黃交錯，光池才不會整條橋同一種慘白
+    all.push({ x: p.x + p.nx * side * reach, z: p.y + p.ny * side * reach, y: p.z, rot: Math.atan2(p.ny * side, -p.nx * side), color: k % 4 < 2 ? 0xcfdcff : 0xffc07a });
     // 高架有坡度：光池跟著路面傾斜，才不會一半插進柏油
     const [a, b] = [pts[(i - 2 + n) % n], pts[(i + 2) % n]];
     if (p.bridge) all[all.length - 1].road = { x: p.x + p.nx * side * (half - 62), y: p.y + p.ny * side * (half - 62), h: p.z + 1.6, rot: -p.angle, tilt: Math.atan2(b.z - a.z, Math.hypot(b.x - a.x, b.y - a.y)) };
@@ -563,14 +595,16 @@ export function buildCity(ctx) {
   const head = (l) => [l.x + Math.cos(l.rot) * 24, l.y - Math.sin(l.rot) * 24];
   const pools = [
     ...list.map((l) => {
-      if (l.road) return { ...l.road, size: 124, color: l.color };
+      // 濕路面本來就會把燈光拉成長條倒影（路面材質做的），地上的光池只要淡淡一圈，
+      // 太大太亮會像路上蓋了一塊霧白的布
+      if (l.road) return { ...l.road, size: 96, color: l.color };
       const [x, z] = head(l);
       return { x, y: z, h: l.h + 2, size: 150, color: l.color };
     }),
     ...built.pools.map((p) => ({ x: p.x, y: p.z, h: p.y ?? CURB + 0.4, size: p.size, color: p.color })),
   ];
   const glow = { map: ctx.spot, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false };
-  const discs = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...glow, opacity: 0.32 }), pools, { color: (l) => l.color, shadow: false, name: 'pools' });
+  const discs = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...glow, opacity: 0.12 }), pools, { color: (l) => l.color, shadow: false, name: 'pools' });
   discs.renderOrder = 2;
   group.add(discs);
   const halo = new THREE.BufferGeometry();

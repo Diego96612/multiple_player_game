@@ -191,13 +191,14 @@ export const GROUND_RECIPES = Object.freeze({
     strata: null,
     streak: 0.2,
   },
-  // 霓虹高架：地面幾乎都是鋪面，只有空地露出碎石
+  // 霓虹高架：照實景夜景照片調——地面幾乎都是鋪面，人行道是混凝土鋪面磚、
+  // 車道與空地是深色柏油、路基與擋土牆是清水混凝土，顏色一律壓暗偏冷（夜裡只有燈光照得到的地方才亮）
   neon: {
-    a: { slot: 'asphalt', size: 46, tint: [0.78, 0.8, 0.88], angle: 0.0 },
-    b: { slot: 'scree', size: 40, tint: [0.72, 0.74, 0.82], angle: 1.3, weight: dry(220, 0.68, 0.45) },
-    c: { slot: 'riversand', size: 42, tint: [0.78, 0.78, 0.84], angle: 2.0, weight: shore(-80, -2, 18) },
-    rock: { slot: 'rockwall', size: 100, tint: [0.7, 0.72, 0.8], angle: 0.8 },
-    ledge: { slot: 'rockstep', size: 84, tint: [0.76, 0.78, 0.84], angle: 2.2 },
+    a: { slot: 'citywalk', size: 30, tint: [0.56, 0.58, 0.68], angle: 0.0 },
+    b: { slot: 'cityasphalt', size: 38, tint: [0.5, 0.52, 0.62], angle: 1.3, weight: dry(220, 0.68, 0.45) },
+    c: { slot: 'cityasphalt', size: 44, tint: [0.54, 0.56, 0.66], angle: 2.0, weight: shore(-80, -2, 18) },
+    rock: { slot: 'cityconcrete', size: 86, tint: [0.5, 0.52, 0.62], angle: 0.8 },
+    ledge: { slot: 'cityconcrete', size: 64, tint: [0.54, 0.56, 0.64], angle: 2.2 },
     roadDust: 50,
     slope: [0.55, 1.0],
     strata: null,
@@ -205,7 +206,18 @@ export const GROUND_RECIPES = Object.freeze({
   },
 });
 
-/** 路面的照片材質配方：一張圖蓋多大（沿路寬算）、染色 */
+/**
+ * 路面的照片材質配方：一張圖蓋多大（沿路寬算）、染色、額外壓一次粗糙度（rough，預設 1）
+ * wet 是選用的「雨後積水」（只有霓虹有）：
+ *   scale  大尺度乾濕帶沿路走多快（數字越小，一段濕路越長）
+ *   across 大尺度乾濕帶橫越路面的變化（很小＝整條路一起乾、一起濕）
+ *   cover  [開始積水, 全是水] 的雜訊門檻
+ *   rough / metal  水面的粗糙度與金屬度（反射強度）
+ *   dark   水面把柏油壓暗到幾成
+ *   glow   霓虹倒影的亮度（只在視線貼著路面時才看得到，像真的倒影）
+ *   colors 倒影的三個霓虹色（青、洋紅、暖黃），沿賽道一段一段環狀內插
+ *   every  走多少張貼圖換完一輪顏色
+ */
 export const ROAD_RECIPES = Object.freeze({
   valley: { slot: 'asphalt', size: 42, tint: [1.06, 1.0, 0.94] },
   water: { slot: 'asphalt', size: 42, tint: [1.08, 1.04, 0.96] }, // 海岸公路：曬過的暖灰柏油
@@ -213,7 +225,17 @@ export const ROAD_RECIPES = Object.freeze({
   trees: { slot: 'asphalt', size: 42, tint: [0.9, 0.95, 1.02] },
   // 照參考照片的石巷柏油壓低亮度、偏暖灰（接近 #5b534c），不要太乾淨平整
   lantern: { slot: 'asphalt', size: 42, tint: [1.1, 1.02, 0.96] },
-  neon: { slot: 'asphalt', size: 42, tint: [0.66, 0.68, 0.76] },
+  // 霓虹高架：照片裡是雨後的深色濕柏油（約 #2F3136），亮的只有積水映出來的霓虹色
+  neon: {
+    slot: 'cityasphalt',
+    size: 36,
+    tint: [0.62, 0.64, 0.74],
+    rough: 0.82,
+    wet: {
+      scale: 0.0006, across: 0.004, cover: [0.34, 0.62], rough: 0.055, metal: 0.3, dark: 0.46, glow: 0.22,
+      colors: [[0.10, 0.78, 0.86], [0.86, 0.16, 0.68], [0.92, 0.58, 0.14]], every: 34,
+    },
+  },
 });
 
 /** 取某張地圖的地面配方，沒有就用海灣的 */

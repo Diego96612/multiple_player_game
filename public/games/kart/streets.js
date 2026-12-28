@@ -506,12 +506,18 @@ export class Mesher {
   }
 }
 
-/** 夜景：這張地圖的環境光很強，城市的牆面、地面只吃一部分，窗光、路燈才顯得出來 */
+/**
+ * 夜景：這張地圖的環境光很強，城市的牆面、地面只吃一部分，窗光、路燈才顯得出來。
+ * 月光（平行光）也要一起壓，不然混凝土樓板、人行道會被打成畫面裡最亮的一片灰
+ */
 export function dusk(mat) {
   if (mat.userData.dusk) return mat;
   mat.userData.dusk = true;
   return chain(mat, 'dusk', (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse *= 0.4;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.indirectDiffuse *= 0.34;
+      reflectedLight.directDiffuse *= 0.5;
+      reflectedLight.directSpecular *= 0.5;`);
   });
 }
 

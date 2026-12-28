@@ -12,7 +12,7 @@ import { createKartScene } from '../../public/games/kart/scene3d.js';
 
 const DIR = fileURLToPath(new URL('../../public/games/kart/textures/', import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'textures.json'), 'utf8'));
-const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen', 'cobblestone', 'stonewall', 'soil', 'teasoil', 'redbrick', 'washstone', 'rooftile'];
+const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen', 'cityasphalt', 'cityconcrete', 'citywalk', 'cobblestone', 'stonewall', 'soil', 'teasoil', 'redbrick', 'washstone', 'rooftile'];
 // bark、pinebark、mossgreen 不透過地面配方（GROUND_RECIPES／ROAD_RECIPES）混合，是森林S彎的樹幹與溪邊岩石
 // 直接在 forest-scape.js／foliage.js 用三向投影貼上去的；redbrick、washstone、rooftile 同樣不透過地面配方，
 // 是天燈山城老街房屋的牆面與屋瓦（kit.js 用三向投影貼上去）；teasoil 是茶園梯田裸露的土條（lantern-scape.js
@@ -34,7 +34,7 @@ function terrainOf(track, quality) {
   return { terrain, road };
 }
 
-test('二十三組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、闊葉樹皮、針葉樹皮、苔蘚、石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面、瓦屋頂）都有兩種尺寸的顏色與法線高度圖', () => {
+test('二十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、城市柏油、橋樑混凝土、人行道鋪面、闊葉樹皮、針葉樹皮、苔蘚、石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面、瓦屋頂）都有兩種尺寸的顏色與法線高度圖', () => {
   assert.deepEqual(Object.keys(manifest.materials).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) {
     for (const size of [1024, 512]) {
@@ -199,5 +199,33 @@ test('五張地圖用照片材質建場景都不丟錯，霓虹的鋪面也疊�
     if (track.theme.deco === 'neon') assert.ok(terrain.material.uniforms.uPaved, '霓虹的鋪面要疊柏油照片');
     else assert.ok(terrain.material.uniforms.uColA, `${track.name} 的地面沒有用照片`);
   }
+  resetPhotoTextures();
+});
+
+test('霓虹高架的路面是夜雨濕柏油：深色底、積水處會反射，標線不會被蓋掉', async () => {
+  resetPhotoTextures();
+  // 配方本身：顏色壓暗、乾的地方粗糙，積水處粗糙度低、反射強
+  const r = ROAD_RECIPES.neon;
+  assert.equal(r.slot, 'cityasphalt');
+  for (const v of r.tint) assert.ok(v > 0 && v < 0.8, `霓虹路面不可以是亮色：${r.tint}`);
+  assert.ok(r.rough > 0 && r.rough <= 1);
+  assert.ok(r.wet, '要有積水的設定');
+  const [start, full] = r.wet.cover;
+  assert.ok(start < full && full <= 1 && start > 0, `積水門檻不合理：${r.wet.cover}`);
+  assert.ok(r.wet.rough < r.rough, '積水處要比乾柏油平滑');
+  assert.ok(r.wet.dark < 1, '積水處要比乾柏油暗');
+  assert.equal(r.wet.colors.length, 3, '倒影要有青、洋紅、暖黃三色');
+  for (const c of r.wet.colors) assert.equal(c.length, 3);
+  // 其他四張地圖都沒有積水，設定不會互相影響
+  for (const [deco, other] of Object.entries(ROAD_RECIPES)) assert.equal(Boolean(other.wet), deco === 'neon');
+
+  await loadPhotoTextures('high', { decode: fakeDecode });
+  const track = TRACKS.find((t) => t.theme.deco === 'neon');
+  const { road } = terrainOf(track, 'high');
+  const u = road.material.uniforms;
+  assert.ok(u.uRoadCol && u.uWetShape && u.uWetLook && u.uWetC, '路面要接上積水的參數');
+  assert.equal(u.uWetLook.value.z, r.wet.dark);
+  assert.ok(road.material.userData.wetRoad, '反射強度由著色器逐像素決定，不再用固定值');
+  assert.ok(road.material.bumpMap, '標線遮罩仍然是程式貼圖，照片不會蓋掉標線');
   resetPhotoTextures();
 });

@@ -1,6 +1,6 @@
 // 城市建築：玻璃帷幕摩天樓、圓筒塔、石材辦公樓、飯店、住宅大樓、騎樓街屋、停車塔、工地
 // 量體用 instancing 的方塊，窗格、亮燈、窗簾與室內視差由立面著色器依世界座標算出；靠近賽道的再加上真的凹凸細部
-import { lerp, rand } from './terrain.js';
+import { lerp, rand, trackDistance } from './terrain.js';
 import { paint, pick, signTexture } from './parts.js';
 import { ADS, LONG, UPRIGHT } from './sign-text.js';
 import { STROKES } from './strokes-data.js';
@@ -60,6 +60,8 @@ const FRAG = `
     vec3 N = normalize( vFacN );
     vec3 V = normalize( vFacP - cameraPosition );
     float kind = vFacA.z;
+    // 夜裡的大樓越遠越接近剪影（照參考照片的深藍灰 #3E3C5D）：牆面壓暗、窗格改用平均亮度
+    float silh = smoothstep( 700.0, 2600.0, distance( vFacP, cameraPosition ) );
     if ( abs( N.y ) > 0.85 ) {
       // 屋頂：碎石與防水層
       float grit = facHash( floor( vFacP * 0.35 ) );
@@ -100,7 +102,8 @@ const FRAG = `
       // 窗簾或百葉拉下來的部分比較暗
       float blind = 0.3 + 0.7 * h3;
       float shade = mix( 1.0, kind < 1.5 ? 0.22 + 0.14 * step( 0.5, fract( wy * 16.0 ) ) : 0.42, step( blind, wy ) );
-      float power = ( 0.5 + 0.75 * h2 ) * shade;
+      // 每扇窗的亮度差距要大，整面牆才不會是一格一格一樣亮的格子
+      float power = ( 0.22 + 1.08 * h2 * h2 ) * shade;
       #ifdef FAC_INTERIOR
         // 室內視差：窗後假想一個房間，依視線算出看到後牆、地板、天花板或側牆
         vec3 T = normalize( cross( vec3( 0.0, 1.0, 0.0 ), N ) );
@@ -120,7 +123,9 @@ const FRAG = `
       vec3 R = reflect( V, N );
       float sky = clamp( R.y * 1.4 + 0.25, 0.0, 1.0 );
       vec3 refl = mix( vec3( 0.07, 0.065, 0.06 ), vec3( 0.12, 0.15, 0.24 ), sky ) * ( 0.65 + 0.7 * h3 ) + tint * 0.6;
-      vec3 wall = diffuseColor.rgb * 0.7;
+      // 夜裡沒有日光，牆面只靠天光和街燈，壓得比白天暗很多；停車塔那種清水混凝土再暗一階，
+      // 不然整棟會變成畫面裡最亮的一塊灰板
+      vec3 wall = diffuseColor.rgb * ( kind > 2.5 && kind < 3.5 ? 0.3 : 0.52 );
       float panel = 0.0;
       if ( kind < 0.5 && !shop ) panel = facBox( f, vec4( 0.03, 0.97, -0.1, 0.26 ), fw * 1.2 );
       if ( kind > 4.5 ) wall *= 0.5 + 0.5 * step( 0.45, fract( y / 2.6 ) );
@@ -139,14 +144,35 @@ const FRAG = `
       vec3 glassC = tint * 0.35;
       vec3 col = mix( mix( wall, glassC, panel * 0.85 ), glassC, inWin );
       // 太遠時窗格比一個像素還小，改用平均亮度，才不會閃爍
-      float far = smoothstep( 0.3, 0.85, max( fw.x, fw.y ) );
+      float far = max( smoothstep( 0.3, 0.85, max( fw.x, fw.y ) ), silh * 0.82 );
       float area = ( win.y - win.x ) * ( win.w - win.z );
-      vec3 avgEmit = area * ( lit * mix( warm, cool, 0.35 ) * 0.62 + ( 1.0 - lit ) * refl * 0.5 );
+      // 平均亮度：只有一部分窗戶亮著、亮著的也有窗簾擋掉大半，所以比單扇亮窗暗很多
+      // 遠景的大樓各有各的燈光顏色（冷藍、洋紅、金黃），天際線才像參考照片那樣是一排彩色的燈，不是灰白一片
+      float hueSeed = facHash( vec3( vFacA.w * 131.0, 5.0, 2.0 ) );
+      vec3 cityHue = hueSeed < 0.3 ? vec3( 0.34, 0.78, 1.7 ) : hueSeed < 0.48 ? vec3( 1.7, 0.36, 1.2 ) : hueSeed < 0.62 ? vec3( 0.42, 1.5, 1.3 ) : vec3( 1.5, 1.02, 0.5 );
+      vec3 avgEmit = area * ( lit * mix( warm, cool, 0.35 ) * mix( vec3( 1.0 ), cityHue, silh ) * 0.42 + ( 1.0 - lit ) * refl * 0.4 );
       if ( kind > 2.5 && kind < 3.5 ) avgEmit = area * vec3( 0.06, 0.07, 0.08 );
       diffuseColor.rgb = mix( col, mix( wall, glassC, area ), far );
       facEmit = mix( emit, avgEmit, far );
       facGlass = mix( max( inWin, panel ), area, far );
+      // 高樓的燈帶：有些大樓每隔幾層打一條水平光帶，顏色依大樓而定（暖黃、青、洋紅），
+      // 天際線才有層次，不會整片都是一樣的窗格
+      if ( kind < 1.5 && !shop ) {
+        float bandSeed = facHash( vec3( vFacA.w * 71.0, 3.0, 11.0 ) );
+        if ( bandSeed > 0.52 ) {
+          float every = 3.0 + floor( bandSeed * 7.0 );
+          float onRow = step( fract( ( cell.y + 1.0 ) / every ), 0.5 / every );
+          float strip = smoothstep( -0.04, 0.03, f.y ) * ( 1.0 - smoothstep( 0.1, 0.17, f.y ) );
+          vec3 bandC = bandSeed < 0.66 ? vec3( 1.0, 0.72, 0.26 ) : bandSeed < 0.84 ? vec3( 0.26, 0.86, 0.95 ) : vec3( 0.95, 0.3, 0.76 );
+          facEmit += bandC * mix( onRow * strip, 0.55 / every, far ) * 0.8;
+        }
+      }
     }
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.055, 0.05, 0.1 ), silh * 0.95 );
+    // 遠處整面牆的窗格已經細到看不出來，只剩一層平均亮度。亮度壓一點、顏色換成各樓自己的燈色，
+    // 天際線才會是參考照片那種一排彩色的燈火，而不是一排發亮的白方塊
+    facEmit *= mix( 1.0, 0.75, silh );
+    facGlass *= 1.0 - silh * 0.8;
   }`;
 
 /** 立面材質：同一個材質畫全部的量體；high 才開室內視差 */
@@ -521,6 +547,7 @@ export class Site {
     this.ac = [];
     this.laundry = [];
     this.tanks = [];
+    this.grilles = [];
     this.beacons = [];
     this.pools = [];
     this.cars = [];
@@ -814,6 +841,7 @@ function residential(site, lot, fine) {
           site.balconies.push({ x, z, y, rot, w: w * 0.9 });
           if (k < 0.18) site.laundry.push({ x, z, y, rot, w: w * 0.7 });
         } else if (k < 0.42) site.ac.push({ x, z, y: y + 2, rot, w: 1 });
+        else if (k < 0.62) site.grilles.push({ x, z, y: y + 2.5, rot, w: w * 0.86 });
       }
     }
   });
@@ -870,7 +898,10 @@ function shophouses(site, lot, fine) {
     // 橫式招牌貼在騎樓上方，直式招牌垂直伸出牆面
     const [hu, hv] = uv(mid(s0, s1), front + dir * 0.6);
     const li = Math.floor(rand(uid, 8) * 31);
-    site.sign(hu, hv, ground + 2, ground + 11, w - 6, out, longCell(li), false, { name: longModel(li), size: [48, 9], back: 0.6 });
+    // 招牌掛的高度與寬度每一間都不一樣，整條街才不會像對齊過的一排（照參考照片的疏密變化）
+    const hy = ground + 1.5 + rand(uid, 28) * 5.5;
+    const hw2 = (w - 6) * (0.68 + rand(uid, 29) * 0.32);
+    site.sign(hu, hv, hy, hy + (hw2 * 9) / 48, hw2, out, longCell(li), false, { name: longModel(li), size: [48, 9], back: 0.6 });
     const along = alongU ? [1, 0] : [0, 1];
     // 立體版的直式是標準的 10×56，牆在 -dir 那一側
     const wall = alongU ? [0, -dir] : [-dir, 0];
@@ -1088,8 +1119,29 @@ function tankGeo(THREE) {
   return m.geometry();
 }
 
-/** 依清單放置：{x, z, y, rot, w}，w 是寬度縮放 */
-function scatterMesh(THREE, geo, mat, list, name, shadow = false) {
+/** 照離賽道的距離由近而遠排，回傳 [最近的 cap 個, 其餘] */
+function nearestFirst(track, list, cap) {
+  const scored = list.map((o) => ({ o, d: trackDistance(track, o.x, o.z).d }));
+  scored.sort((a, b) => a.d - b.d);
+  return [scored.slice(0, cap).map((e) => e.o), scored.slice(cap).map((e) => e.o)];
+}
+
+/**
+ * Blender 建的外牆細部（tools/blender/cityfront.py）：模型名稱、名目寬度（0 表示不照開間縮放）、
+ * 高畫質與中畫質各取幾個（從離賽道最近的開始挑）
+ */
+const FRONT_DETAIL = Object.freeze({
+  balconies: { model: 'balcony', nominal: 30, high: 180, mid: 70 },
+  aircon: { model: 'aircon', nominal: 0, high: 160, mid: 60 },
+  laundry: { model: 'laundry', nominal: 21, high: 90, mid: 40 },
+  'water-tanks': { model: 'watertank', nominal: 0, high: 70, mid: 30 },
+});
+
+/**
+ * 依清單放置：{x, z, y, rot, w}，w 是寬度縮放
+ * @param {number} [nominal] Blender 模型的名目寬度；給了就改成「開間寬 / 名目寬」當縮放（模型本身已經是真實尺寸）
+ */
+function scatterMesh(THREE, geo, mat, list, name, shadow = false, nominal = 0) {
   if (!list.length) return null;
   const mesh = new THREE.InstancedMesh(geo, mat, list.length);
   const m = new THREE.Matrix4();
@@ -1098,7 +1150,7 @@ function scatterMesh(THREE, geo, mat, list, name, shadow = false) {
   const s = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   list.forEach((o, i) => {
-    m.compose(p.set(o.x, o.y, o.z), r.setFromAxisAngle(up, o.rot), s.set(o.w ?? 1, o.h ?? 1, 1));
+    m.compose(p.set(o.x, o.y, o.z), r.setFromAxisAngle(up, o.rot), s.set(nominal ? (o.w ?? 1) / nominal : (o.w ?? 1), o.h ?? 1, 1));
     mesh.setMatrixAt(i, m);
   });
   mesh.name = name;
@@ -1231,11 +1283,41 @@ export function buildBuildings(ctx, plan, more) {
   const screens = site.screens.mesh(group, ledMaterial(ctx), 'led-screens', false);
   if (screens) screens.geometry.setAttribute('aScreen', new THREE.Float32BufferAttribute(site.screenIds, 2));
 
-  // 陽台、冷氣、曬衣、水塔
+  // 陽台、鐵窗、冷氣、曬衣、水塔
   const solid = surface(ctx, 'concrete');
+  const detailMat = {
+    concrete: solid,
+    metal: surface(ctx, 'metal'),
+    painted: surface(ctx, 'painted'),
+    smooth: surface(ctx, 'smooth', { side: THREE.DoubleSide }),
+  };
+  // 離賽道近的那幾棟換成 Blender 建的構件（懸挑樓板、方管欄杆、鐵窗籠、角鋼牆架都是真的零件），
+  // 其餘仍用面數只有幾十的程式版；數量上限照畫質給，地圖拉長也不會失控
+  const tier = ctx.q.detail > 1 ? 'high' : ctx.q.crowd === 1 ? 'mid' : null;
   for (const [geo, list, name, mat] of [[balconyGeo(THREE), site.balconies, 'balconies', solid], [acGeo(THREE), site.ac, 'aircon', surface(ctx, 'painted')], [laundryGeo(THREE), site.laundry, 'laundry', surface(ctx, 'smooth', { side: THREE.DoubleSide })], [tankGeo(THREE), site.tanks, 'water-tanks', surface(ctx, 'metal')]]) {
-    const m = scatterMesh(THREE, geo, mat, list, name, name === 'balconies');
+    const spec = FRONT_DETAIL[name];
+    const cap = tier ? spec[tier] : 0;
+    const kit = cap ? sceneryKit(THREE, spec.model) : null;
+    let rest = list;
+    if (kit) {
+      const [near, far] = nearestFirst(ctx.track, list, cap);
+      rest = far;
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        const m = scatterMesh(THREE, g, detailMat[key] ?? solid, near, `${name}-3d`, name === 'balconies', spec.nominal);
+        if (m) group.add(m);
+      }
+    }
+    const m = scatterMesh(THREE, geo, mat, rest, name, name === 'balconies');
     if (m) group.add(m);
+  }
+  // 鐵窗沒有程式版（本來就沒有這個東西），只有拿得到模型時才裝，一樣只裝離賽道最近的幾戶
+  const grilleKit = tier && sceneryKit(THREE, 'grille');
+  if (grilleKit) {
+    const [near] = nearestFirst(ctx.track, site.grilles, tier === 'high' ? 150 : 60);
+    for (const [key, g] of Object.entries(grilleKit.geometries())) {
+      const m = scatterMesh(THREE, g, detailMat[key] ?? solid, near, 'grilles-3d', false, 30);
+      if (m) group.add(m);
+    }
   }
 
   // 航空障礙燈：一起慢慢閃

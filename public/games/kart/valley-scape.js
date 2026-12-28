@@ -88,10 +88,11 @@ const ROCK_BLEND = `
 `;
 
 /**
- * 岩體的照片材質：垂直面貼岩壁、水平面貼岩階（或碎石），再乘上砂岩的層色。
+ * 岩體（或混凝土構造）的照片材質：垂直面貼岩壁、水平面貼岩階（或碎石），再乘上砂岩的層色。
+ * vertex 為 false 時不吃頂點色（給沒有 color 屬性的網格用，例如霓虹高架的橋）。
  * 沒有照片材質時回傳 null，呼叫端改用程式算的岩石材質
  */
-export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low, high, bump = 2.6 }) {
+export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low, high, bump = 2.6, vertex = true, gain = 1.3 }) {
   const { THREE } = ctx;
   if (!kit || !ctx.q.pbr) return null;
   const w = kit.maps(wall);
@@ -104,9 +105,9 @@ export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low,
     uWallSize: { value: wallSize }, uFlatSize: { value: flatSize },
     uTint: { value: vec3(tint) }, uLow: { value: vec3(low) }, uHigh: { value: vec3(high) },
     uStrata: { value: new THREE.Vector2(20, 420) },
-    uGain: { value: 1.3 }, uBump: { value: bump },
+    uGain: { value: gain }, uBump: { value: bump },
   };
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, envMapIntensity: 0.4 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: vertex, roughness: rough, metalness: 0, envMapIntensity: 0.4 });
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -117,7 +118,7 @@ export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low,
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ROCK_BLEND}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( rockNor, 0.0 ) ).xyz );');
   };
-  mat.customProgramCacheKey = () => `valley-rock-${wall}-${flat}-${wallSize}`;
+  mat.customProgramCacheKey = () => `valley-rock-${wall}-${flat}-${wallSize}-${vertex}`;
   return mat;
 }
 

@@ -693,6 +693,96 @@
      "nrh": "rooftile_nrh_1024.jpg"
     }
    }
+  },
+  "cityasphalt": {
+   "slot": "cityasphalt",
+   "zh": "城市柏油",
+   "note": "乾淨的深灰柏油，細顆粒，夜裡濕了會反光",
+   "asset": "clean_asphalt",
+   "name": "Clean Asphalt",
+   "authors": {
+    "Dimitrios Savva": "All"
+   },
+   "url": "https://polyhaven.com/a/clean_asphalt",
+   "license": "CC0",
+   "metres": 2.1,
+   "rough": 0.659,
+   "roughSpread": 0.021,
+   "avg": [
+    63,
+    64,
+    64
+   ],
+   "files": {
+    "512": {
+     "col": "cityasphalt_col_512.jpg",
+     "nrh": "cityasphalt_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "cityasphalt_col_1024.jpg",
+     "nrh": "cityasphalt_nrh_1024.jpg"
+    }
+   }
+  },
+  "cityconcrete": {
+   "slot": "cityconcrete",
+   "zh": "橋樑混凝土",
+   "note": "一塊塊模板印痕的清水混凝土，用在橋墩與高架結構",
+   "asset": "concrete_panels",
+   "name": "Concrete Panels",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/concrete_panels",
+   "license": "CC0",
+   "metres": 8,
+   "rough": 0.948,
+   "roughSpread": 0.009,
+   "avg": [
+    143,
+    124,
+    105
+   ],
+   "files": {
+    "512": {
+     "col": "cityconcrete_col_512.jpg",
+     "nrh": "cityconcrete_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "cityconcrete_col_1024.jpg",
+     "nrh": "cityconcrete_nrh_1024.jpg"
+    }
+   }
+  },
+  "citywalk": {
+   "slot": "citywalk",
+   "zh": "人行道鋪面",
+   "note": "城市人行道的混凝土鋪面磚，有接縫與磨損",
+   "asset": "concrete_pavement_02",
+   "name": "Concrete Pavement 02",
+   "authors": {
+    "Charlotte Baglioni": "All"
+   },
+   "url": "https://polyhaven.com/a/concrete_pavement_02",
+   "license": "CC0",
+   "metres": 1.8,
+   "rough": 0.783,
+   "roughSpread": 0.021,
+   "avg": [
+    126,
+    115,
+    104
+   ],
+   "files": {
+    "512": {
+     "col": "citywalk_col_512.jpg",
+     "nrh": "citywalk_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "citywalk_col_1024.jpg",
+     "nrh": "citywalk_nrh_1024.jpg"
+    }
+   }
   }
  },
  "sizes": [
@@ -748,6 +838,54 @@
   [
    "beachsand_nrh_512.jpg",
    116136
+  ],
+  [
+   "cityasphalt_col_1024.jpg",
+   210183
+  ],
+  [
+   "cityasphalt_col_512.jpg",
+   33217
+  ],
+  [
+   "cityasphalt_nrh_1024.jpg",
+   247537
+  ],
+  [
+   "cityasphalt_nrh_512.jpg",
+   30584
+  ],
+  [
+   "cityconcrete_col_1024.jpg",
+   222686
+  ],
+  [
+   "cityconcrete_col_512.jpg",
+   59211
+  ],
+  [
+   "cityconcrete_nrh_1024.jpg",
+   325316
+  ],
+  [
+   "cityconcrete_nrh_512.jpg",
+   76986
+  ],
+  [
+   "citywalk_col_1024.jpg",
+   370067
+  ],
+  [
+   "citywalk_col_512.jpg",
+   81234
+  ],
+  [
+   "citywalk_nrh_1024.jpg",
+   527996
+  ],
+  [
+   "citywalk_nrh_512.jpg",
+   91396
   ],
   [
    "coastgrass_col_1024.jpg",

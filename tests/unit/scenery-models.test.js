@@ -6,6 +6,7 @@ import { loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-m
 import { AD_TEXT, GATE_TEXT, LONG, UPRIGHT, signChars } from '../../public/games/kart/sign-text.js';
 import { STROKES } from '../../public/games/kart/strokes-data.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
+import { trackDistance } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 
 test('海灣的八個模型都載得到，房子面數有節制', async () => {
@@ -531,4 +532,69 @@ test('大門的字從兩個行車方向讀起來順序都一樣（背面等於�
     }
     assert.ok(hit / p.count > 0.97, `${name} 背面的字順序不對：只有 ${Math.round((hit / p.count) * 100)}% 對得上`);
   }
+});
+
+test('霓虹高架的外牆細部（陽台、鐵窗、冷氣、曬衣架、水塔）都有 Blender 模型，面數有節制，貼牆的方位對得上', async () => {
+  await loadSceneryModels();
+  // 這五樣會沿著街整排複製，每個都要壓在 1,500 面以內
+  const nominal = { balcony: 30, grille: 30, aircon: 0, laundry: 21, watertank: 0 };
+  for (const [name, wide] of Object.entries(nominal)) {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    const box = new THREE.Box3();
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite));
+      assert.equal(g.attributes.color.count, g.attributes.position.count);
+      g.computeBoundingBox();
+      box.union(g.boundingBox);
+    }
+    assert.ok(triangles > 300, `${name} 太少：${triangles}`);
+    assert.ok(triangles <= 1500, `${name} 會大量複製，太多：${triangles}`);
+    // 牆面在 z = 0、+z 朝街：構件不可以整個穿到牆後面去
+    assert.ok(box.max.z > 3, `${name} 沒有往街上長出來`);
+    assert.ok(box.min.z > -7, `${name} 有零件穿進牆裡太多：${box.min.z}`);
+    // 會照開間寬縮放的，本身要先做成名目寬度，縮放倍率才會接近 1
+    if (wide) assert.ok(Math.max(-box.min.x, box.max.x) <= wide * 0.55, `${name} 比名目寬度 ${wide} 還寬：${box.max.x}`);
+  }
+  // 陽台有混凝土也有金屬（樓板與欄杆分開給材質），曬衣架的衣服是布
+  assert.ok(sceneryKit(THREE, 'balcony').geometries().concrete && sceneryKit(THREE, 'balcony').geometries().metal);
+  assert.ok(sceneryKit(THREE, 'laundry').geometries().smooth);
+});
+
+test('霓虹高架：離賽道近的大樓用 Blender 外牆細部，遠的用程式版，手機完全不用', async () => {
+  await loadSceneryModels();
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const track = TRACKS.find((t) => t.theme.deco === 'neon');
+  const meshes = (quality) => {
+    const world = createKartScene(THREE, { track, players: P, quality });
+    const found = new Map();
+    world.scene.traverse((o) => o.name && found.set(o.name, o));
+    return found;
+  };
+  const high = meshes('high');
+  for (const name of ['balconies-3d', 'grilles-3d', 'aircon-3d', 'laundry-3d', 'water-tanks-3d']) assert.ok(high.has(name), `高畫質少了 ${name}`);
+  // 程式版還留著給遠處用
+  for (const name of ['balconies', 'aircon', 'laundry', 'water-tanks']) assert.ok(high.has(name), `高畫質少了程式版的 ${name}`);
+  // Blender 版只放最近的那幾個，而且每一個都比最遠的程式版近
+  const far = high.get('balconies');
+  const near = high.get('balconies-3d');
+  assert.ok(near.count <= 180 && near.count > 20, `立體陽台數量不對：${near.count}`);
+  assert.ok(far.count > near.count, '遠處的程式版陽台應該比較多');
+  const m = new THREE.Matrix4();
+  const at = new THREE.Vector3();
+  const dist = (mesh, i) => {
+    mesh.getMatrixAt(i, m);
+    at.setFromMatrixPosition(m);
+    return trackDistance(track, at.x, at.z).d;
+  };
+  let worstNear = 0;
+  for (let i = 0; i < near.count; i++) worstNear = Math.max(worstNear, dist(near, i));
+  let bestFar = Infinity;
+  for (let i = 0; i < far.count; i++) bestFar = Math.min(bestFar, dist(far, i));
+  assert.ok(worstNear <= bestFar + 1, `挑近的沒挑對：立體版最遠 ${Math.round(worstNear)}、程式版最近 ${Math.round(bestFar)}`);
+  const low = meshes('low');
+  for (const name of ['balconies-3d', 'grilles-3d', 'aircon-3d']) assert.ok(!low.has(name), `手機不該有 ${name}`);
+  assert.ok(low.has('balconies'));
 });
