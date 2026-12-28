@@ -3,7 +3,7 @@
 import { parseForged } from './forged.js';
 
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
-export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'citysigns', 'neon']);
+export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon']);
 
 let meshes = null;
 let pending = null;

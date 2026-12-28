@@ -7,6 +7,7 @@ import { chain, material } from './materials.js';
 import { instances, pick } from './parts.js';
 import { blockedByBuilding, forestSites } from './sites.js';
 import { valleyKeepOut } from './valley.js';
+import { forestBarkMaterial } from './forest-scape.js';
 
 /** 風：沿著風向的行波加上細碎的顫動；aFlex 是頂點的擺動量（枝梢最大、樹幹幾乎是 0） */
 const WIND = `
@@ -78,9 +79,15 @@ export function plantKit(ctx) {
     },
     /** 沒有貼圖、只靠頂點色的葉片（龍舌蘭） */
     plain: (name, amp = 0.4) => (mats[name] ??= windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), clock, { amp, trans: 0.2, outward: true })),
-    bark: () => {
-      if (!mats.bark) mats.bark = windy(material(ctx, 'bark', { own: true }), clock, { amp: 1 });
-      return mats.bark;
+    /** 樹幹：森林S彎的針葉、闊葉樹改貼 Poly Haven 的樹皮照片材質（三向投影，forest-scape.js），
+     * 其餘地圖、沒有照片材質，或手機畫質時都退回程式算的 bark 材質 */
+    bark: (species) => {
+      const key = species && ctx.track?.theme.deco === 'trees' ? `bark:${species}` : 'bark';
+      if (!mats[key]) {
+        const photo = key !== 'bark' ? forestBarkMaterial(ctx, species) : null;
+        mats[key] = windy(photo ?? material(ctx, 'bark', { own: true }), clock, { amp: 1 });
+      }
+      return mats[key];
     },
   };
   ctx.plants = k;
@@ -128,7 +135,8 @@ function buildTrees(ctx, inner, far) {
   const k = plantKit(ctx);
   const { tier } = k;
   const { half } = trackInfo(track);
-  const look = looks(track.theme.deco);
+  const deco = track.theme.deco;
+  const look = looks(deco);
   const near = [70, 70, 84][tier];
   const away = 420; // 離路這麼遠的樹改用遠景的平面樹，數量加倍後面數才壓得住
   const edge = (t) => trackDistance(track, t.x, t.y).d - half;
@@ -144,8 +152,9 @@ function buildTrees(ctx, inner, far) {
   for (const t of all) {
     let spec = look[t.kind] ?? look.leaf;
     if (spec.alt && rand(t.id, 407) < spec.alt.odds) spec = spec.alt;
-    const lod = t.outer || t.edge > away ? (spec.species === 'palm' ? 1 : 2) : t.edge < near ? 0 : 1;
-    const variant = Math.floor(rand(t.id, 404) * 3) % (lod === 0 ? 3 : 2);
+    const realLod = t.outer || t.edge > away ? (spec.species === 'palm' ? 1 : 2) : t.edge < near ? 0 : 1;
+    const variant = Math.floor(rand(t.id, 404) * 3) % (realLod === 0 ? 3 : 2);
+    const lod = realLod;
     const key = `${t.kind}|${spec.species}|${lod}|${variant}`;
     if (!groups.has(key)) groups.set(key, { kind: t.kind, spec, lod, variant, list: [] });
     // 近景的針葉樹縮小，樹冠半徑不超過「樹到護欄」的距離，枝條才不會伸進護欄內
@@ -172,7 +181,7 @@ function buildTrees(ctx, inner, far) {
       continue;
     }
     const model = k.geo(`${spec.species}|${variant}|${lod}`, () => plant.tree(THREE, spec.species, variant, lod, tier));
-    if (model.wood) group.add(instances(THREE, model.wood, k.bark(), list, { name: `${kind}-trunks`, color: spec.species === 'palm' || spec.species === 'dead' ? undefined : (t) => pick([0xffffff, 0xe8e2da, 0xf2ece4], t.k) }));
+    if (model.wood) group.add(instances(THREE, model.wood, k.bark(spec.species), list, { name: `${kind}-trunks`, color: spec.species === 'palm' || spec.species === 'dead' ? undefined : (t) => pick([0xffffff, 0xe8e2da, 0xf2ece4], t.k) }));
     if (model.leaf) group.add(instances(THREE, model.leaf, leafMat(spec.species), list, { color: tone, name: `${kind}-crowns` }));
   }
 }

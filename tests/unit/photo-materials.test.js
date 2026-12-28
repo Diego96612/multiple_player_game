@@ -12,7 +12,10 @@ import { createKartScene } from '../../public/games/kart/scene3d.js';
 
 const DIR = fileURLToPath(new URL('../../public/games/kart/textures/', import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'textures.json'), 'utf8'));
-const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'beachsand', 'coastrock', 'coastgrass'];
+const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen'];
+// bark、pinebark、mossgreen 不透過地面配方（GROUND_RECIPES／ROAD_RECIPES）混合，是森林S彎的樹幹與溪邊岩石
+// 直接在 forest-scape.js／foliage.js 用三向投影貼上去的，所以下面「每組材質都要有地圖用到」那條要另外放行
+const DIRECT_USE = new Set(['bark', 'pinebark', 'mossgreen']);
 const LIMIT = 40 * 1024 * 1024;
 
 /** 測試用的假解圖：不用真的解 jpg，只要有個物件讓 Three.js 包成貼圖 */
@@ -29,7 +32,7 @@ function terrainOf(track, quality) {
   return { terrain, road };
 }
 
-test('十組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、沙灘細沙、海岸岩石、海岸草地）都有兩種尺寸的顏色與法線高度圖', () => {
+test('十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、闊葉樹皮、針葉樹皮、苔蘚）都有兩種尺寸的顏色與法線高度圖', () => {
   assert.deepEqual(Object.keys(manifest.materials).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) {
     for (const size of [1024, 512]) {
@@ -99,9 +102,9 @@ test('五張地圖各有一份配方，用到的材質槽位都在清單裡', ()
   assert.equal(groundRecipe('valley').rock.slot, 'rockwall');
   assert.equal(groundRecipe('不存在'), GROUND_RECIPES.water);
   assert.equal(roadRecipe('不存在'), ROAD_RECIPES.water);
-  // 每一組材質至少有一張地圖用到（含海灣多出來的濕沙那一層）
+  // 每組材質都至少有一張地圖用到：地面配方直接列出來的（含海灣的濕沙層），或是標成「直接用」(森林的樹幹、溪邊岩石)
   const used = new Set(Object.values(GROUND_RECIPES).flatMap((r) => ['a', 'b', 'c', 'rock', 'ledge', 'wet'].map((k) => r[k]?.slot).filter(Boolean)));
-  for (const slot of SLOTS) assert.ok(used.has(slot) || Object.values(ROAD_RECIPES).some((r) => r.slot === slot), `沒有地圖用到 ${slot}`);
+  for (const slot of SLOTS) assert.ok(used.has(slot) || Object.values(ROAD_RECIPES).some((r) => r.slot === slot) || DIRECT_USE.has(slot), `沒有地圖用到 ${slot}`);
 });
 
 test('載入器：載好以後 photoKit 給得出兩張貼圖，同一個零件庫共用、不同次給新的', async () => {

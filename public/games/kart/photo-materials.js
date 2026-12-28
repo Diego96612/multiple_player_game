@@ -165,17 +165,18 @@ export const GROUND_RECIPES = Object.freeze({
     strata: null,
     streak: 0.1,
   },
-  // 森林S彎：濕潤的綠草與林地土
+  // 森林S彎照參考照片（苔蘚森林的步道＋溪流）重做：林下幾乎看不到裸土，
+  // 主色是濕潤腐植土加落葉，路肩是窄幅碎石泥土帶，溪床鋪滿長苔卵石
   trees: {
-    a: { slot: 'grass', size: 34, tint: [0.84, 0.98, 0.78], angle: 0.5 },
-    b: { slot: 'drygrass', size: 40, tint: [0.9, 0.94, 0.72], angle: 1.8, weight: dry(260, 0.62, 0.5) },
-    c: { slot: 'riversand', size: 40, tint: [1.0, 0.96, 0.84], angle: 2.1, weight: shore(-100, -2, 24) },
-    rock: { slot: 'rockwall', size: 110, tint: [0.8, 0.84, 0.82], angle: 1.2 },
-    ledge: { slot: 'rockstep', size: 86, tint: [0.88, 0.92, 0.86], angle: 0.6 },
-    roadDust: 44,
+    a: { slot: 'forestfloor', size: 46, tint: [0.9, 1.0, 0.92], angle: 0.4 },
+    b: { slot: 'shoulder', size: 30, tint: [0.76, 0.94, 0.98], angle: 1.6, weight: dry(220, 0.64, 0.42) },
+    c: { slot: 'mossrock', size: 28, tint: [0.92, 1.06, 1.08], angle: 2.3, weight: shore(-120, -4, 26) },
+    rock: { slot: 'rockwall', size: 104, tint: [0.66, 0.76, 0.68], angle: 1.2 },
+    ledge: { slot: 'rockstep', size: 82, tint: [0.7, 0.8, 0.72], angle: 0.6 },
+    roadDust: 40,
     slope: [0.5, 0.95],
     strata: null,
-    streak: 0.15,
+    streak: 0.12,
   },
   // 天燈山城：黃昏的山坡，草偏乾、土偏暖
   lantern: {
@@ -207,7 +208,8 @@ export const GROUND_RECIPES = Object.freeze({
 export const ROAD_RECIPES = Object.freeze({
   valley: { slot: 'asphalt', size: 42, tint: [1.06, 1.0, 0.94] },
   water: { slot: 'asphalt', size: 42, tint: [1.08, 1.04, 0.96] }, // 海岸公路：曬過的暖灰柏油
-  trees: { slot: 'asphalt', size: 42, tint: [1.0, 0.99, 0.96] },
+  // 林蔭下常年潮濕：比其他地圖更暗更冷的灰，看起來帶一點濕氣
+  trees: { slot: 'asphalt', size: 42, tint: [0.9, 0.95, 1.02] },
   lantern: { slot: 'asphalt', size: 42, tint: [0.94, 0.9, 0.88] },
   neon: { slot: 'asphalt', size: 42, tint: [0.66, 0.68, 0.76] },
 });

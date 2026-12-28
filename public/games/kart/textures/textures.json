@@ -302,6 +302,187 @@
      "nrh": "coastgrass_nrh_1024.jpg"
     }
    }
+  },
+  "forestfloor": {
+   "slot": "forestfloor",
+   "zh": "林下腐植土",
+   "note": "深褐色壓實土，混雜落葉與碎石",
+   "asset": "forest_ground_05",
+   "name": "Forest Ground 05",
+   "authors": {
+    "Charlotte Baglioni": "All"
+   },
+   "url": "https://polyhaven.com/a/forest_ground_05",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.959,
+   "roughSpread": 0.008,
+   "avg": [
+    79,
+    61,
+    41
+   ],
+   "files": {
+    "512": {
+     "col": "forestfloor_col_512.jpg",
+     "nrh": "forestfloor_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "forestfloor_col_1024.jpg",
+     "nrh": "forestfloor_nrh_1024.jpg"
+    }
+   }
+  },
+  "shoulder": {
+   "slot": "shoulder",
+   "zh": "碎石路肩",
+   "note": "碎石與泥土混合的窄幅林道路肩",
+   "asset": "rocky_trail",
+   "name": "Rocky Trail",
+   "authors": {
+    "Amal Kumar": "All"
+   },
+   "url": "https://polyhaven.com/a/rocky_trail",
+   "license": "CC0",
+   "metres": 2,
+   "rough": 0.648,
+   "roughSpread": 0.068,
+   "avg": [
+    109,
+    96,
+    80
+   ],
+   "files": {
+    "512": {
+     "col": "shoulder_col_512.jpg",
+     "nrh": "shoulder_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "shoulder_col_1024.jpg",
+     "nrh": "shoulder_nrh_1024.jpg"
+    }
+   }
+  },
+  "mossrock": {
+   "slot": "mossrock",
+   "zh": "溪床卵石",
+   "note": "大小不一的卵石，縫裡長苔",
+   "asset": "river_small_rocks",
+   "name": "River Small Rocks",
+   "authors": {
+    "Rob Tuytel": "Photography, Processing",
+    "Rico Cilliers": "Minor adjustment"
+   },
+   "url": "https://polyhaven.com/a/river_small_rocks",
+   "license": "CC0",
+   "metres": 2.9,
+   "rough": 0.837,
+   "roughSpread": 0.044,
+   "avg": [
+    98,
+    87,
+    73
+   ],
+   "files": {
+    "512": {
+     "col": "mossrock_col_512.jpg",
+     "nrh": "mossrock_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "mossrock_col_1024.jpg",
+     "nrh": "mossrock_nrh_1024.jpg"
+    }
+   }
+  },
+  "bark": {
+   "slot": "bark",
+   "zh": "闊葉樹皮",
+   "note": "一般闊葉樹的縱向溝紋樹皮",
+   "asset": "bark_brown_01",
+   "name": "Bark Brown 01",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/bark_brown_01",
+   "license": "CC0",
+   "metres": 1,
+   "rough": 0.903,
+   "roughSpread": 0.021,
+   "avg": [
+    81,
+    66,
+    38
+   ],
+   "files": {
+    "512": {
+     "col": "bark_col_512.jpg",
+     "nrh": "bark_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "bark_col_1024.jpg",
+     "nrh": "bark_nrh_1024.jpg"
+    }
+   }
+  },
+  "pinebark": {
+   "slot": "pinebark",
+   "zh": "針葉樹皮",
+   "note": "針葉樹的鱗片狀厚樹皮，帶樹瘤",
+   "asset": "knotted_pine_bark",
+   "name": "Knotted Pine Bark",
+   "authors": {
+    "Dimitrios Savva": "All"
+   },
+   "url": "https://polyhaven.com/a/knotted_pine_bark",
+   "license": "CC0",
+   "metres": 1.7,
+   "rough": 0.801,
+   "roughSpread": 0.024,
+   "avg": [
+    69,
+    61,
+    45
+   ],
+   "files": {
+    "512": {
+     "col": "pinebark_col_512.jpg",
+     "nrh": "pinebark_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "pinebark_col_1024.jpg",
+     "nrh": "pinebark_nrh_1024.jpg"
+    }
+   }
+  },
+  "mossgreen": {
+   "slot": "mossgreen",
+   "zh": "苔蘚",
+   "note": "長滿青苔的石頭表面，拿來蓋在苔石與溪邊岩石頂面",
+   "asset": "mossy_rock",
+   "name": "Mossy Rock",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/mossy_rock",
+   "license": "CC0",
+   "metres": 3,
+   "rough": 0.804,
+   "roughSpread": 0.071,
+   "avg": [
+    97,
+    95,
+    77
+   ],
+   "files": {
+    "512": {
+     "col": "mossgreen_col_512.jpg",
+     "nrh": "mossgreen_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "mossgreen_col_1024.jpg",
+     "nrh": "mossgreen_nrh_1024.jpg"
+    }
+   }
   }
  },
  "sizes": [
@@ -325,6 +506,22 @@
   [
    "asphalt_nrh_512.jpg",
    99499
+  ],
+  [
+   "bark_col_1024.jpg",
+   355937
+  ],
+  [
+   "bark_col_512.jpg",
+   93737
+  ],
+  [
+   "bark_nrh_1024.jpg",
+   548719
+  ],
+  [
+   "bark_nrh_512.jpg",
+   138753
   ],
   [
    "beachsand_col_1024.jpg",
@@ -391,6 +588,22 @@
    116013
   ],
   [
+   "forestfloor_col_1024.jpg",
+   197616
+  ],
+  [
+   "forestfloor_col_512.jpg",
+   47422
+  ],
+  [
+   "forestfloor_nrh_1024.jpg",
+   508392
+  ],
+  [
+   "forestfloor_nrh_512.jpg",
+   109378
+  ],
+  [
    "grass_col_1024.jpg",
    436859
   ],
@@ -405,6 +618,54 @@
   [
    "grass_nrh_512.jpg",
    159227
+  ],
+  [
+   "mossgreen_col_1024.jpg",
+   392099
+  ],
+  [
+   "mossgreen_col_512.jpg",
+   98868
+  ],
+  [
+   "mossgreen_nrh_1024.jpg",
+   387618
+  ],
+  [
+   "mossgreen_nrh_512.jpg",
+   97906
+  ],
+  [
+   "mossrock_col_1024.jpg",
+   363546
+  ],
+  [
+   "mossrock_col_512.jpg",
+   96865
+  ],
+  [
+   "mossrock_nrh_1024.jpg",
+   639140
+  ],
+  [
+   "mossrock_nrh_512.jpg",
+   169018
+  ],
+  [
+   "pinebark_col_1024.jpg",
+   263147
+  ],
+  [
+   "pinebark_col_512.jpg",
+   67323
+  ],
+  [
+   "pinebark_nrh_1024.jpg",
+   653067
+  ],
+  [
+   "pinebark_nrh_512.jpg",
+   154813
   ],
   [
    "riversand_col_1024.jpg",
@@ -469,6 +730,22 @@
   [
    "scree_nrh_512.jpg",
    140499
+  ],
+  [
+   "shoulder_col_1024.jpg",
+   408643
+  ],
+  [
+   "shoulder_col_512.jpg",
+   108337
+  ],
+  [
+   "shoulder_nrh_1024.jpg",
+   665070
+  ],
+  [
+   "shoulder_nrh_512.jpg",
+   168976
   ]
  ]
 }

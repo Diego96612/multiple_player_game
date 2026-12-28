@@ -17,6 +17,12 @@
 | beachsand | 沙灘細沙 | Coast Sand 01 | Rob Tuytel（All） | https://polyhaven.com/a/coast_sand_01 | CC0 |
 | coastrock | 海岸岩石 | Coast Land Rocks 01 | Rob Tuytel（Photography, Processing）、Rico Cilliers（Tiling, Adjustments） | https://polyhaven.com/a/coast_land_rocks_01 | CC0 |
 | coastgrass | 海岸草地 | Sparse Grass | Amal Kumar（All） | https://polyhaven.com/a/sparse_grass | CC0 |
+| forestfloor | 林下腐植土 | Forest Ground 05 | Charlotte Baglioni（All） | https://polyhaven.com/a/forest_ground_05 | CC0 |
+| shoulder | 碎石路肩 | Rocky Trail | Amal Kumar（All） | https://polyhaven.com/a/rocky_trail | CC0 |
+| mossrock | 溪床卵石 | River Small Rocks | Rob Tuytel（Photography, Processing）、Rico Cilliers（Minor adjustment） | https://polyhaven.com/a/river_small_rocks | CC0 |
+| bark | 闊葉樹皮 | Bark Brown 01 | Rob Tuytel（All） | https://polyhaven.com/a/bark_brown_01 | CC0 |
+| pinebark | 針葉樹皮 | Knotted Pine Bark | Dimitrios Savva（All） | https://polyhaven.com/a/knotted_pine_bark | CC0 |
+| mossgreen | 苔蘚 | Mossy Rock | Rob Tuytel（All） | https://polyhaven.com/a/mossy_rock | CC0 |
 
 ## 檔案
 
@@ -26,6 +32,10 @@
 | asphalt_col_512.jpg | 91 KB |
 | asphalt_nrh_1024.jpg | 519 KB |
 | asphalt_nrh_512.jpg | 97 KB |
+| bark_col_1024.jpg | 348 KB |
+| bark_col_512.jpg | 92 KB |
+| bark_nrh_1024.jpg | 536 KB |
+| bark_nrh_512.jpg | 136 KB |
 | beachsand_col_1024.jpg | 345 KB |
 | beachsand_col_512.jpg | 81 KB |
 | beachsand_nrh_1024.jpg | 483 KB |
@@ -42,10 +52,26 @@
 | drygrass_col_512.jpg | 63 KB |
 | drygrass_nrh_1024.jpg | 590 KB |
 | drygrass_nrh_512.jpg | 113 KB |
+| forestfloor_col_1024.jpg | 193 KB |
+| forestfloor_col_512.jpg | 46 KB |
+| forestfloor_nrh_1024.jpg | 496 KB |
+| forestfloor_nrh_512.jpg | 107 KB |
 | grass_col_1024.jpg | 427 KB |
 | grass_col_512.jpg | 104 KB |
 | grass_nrh_1024.jpg | 692 KB |
 | grass_nrh_512.jpg | 155 KB |
+| mossgreen_col_1024.jpg | 383 KB |
+| mossgreen_col_512.jpg | 97 KB |
+| mossgreen_nrh_1024.jpg | 379 KB |
+| mossgreen_nrh_512.jpg | 96 KB |
+| mossrock_col_1024.jpg | 355 KB |
+| mossrock_col_512.jpg | 95 KB |
+| mossrock_nrh_1024.jpg | 624 KB |
+| mossrock_nrh_512.jpg | 165 KB |
+| pinebark_col_1024.jpg | 257 KB |
+| pinebark_col_512.jpg | 66 KB |
+| pinebark_nrh_1024.jpg | 638 KB |
+| pinebark_nrh_512.jpg | 151 KB |
 | riversand_col_1024.jpg | 304 KB |
 | riversand_col_512.jpg | 61 KB |
 | riversand_nrh_1024.jpg | 540 KB |
@@ -62,5 +88,9 @@
 | scree_col_512.jpg | 100 KB |
 | scree_nrh_1024.jpg | 637 KB |
 | scree_nrh_512.jpg | 137 KB |
+| shoulder_col_1024.jpg | 399 KB |
+| shoulder_col_512.jpg | 106 KB |
+| shoulder_nrh_1024.jpg | 649 KB |
+| shoulder_nrh_512.jpg | 165 KB |
 
-合計 10.71 MB（上限 40 MB）。
+合計 17.14 MB（上限 40 MB）。

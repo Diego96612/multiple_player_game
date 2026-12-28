@@ -4,6 +4,7 @@
 
 ```bash
 npm run forge              # 全部重建（約 2 分鐘）
+npm run forge -- --scene=lantern   # 只重建一個場景（bay、signs、lantern、valley、canyon、trees、grove、citysigns、neon，可用逗號隔開），不動車子
 npm run forge -- --scene=lantern   # 只重建一個場景（bay、coast、signs、lantern、valley、canyon、trees、citysigns、neon，可用逗號隔開），不動車子
 npm run forge -- --cars    # 只重建車子、輪子和引擎，不動場景模型
 node tools/blender/stroke-data.js  # 只重新產生畫布用的筆畫資料 public/games/kart/strokes-data.js（不需要 Blender）
@@ -39,6 +40,11 @@ node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road"
 8. `lantern.py`：天燈山城的老街房屋三款、寺廟、寶塔、涼亭、石燈籠、燈籠柱，打包成 `models/lantern.bin`。翹角瓦頂 `curved_roof`、燕尾脊 `swallow_ridge`、格子窗 `lattice` 都在這支。
 9. `valley.py`：裂谷峭壁的礦場、營地、吊橋和天然石拱，大多做成可重複擺放的模組，打包成 `models/valley.bin`。石拱只烘陰影，岩層顏色在遊戲端依高度上色，才接得上旁邊的岩壁。
 10. `canyon.py`：裂谷峭壁的岩體，打包成 `models/canyon.bin`。遠景平頂台地四種（頂面水平、側面垂直斷崖、下方緩坡）、沿路重複的崖壁段三種（上半斷崖加垂直裂縫與扶壁、下半四階岩階、崖腳一小段碎石坡）、橘黃岩柱三種。崖壁段沿本地 x 延伸、正面朝 +z，原點在崖腳；分成 rock、ledge、scree 三個材質鍵，遊戲端（`valley-scape.js`）各自貼上照片材質，所以這裡只烘遮蔽、顏色一律是白的。
+11. `trees.py`：森林S彎的小木屋三款（圓木屋、板條牆林務站含「森林小屋」刻字牌、兩層林務站）、瞭望樹屋、圓頂帳篷、水車磨坊與水車、木棧道模組（長 20，兩款交錯）、吊橋塔 `bridgetower-trees`，打包成 `models/trees.bin`。橋塔的塔柱位置由 forge 傳進來的 `sizes.json`（`foot`）算；建築位置與樹的避讓共用 `public/games/kart/sites.js`。
+11a. `grove.py`：森林S彎的林地，打包成 `models/grove.bin`：蕨類、倒木兩款、長苔石頭兩款、溪邊墊腳石兩款，都是本來就該渾圓的石頭與木頭，`blob()` 用夠多段數加兩層噪聲做出連續的圓潤起伏。針葉、闊葉樹、灌木**不在這支裡**——試過用 Blender 的噪聲變形多面體做樹冠，審圖覺得像一塊塊有稜角的疙瘩，退回改用 `public/games/kart/plants.js` 既有的卡片式植物（真正的小葉簇卡片，alpha 裁切，貼 Canvas 畫的葉子剪影）；樹幹、石頭、苔蘚改貼 Poly Haven 的照片材質（三向投影，`public/games/kart/photo-triplanar.js` 的 `photoDual()`，模型不用處理 UV）。
+12. `citysigns.py`：霓虹高架的立體招牌，打包成 `models/citysigns.bin`。直式 10×56（上下留 8%、最上面一個行業小圖案、字平均分布）、橫式 48×9（字高占板高 76%、左邊圖案、字距撐到板寬約 78%、字少的加小副標）、停車場 20×20、飯店屋頂大字 100×22，四種做法輪流用（壓克力燈箱、立體發光字、霓虹燈管、跑馬燈泡），每塊 3,000 面以內；音樂廳與捷運站名牌的筆畫接頭加圓頭。字和圖案都用筆畫自己擠成實心筆畫或方形斷面燈管。`stroke-data.js` 把用到的字匯出成 `public/games/kart/strokes-data.js` 給畫布（LED 廣告、平面版招牌）用。
+13. `neon.py`：霓虹高架的地標：摩天輪（輪圈、腳架、吊艙分開，遊戲裡會轉）、音樂廳、電視塔、捷運站、墩柱、軌道梁、列車，打包成 `models/neon.bin`。
+14. `forge.js`：串起上面所有步驟，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）；場景的 `signs.bin`、`bay.bin`、`lantern.bin` 再用 gzip 壓過。
 11. `coast.py`：海灣環道的海岸地景，打包成 `models/coast.bin`。長滿樹的海岬三種（名目半徑 100、水面以上高 100：水面下一圈礁盤、水線上一圈被浪打過的矮岩岸、上半部整片一叢叢的灌木，頂上幾棵棕櫚）、遠處的小島三種（同一套做法、面數只有三分之一，手機畫質也拿它當海岬用）、沙灘礁石群三種、漂流木兩種。材質鍵 rock 由遊戲端（`bay-scape.js`）貼海岸岩石的照片材質，所以只烘遮蔽、顏色是白的；canopy 與 wood 用頂點色。
 12. `trees.py`：森林S彎的小木屋三款（圓木屋、板條牆林務站含「森林小屋」刻字牌、兩層林務站）、瞭望樹屋、圓頂帳篷、水車磨坊與水車、木棧道模組（長 20，兩款交錯）、吊橋塔 `bridgetower-trees`，打包成 `models/trees.bin`。橋塔的塔柱位置由 forge 傳進來的 `sizes.json`（`foot`）算；建築位置與樹的避讓共用 `public/games/kart/sites.js`。
 13. `citysigns.py`：霓虹高架的立體招牌，打包成 `models/citysigns.bin`。直式 10×56（上下留 8%、最上面一個行業小圖案、字平均分布）、橫式 48×9（字高占板高 76%、左邊圖案、字距撐到板寬約 78%、字少的加小副標）、停車場 20×20、飯店屋頂大字 100×22，四種做法輪流用（壓克力燈箱、立體發光字、霓虹燈管、跑馬燈泡），每塊 3,000 面以內；音樂廳與捷運站名牌的筆畫接頭加圓頭。字和圖案都用筆畫自己擠成實心筆畫或方形斷面燈管。`stroke-data.js` 把用到的字匯出成 `public/games/kart/strokes-data.js` 給畫布（LED 廣告、平面版招牌）用。

@@ -5,6 +5,7 @@ import * as tex from './textures.js';
 import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
+import { buildForestScape } from './forest-scape.js';
 import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
@@ -444,6 +445,9 @@ export function buildForest(ctx) {
   });
 
   buildBalloons(ctx, [[0xd9482f, 0xf5c542], [0x4a8f6a, 0xf4ead2], [0x3f6fb0, 0xffffff]], [[5200, -600, 520, 150], [1400, -1000, 520, 140], [2600, 4200, 480, 150], [7000, 2400, 500, 140]]);
+
+  // 照參考照片加的地被：林緣灌木與蕨類、倒木、長苔石頭、溪邊墊腳石（沒有模型就整段跳過）
+  buildForestScape(ctx);
 }
 
 function buildBalloons(ctx, colors, spots) {

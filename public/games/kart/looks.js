@@ -18,8 +18,10 @@ export const MOOD = {
     skyLight: 0xbfe0ff, groundLight: 0xa8a27a, ambient: 2.7, clouds: [0.5, 0.74], exposure: 1.0, night: 0,
     rays: 0.5, shade: 0.3, bloom: 2.4,
   },
+  // 照參考照片改掉：地平線不再是晴天的淡黃白，改成林蔭縫隙看到的清冷藍白，霧也拉近一點，
+  // 遠景的森林山丘才會自然沒入霧裡，而不是像雪山那樣清楚貼在天空上
   trees: {
-    zenith: 0x3f78b8, horizon: 0xe6e3d2, fog: [650, 5400], sun: [-0.62, 0.5, 0.6], sunColor: 0xffe2b0, sunPower: 3.3,
+    zenith: 0x3f78b8, horizon: 0xbfd5df, fog: [550, 4200], sun: [-0.62, 0.5, 0.6], sunColor: 0xffe2b0, sunPower: 3.3,
     skyLight: 0xc4dcf2, groundLight: 0x98905e, ambient: 2.6, clouds: [0.5, 0.75], exposure: 1.0, night: 0,
     rays: 0.65, shade: 0.3, bloom: 2.4,
   },

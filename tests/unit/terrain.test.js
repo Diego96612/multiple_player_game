@@ -176,7 +176,7 @@ test('峽谷：河從石橋底下流過，兩側是高聳的山壁，舊地圖�
   }
 });
 
-test('地面顏色都是正常數值，高山是白的', () => {
+test('地面顏色都是正常數值，森林的遠山改成藍綠霧色不再積雪', () => {
   for (const track of TRACKS) {
     for (let x = -200; x < WORLD.w + 200; x += 120) {
       for (let y = -200; y < WORLD.h + 200; y += 120) {
@@ -185,5 +185,8 @@ test('地面顏色都是正常數值，高山是白的', () => {
       }
     }
   }
-  assert.ok(Math.min(...groundColor(forest, 1600, -4000, 900, { d: 4000, index: 0 }, 0.1)) > 200);
+  // 照參考照片拿掉雪峰：遠山不再是死白的雪色，而是偏淡、偏藍綠的空氣透視霧色
+  const far = groundColor(forest, 1600, -4000, 900, { d: 4000, index: 0 }, 0.1);
+  assert.ok(Math.min(...far) > 120 && Math.max(...far) < 220, `遠山應該是偏淡的霧色 ${far}`);
+  assert.ok(far[2] >= far[0] - 2, `遠山應該偏藍綠，不是暖色 ${far}`);
 });

@@ -516,10 +516,16 @@ export function naturalHeight(track, x, y) {
     const f = k - Math.floor(k);
     if (h > 0) h = 15 * (Math.floor(k) + smooth(0.6, 1, f));
   }
-  if (out > 80) {
+  if (out > 80 && deco === 'trees') {
+    // 森林照參考照片把尖尖的雪峰改成圓緩、覆滿樹的山丘：用一般雜訊（fbm）而不是脊狀碎形，
+    // 才不會冒出尖稜；高度也壓低很多，遠看是一波一波矮丘，不是高聳入雲的山峰
+    const hill = smooth(80, 1600, out) * 110 * (0.5 + fbm(x / 1200, y / 1200, 4, 44) * 1.1);
+    const far = smooth(1400, 6200, out) * 300 * (0.35 + fbm(x / 2600, y / 2600, 3, 46) * 1.1);
+    h += (hill + far) * smooth(40, -1200, s);
+  } else if (out > 80) {
     // 場外的遠山：脊狀碎形，有主稜線和細碎的岩稜
     // 峽谷的遠景改用 Blender 的平頂台地（valley-scape.js），場外地形只留低緩的基座，不再長出尖峰
-    const [low, high] = { water: [70, 420], trees: [120, 1050], lantern: [130, 820], valley: [70, 80] }[deco];
+    const [low, high] = { water: [70, 420], lantern: [130, 820], valley: [70, 80] }[deco];
     const hill = smooth(80, 1600, out) * low * (0.3 + ridged(x / 1400, y / 1400, { seed: 4, octaves: 3 }) * 1.5);
     // 遠山的網格比較粗，只取到格子畫得出來的層數，才不會冒出一根根尖刺
     const peak = ridged(x / 3000, y / 3000, { seed: 6, octaves: 2, warp: 0.4 });
@@ -664,7 +670,7 @@ export function strataColor(x, y, h) {
   const b = STRATA[(((i + 1) % STRATA.length) + STRATA.length) % STRATA.length];
   return mix(a, b, smooth(0.78, 1, k - i));
 }
-const SNOW = hex('#f4f7fb');
+const HAZE = hex('#bfd5df'); // 森林遠山的空氣透視霧色，取自參考照片裡透過樹冠縫隙看到的天空色
 const GRAVEL = hex('#c2ae86');
 
 /** 地面顏色（sRGB 0~255） */
@@ -696,7 +702,11 @@ export function groundColor(track, x, y, h, near, slope = 0) {
   c = mix(c, p.sand, beach);
   if (h < 0) c = mix(c, p.wet, smooth(0, -5, h) * 0.8);
   c = mix(c, deco === 'valley' ? strataColor(x, y, h) : p.rock, smooth(0.5, 0.95, slope));
-  if (deco === 'trees' && outside(x, y) > 80) c = mix(c, SNOW, smooth(380, 580, h + (small - 0.5) * 220) * smooth(1.25, 0.7, slope));
+  // 森林的遠山照參考照片不再積雪，改成越遠越淡的藍綠霧氣（空氣透視），近處完全不受影響
+  if (deco === 'trees') {
+    const out = outside(x, y);
+    if (out > 80) c = mix(c, HAZE, smooth(400, 2600, out) * 0.6);
+  }
   return c;
 }
 

@@ -9,6 +9,14 @@ export const TEXTURE_SET = Object.freeze([
   { slot: 'drygrass', zh: '乾草地', asset: 'grass_ground', note: '乾黃的稀疏草地' },
   { slot: 'grass', zh: '草地', asset: 'leafy_grass', note: '河岸鮮綠的草' },
   { slot: 'asphalt', zh: '柏油', asset: 'asphalt_02', note: '有細裂縫的灰柏油路面' },
+  // 森林S彎照片重做新增：林下腐植土、碎石路肩、溪床卵石
+  { slot: 'forestfloor', zh: '林下腐植土', asset: 'forest_ground_05', note: '深褐色壓實土，混雜落葉與碎石' },
+  { slot: 'shoulder', zh: '碎石路肩', asset: 'rocky_trail', note: '碎石與泥土混合的窄幅林道路肩' },
+  { slot: 'mossrock', zh: '溪床卵石', asset: 'river_small_rocks', note: '大小不一的卵石，縫裡長苔' },
+  // 森林S彎樹木與苔石退回重做新增：樹幹照片材質（闊葉、針葉）、苔蘚頂面
+  { slot: 'bark', zh: '闊葉樹皮', asset: 'bark_brown_01', note: '一般闊葉樹的縱向溝紋樹皮' },
+  { slot: 'pinebark', zh: '針葉樹皮', asset: 'knotted_pine_bark', note: '針葉樹的鱗片狀厚樹皮，帶樹瘤' },
+  { slot: 'mossgreen', zh: '苔蘚', asset: 'mossy_rock', note: '長滿青苔的石頭表面，拿來蓋在苔石與溪邊岩石頂面' },
   // 海灣環道照實景照片補的四組：乾沙灘、濕沙帶（沿用上面的河岸沙 damp_sand）、海岸礁岩、海岸稀疏草
   { slot: 'beachsand', zh: '沙灘細沙', asset: 'coast_sand_01', note: '海邊的乾沙，偏灰褐、帶風紋與細碎貝殼' },
   { slot: 'coastrock', zh: '海岸岩石', asset: 'coast_land_rocks_01', note: '海岬與礁石的深褐色岩面，凹處有青苔' },

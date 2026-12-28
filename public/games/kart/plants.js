@@ -437,15 +437,20 @@ function growPine(o, seed, tier, lod) {
   const segs = lod ? 2 : 2 + (tier > 1 ? 1 : 0);
   for (let w = 0; w < whorls; w++) {
     const hf = w / (whorls - 1);
+    // 疏密、長短都不均勻：用平滑雜訊（不是逐圈獨立亂數）決定這一圈偏密還偏疏，相鄰幾圈會連著偏同一邊，
+    // 才會像真樹那樣一段一段地有疏有密，不是每圈都剛好差不多；噪聲夠低的地方整圈跳過，
+    // 留出像老樹自然落枝的空隙，剪影才不是規則的錐面
+    const gap = fbm(w * 0.42, 0, 2, seed + 11);
+    if (gap < 0.15 && hf > 0.08 && hf < 0.85) continue;
     const y = H * lerp(o.base, 0.94, hf);
-    const count = Math.max(3, Math.round(nb * (1 - hf * 0.45)));
-    const len = o.R * (1 - hf) ** 0.85 + 6;
+    const count = Math.max(2, Math.round(nb * (1 - hf * 0.45) * (0.5 + gap * 0.85)));
+    const len = (o.R * (1 - hf) ** 0.85 + 6) * (0.62 + gap * 0.72);
     const [tx, tz] = sway(y);
     for (let j = 0; j < count; j++) {
       const az = w * 0.9 + (j / count) * Math.PI * 2 + (r() - 0.5) * 0.5;
       const L = len * (0.82 + r() * 0.3);
       const dir = [Math.cos(az), 0, Math.sin(az)];
-      const droop = o.droop * (1.05 - hf * 0.5);
+      const droop = o.droop * (1.05 - hf * 0.5) * (0.75 + gap * 0.5);
       const pts = [];
       const widths = [];
       for (let i = 0; i <= segs; i++) {
