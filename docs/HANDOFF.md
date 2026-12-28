@@ -2,13 +2,43 @@
 
 給接手的人（或 AI）：這份文件寫目前做到哪裡、還有哪些沒做完、怎麼繼續。每完成一大步就更新。
 
-## 接手從這裡開始（2026-12-28 台灣 15:40 停工）
+## 接手從這裡開始（2026-12-28 台灣 19:50 停工，5 小時額度到 50%）
 
-- **地圖階段全部完成**並推上 main：五張地圖照實景照片重做，最後的收尾也做完了（裂谷岩階破碎化 `2cf3ea5`、五張地圖路面修補塊 `2cf3ea5`、海灣海岬與小島樹冠改卡片樹 `dae60e6`）。
-- 停工原因：5 小時額度到 90%。每週額度約 87%。
-- **下一步：畫質提升**，照下面「下一階段之前：畫質提升」六項依序做（HDRI → 分段陰影 → 解析度與反鋸齒 → 2048 材質 → 凹凸 → SSAO 與調色）。目標電腦是 RTX 5070 筆電，電腦高畫質放開來做，手機維持低畫質。
-- 每週額度到 90% 時：立刻停工、寫交接說明推 main，**不要再排續工**，等需求方叫。
-- 已知小問題（不擋下一步）：崖壁段重疊處遠看有淡接縫；`valley.js` 的幾顆落石浮在崖面前；海灣島上卡片樹貼近看會偏大（正常比賽看不到）。
+- **畫質提升第 1 項「HDRI 天空與環境光」做到一半，沒有推上 main**，改動留在工作目錄裡（沒有 commit）。**不要 reset、不要丟掉這些修改。**
+- 分工（需求方指定）：監管者 Opus 5 負責拆任務、分派、檢查、退件、跑測試與推送；工人 opus45-builder（Opus 4.5）做主要開發、haiku45-helper（Haiku 4.5）做素材與文件。只用這兩個工人，不能改到同一個檔案，工人不可 commit 或 push。設定檔在 `.claude/agents/`（不推上 GitHub）。
+
+### 已經做好的部分（Haiku 做的，已驗收通過）
+
+- `tools/textures/hdri-list.js`、`tools/textures/hdri.mjs`：從 Poly Haven 抓 1k 的 .hdr，自己解 Radiance 格式，用 Chromium 打包。
+- 產出 `public/games/kart/textures/hdri/` 十個檔與 `public/games/kart/textures/hdri.json`，合計約 4.9 MB（上限 6 MB）。
+- 五張地圖的 HDRI：water=`ivy_beach_sunrise`、trees=`mossy_forest`、lantern=`kloofendal_misty_morning`、neon=`shanghai_bund`、valley=`aarfontein_dirt_road`。
+- 檔案規格（遊戲端要照這份，不可改）：`<asset>_env.png` 是 256×128 的 RGBE 編碼 PNG，解碼方式 `linear_rgb = rgb / 256 * pow(2, a - 128)`，rgb 與 a 都是 0–255 的整數，給環境光與反射用；`<asset>_sky.jpg` 是 2048×1024、已色調映射的 sRGB 等距柱狀投影天空圖，給背景用。`hdri.json` 的鍵是五張地圖的 deco 名稱。
+
+### 還沒做完、而且有兩個缺陷要修（下一棒先處理這兩條）
+
+遊戲端由 Opus 4.5 做到一半就被中斷：新增了 `public/games/kart/hdri.js`（211 行）與 `tests/unit/hdri.test.js`，改了 `sky.js`、`scene3d.js`、`scenery.js`、`daylight.js`。單元測試 272 項過 270、**失敗 2 項**：
+
+1. **`SOURCES.md` 被整個覆蓋掉**（嚴重）：原本逐筆列了 26 組照片材質，現在只剩 5 筆 HDRI，照片材質的來源全部不見了。`tools/textures/hdri.mjs` 應該**追加一個 HDRI 區段**，不是重寫整個檔案。修法：先 `git checkout -- public/games/kart/textures/SOURCES.md` 還原，再改 `hdri.mjs` 改成追加，重跑一次。
+2. **`hdri.test.js` 的「載入器：載不到時回傳 null 不丟錯」沒過**：載入失敗後 `hdriManifest()` 還是回傳上一次成功的資料，應該要回傳 null。
+
+兩條都還沒驗收，**也還沒看過任何遊戲內截圖**，天空到底好不好看、方位對不對、亮度有沒有爆掉，完全未知。
+
+### 下一棒要做的事
+
+1. 先修上面兩個缺陷（退回原工人改，監管者自己驗）。
+2. 完成第 1 項的驗收：五張地圖改前改後同鏡頭對照圖（`node tools/blender/shot-track.js`，存到 `D:\周子謙\claude_code工作資料夾\multiple_player_game\screenshots\`），監管者親自看過；三角形數量沒暴增；單元、功能、瀏覽器三種測試全過。
+3. 通過才更新 `README.md` 與這份文件，提交推上 main。
+4. 接著做第 2 項「分段陰影」，之後依序是解析度與反鋸齒、照片材質 2048、地面與岩石凹凸、SSAO 與調色。
+
+### 踩到的坑（下一棒避開）
+
+- **跑測試時不要同時讓工人改檔案**：第一次跑瀏覽器測試時工人正在改 `sky.js`、`scene3d.js`，4 項逾時失敗，不是真的壞掉。測試與改檔要錯開。
+- 工人會在允許清單外建檔案（這次在根目錄建了 `HANDOFF_HDRI.md`，已刪），派工時要再三強調，交件後用 `git status` 檢查。
+- 工人會漏掉「實際跑一次」這種驗收條件，只交程式就說完成；第一次交件因此退件。
+
+### 已知小問題（不擋下一步）
+
+崖壁段重疊處遠看有淡接縫；`valley.js` 的幾顆落石浮在崖面前；海灣島上卡片樹貼近看會偏大（正常比賽看不到）。
 
 ## 需求方的規則（一定要遵守）
 
