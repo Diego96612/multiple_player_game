@@ -284,10 +284,13 @@ test('海灣的海岸模組（海岬、小島、礁石、漂流木）都載得�
     assert.ok(triangles > 150, `${name} 太少：${triangles}`);
     assert.ok(triangles < 14000, `${name} 會沿岸大量複製，太多：${triangles}`);
   }
-  // 海岬與小島：岩岸貼照片材質（rock）、樹冠用頂點色（canopy），名目半徑 100、水面以上高 100
+  // 海岬與小島：岩岸貼照片材質（rock）、土坡本體用頂點色（canopy，樹冠改由遊戲端種卡片樹，
+  // 這裡不再放任何樹冠或棕櫚幾何，見 bay-scape.js 的 buildIslandCanopy／buildFarCanopy），
+  // 名目半徑 100、水面以上高 100
   for (const name of [...headlands, ...islets]) {
     const geos = sceneryKit(THREE, name).geometries();
     for (const key of ['rock', 'canopy']) assert.ok(geos[key], `${name} 少了 ${key}`);
+    assert.ok(!geos.wood, `${name} 不該再有 Blender 棕櫚幾何，樹冠改由遊戲端種卡片樹`);
     for (const g of Object.values(geos)) {
       g.computeBoundingBox();
       const b = g.boundingBox;
@@ -300,9 +303,6 @@ test('海灣的海岸模組（海岬、小島、礁石、漂流木）都載得�
     for (let i = 0; i < rock.count; i++) if (rock.getY(i) < -2) under++;
     assert.ok(under > 10, `${name} 水面下沒有礁盤：${under}`);
   }
-  // 海岬頂上要有棕櫚（wood 是樹幹），小島沒有
-  for (const name of headlands) assert.ok(sceneryKit(THREE, name).geometries().wood, `${name} 少了棕櫚`);
-  for (const name of islets) assert.ok(!sceneryKit(THREE, name).geometries().wood, `${name} 不該有棕櫚`);
   for (const name of reefs) assert.ok(sceneryKit(THREE, name).geometries().rock, `${name} 少了岩石`);
   for (const name of woods) assert.ok(sceneryKit(THREE, name).geometries().wood, `${name} 少了木頭`);
 });
@@ -319,6 +319,9 @@ test('海灣的海岸地景放進場景：海岬在水裡、礁石與漂流木�
   };
   const high = build('high');
   for (const name of ['headland-a', 'islet-a', 'reef-a', 'driftwood-a']) assert.ok(high.has(name), `高畫質少了 ${name}`);
+  // 樹冠改用 plants.js 的卡片式植物種在海岬／小島的土坡上（island-canopy 是葉子、island-trunks 是樹幹），
+  // 遠處小島則是卡片數少的十字面片 billboard（far-isle-canopy），不再是 Blender 的多面體
+  for (const name of ['island-canopy', 'island-trunks', 'far-isle-canopy']) assert.ok(high.has(name), `高畫質少了 ${name}`);
   const { half } = trackInfo(track);
   const m = new THREE.Matrix4();
   const at = new THREE.Vector3();
@@ -342,10 +345,19 @@ test('海灣的海岸地景放進場景：海岬在水裡、礁石與漂流木�
     assert.ok(trackDistance(track, m2.x, m2.y).d > half + 400, '海岬離路太近');
   }
   assert.equal(bayIsles(track), isles, '同一條賽道要回傳同一份（有快取）');
+  // 樹冠（island-canopy）要黏在海岬／小島本體附近的上空，不是散落在水面上
+  const canopy = high.get('island-canopy');
+  for (let i = 0; i < canopy.count; i++) {
+    canopy.getMatrixAt(i, m);
+    at.setFromMatrixPosition(m);
+    const near = isles.some((m2) => Math.hypot(m2.x - at.x, m2.y - at.z) < m2.r * 1.05);
+    assert.ok(near, `island-canopy 第 ${i} 個不在任何海岬附近`);
+  }
   // 手機改用面數只有三分之一的小島模型當海岬
   const low = build('low');
   assert.ok(!low.has('headland-a'), '手機不該用精緻海岬');
   assert.ok(low.has('islet-a'), '手機仍要有島');
+  assert.ok(low.has('island-canopy'), '手機仍要有樹冠，只是比較稀疏簡化');
 });
 
 test('海灣的海與沙灘：水色由淺到深分三段、岸邊翻白浪，沙灘有一條濕沙帶', async () => {
