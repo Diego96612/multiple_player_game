@@ -214,6 +214,10 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       uGlare: { value: mood.glare ?? 0 }, // 城市光害：星星變少變暗，地平線一圈暖色的天空輝光
       uVolume: { value: null },
       uSteps: { value: 32 },
+      // HDRI 天空背景相關
+      uHdriSky: { value: null },     // HDRI 天空圖
+      uHdriRot: { value: 0 },        // HDRI 旋轉角（讓太陽方向對得上）
+      uHdriTint: { value: new THREE.Color(1, 1, 1) }, // HDRI 調色（白天到黃昏的變化）
     },
     vertexShader: `
       varying vec3 vDir;
@@ -229,8 +233,26 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       #ifndef VOLUME
       uniform vec2 uCover;
       #endif
+      #ifdef HDRI_SKY
+      uniform sampler2D uHdriSky;
+      uniform float uHdriRot;
+      uniform vec3 uHdriTint;
+      #endif
       varying vec3 vDir;
       float hash( vec3 p ) { return fract( sin( dot( p, vec3( 12.99, 78.23, 37.72 ) ) ) * 43758.55 ); }
+      // 等距柱狀投影取樣（equirectangular）
+      #ifdef HDRI_SKY
+      vec3 sampleHdri( vec3 d, float rot ) {
+        // 旋轉方向，讓 HDRI 的太陽對準遊戲的光源方向
+        float c = cos( rot );
+        float s = sin( rot );
+        vec3 rd = vec3( d.x * c - d.z * s, d.y, d.x * s + d.z * c );
+        // 等距柱狀投影 UV：u = atan2(z, x) / 2π + 0.5, v = asin(y) / π + 0.5
+        float u = atan( rd.z, rd.x ) * 0.15915494 + 0.5;
+        float v = asin( clamp( rd.y, -1.0, 1.0 ) ) * 0.31830988 + 0.5;
+        return texture2D( uHdriSky, vec2( u, v ) ).rgb;
+      }
+      #endif
       #ifdef VOLUME
       ${CLOUD_GLSL}
       float phaseHG( float c, float g ) {
@@ -279,7 +301,16 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       void main() {
         vec3 dir = normalize( vDir );
         float up = max( dir.y, 0.0 );
-        vec3 col = mix( uHorizon, uZenith, pow( up, 0.5 ) );
+        // 程式版天空漸層
+        vec3 gradSky = mix( uHorizon, uZenith, pow( up, 0.5 ) );
+        #ifdef HDRI_SKY
+        // 有 HDRI 時：用 HDRI 圖當底，乘上天色調變
+        vec3 hdriCol = sampleHdri( dir, uHdriRot ) * uHdriTint;
+        // 混合：HDRI 當底，程式版天空的漸層作為調色參考
+        vec3 col = hdriCol * ( 0.5 + gradSky * 0.5 );
+        #else
+        vec3 col = gradSky;
+        #endif
         // 太陽：天黑後看不到；接近地平線時旁邊有一大片暖色
         float sunVis = ( 1.0 - smoothstep( 0.55, 0.9, uNight ) ) * smoothstep( -0.035, 0.015, uDay.y );
         float s = max( dot( dir, uDay ), 0.0 );
@@ -346,4 +377,35 @@ export function useVolumeClouds(THREE, sky, steps, size = 48) {
     sky.material.needsUpdate = true;
   }
   sky.renderOrder = 1e6;
+}
+
+/**
+ * 啟用 HDRI 天空背景（高畫質電腦用；手機不用）
+ * @param {any} sky 天空球 mesh
+ * @param {any} texture HDRI 天空貼圖
+ * @param {[number,number,number]} sunDir 遊戲的太陽方向（mood.sun）
+ */
+export function useHdriSky(sky, texture, sunDir) {
+  const u = sky.material.uniforms;
+  u.uHdriSky.value = texture;
+  // 計算旋轉角：讓 HDRI 的亮處大致對準遊戲的太陽方向
+  // HDRI 的太陽通常在 +X 附近（經度 0），遊戲的太陽方向是 sunDir
+  // 旋轉角 = atan2(sunDir.z, sunDir.x)
+  u.uHdriRot.value = Math.atan2(sunDir[2], sunDir[0]);
+  if (!sky.material.defines?.HDRI_SKY) {
+    sky.material.defines = { ...sky.material.defines, HDRI_SKY: 1 };
+    sky.material.needsUpdate = true;
+  }
+}
+
+/**
+ * 更新 HDRI 的天色調變（白天到黃昏的變化）
+ * @param {any} sky 天空球 mesh
+ * @param {[number,number,number]} tint RGB 調色（1,1,1 = 無變化）
+ */
+export function updateHdriTint(sky, tint) {
+  const u = sky.material.uniforms;
+  if (u.uHdriTint) {
+    u.uHdriTint.value.setRGB(tint[0], tint[1], tint[2]);
+  }
 }

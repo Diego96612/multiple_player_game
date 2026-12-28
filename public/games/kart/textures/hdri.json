@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "sets": {
+    "water": {
+      "asset": "ivy_beach_sunrise",
+      "deco": "water",
+      "name": "Ivy Beach Sunrise",
+      "author": {
+        "Jarod Guest": "processing",
+        "Dimitrios Savva": "photography"
+      },
+      "url": "https://polyhaven.com/a/ivy_beach_sunrise",
+      "env": "ivy_beach_sunrise_env.png",
+      "envSize": [
+        256,
+        128
+      ],
+      "sky": "ivy_beach_sunrise_sky.jpg",
+      "skySize": [
+        2048,
+        1024
+      ],
+      "exposure": 1
+    },
+    "trees": {
+      "asset": "mossy_forest",
+      "deco": "trees",
+      "name": "Mossy Forest",
+      "author": {
+        "Greg Zaal": "All"
+      },
+      "url": "https://polyhaven.com/a/mossy_forest",
+      "env": "mossy_forest_env.png",
+      "envSize": [
+        256,
+        128
+      ],
+      "sky": "mossy_forest_sky.jpg",
+      "skySize": [
+        2048,
+        1024
+      ],
+      "exposure": 1
+    },
+    "lantern": {
+      "asset": "kloofendal_misty_morning",
+      "deco": "lantern",
+      "name": "Kloofendal Misty Morning",
+      "author": {
+        "Greg Zaal": "All"
+      },
+      "url": "https://polyhaven.com/a/kloofendal_misty_morning",
+      "env": "kloofendal_misty_morning_env.png",
+      "envSize": [
+        256,
+        128
+      ],
+      "sky": "kloofendal_misty_morning_sky.jpg",
+      "skySize": [
+        2048,
+        1024
+      ],
+      "exposure": 1
+    },
+    "neon": {
+      "asset": "shanghai_bund",
+      "deco": "neon",
+      "name": "Shanghai Bund",
+      "author": {
+        "Greg Zaal": "All"
+      },
+      "url": "https://polyhaven.com/a/shanghai_bund",
+      "env": "shanghai_bund_env.png",
+      "envSize": [
+        256,
+        128
+      ],
+      "sky": "shanghai_bund_sky.jpg",
+      "skySize": [
+        2048,
+        1024
+      ],
+      "exposure": 1
+    },
+    "valley": {
+      "asset": "aarfontein_dirt_road",
+      "deco": "valley",
+      "name": "Aarfontein Dirt Road",
+      "author": {
+        "Jarod Guest": "backplates",
+        "Dario Barresi": "all"
+      },
+      "url": "https://polyhaven.com/a/aarfontein_dirt_road",
+      "env": "aarfontein_dirt_road_env.png",
+      "envSize": [
+        256,
+        128
+      ],
+      "sky": "aarfontein_dirt_road_sky.jpg",
+      "skySize": [
+        2048,
+        1024
+      ],
+      "exposure": 1
+    }
+  },
+  "generated": "2026-12-28"
+}

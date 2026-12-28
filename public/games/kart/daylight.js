@@ -1,5 +1,6 @@
 // 比賽中的光影變化：太陽（或月亮）沿弧線慢慢移動，天色、霧、環境光、影子跟著平順變化
 import { MOOD, MOOD_END } from './looks.js';
+import { updateHdriTint } from './sky.js';
 
 /** 從起點走到終點要幾秒，之後原路折返 */
 export const DAY_SPAN = 240;
@@ -128,6 +129,16 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high' }) {
     u.uHorizon.value.setRGB(...now.horizon, srgb);
     u.uSunColor.value.setRGB(...now.sunColor, srgb);
     u.uCover.value.set(...now.clouds);
+    // 有 HDRI 天空時更新調色（白天到黃昏的變化）
+    if (u.uHdriTint) {
+      // 用天空漸層的變化當調色：混合 zenith 和 horizon，讓 HDRI 跟著天色變化
+      const tint = [
+        (now.zenith[0] + now.horizon[0]) * 0.5 + 0.5,
+        (now.zenith[1] + now.horizon[1]) * 0.5 + 0.5,
+        (now.zenith[2] + now.horizon[2]) * 0.5 + 0.5,
+      ];
+      updateHdriTint(sky, tint);
+    }
     // 霧色：走後製（HDR）時用線性色；直接畫到畫布時霧在色調映射之後才混合，要直接給 sRGB 數值，天空底部也用同一個顏色才接得起來
     if (sky.userData.hdr) scene.fog.color.setRGB(...now.horizon, srgb);
     else scene.fog.color.setRGB(...now.horizon);

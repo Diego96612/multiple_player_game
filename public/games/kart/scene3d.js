@@ -10,6 +10,8 @@ import { animateFlame, buildKart, rollWheels } from './kart-models.js';
 import { BOOST_POWER, createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
 import { effectModels, flyingModels, trapModels } from './item-models.js';
+import { hdriKit } from './hdri.js';
+import { useHdriSky } from './sky.js';
 
 /** 名字標籤依鏡頭距離的大小（寬:高 = 4:1） */
 export function labelScale(dist) {
@@ -432,6 +434,31 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         rope.scale.set(1.4 + Math.sin(time * 40) * 0.5, 1.4, a.distanceTo(b));
         rope.lookAt(b.x, b.y + 10, b.z);
       });
+    },
+    /**
+     * 設定 HDRI 環境圖（需要在有 renderer 以後呼叫）
+     * @param {any} renderer WebGLRenderer
+     * @returns {boolean} 是否成功設定
+     */
+    setupHdri(renderer) {
+      const hdri = hdriKit(THREE, renderer, map.deco, map.q);
+      if (!hdri) return false;
+
+      // 有 HDRI 環境圖時用它取代程式版
+      if (hdri.envMap) {
+        // 先釋放舊的環境圖
+        scene.environment?.dispose?.();
+        scene.environment = hdri.envMap;
+        // 調整 environmentIntensity：HDRI 通常比程式版亮，降低強度讓金屬與玻璃的亮度差不多
+        scene.environmentIntensity = 0.32;
+      }
+
+      // 把 sky.jpg 設給天空球
+      if (hdri.skyMap) {
+        useHdriSky(map.sky, hdri.skyMap, map.mood.sun);
+      }
+
+      return true;
     },
     dispose() {
       scene.environment?.dispose();

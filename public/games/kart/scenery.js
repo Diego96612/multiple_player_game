@@ -260,7 +260,7 @@ export function buildScenery(THREE, track, quality = 'high') {
   sunLight.shadow.normalBias = 1.2;
 
   return {
-    group, sky, sun, sunLight, hemi, mood,
+    group, sky, sun, sunLight, hemi, mood, deco, q,
     environment: q.pbr ? environmentMap(THREE, mood) : null,
     update(time) {
       clock.value = time;
