@@ -9,7 +9,7 @@ import { randomLoadout } from '../../public/games/kart/loadout.js';
 import { surfaceHeight } from '../../public/games/kart/terrain.js';
 import {
   cameraFor, createKartScene, createChaseCamera, updateChaseCamera, labelScale, to3d,
-  tuneLevel, effectLevel, lowestLevel, isSoftwareRenderer, createResolutionTuner, setupRenderer,
+  tuneLevel, effectLevel, lowestLevel, isSoftwareRenderer, createResolutionTuner, maxPixelRatio, setupRenderer,
 } from '../../public/games/kart/scene3d.js';
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
@@ -260,4 +260,18 @@ test('陰影只算一次，不會每一幀重算', () => {
   assert.equal(renderer.shadowMap.autoUpdate, false);
   assert.equal(renderer.shadowMap.needsUpdate, true);
   assert.equal(renderer.toneMapping, THREE.ACESFilmicToneMapping);
+});
+
+// 一般桌機的 devicePixelRatio 是 1，照著它畫永遠只有 1 倍，鋸齒全靠 MSAA 撐。
+// 高畫質改成至少畫 1.5 倍再縮到螢幕上，MSAA 處理不到的地方才會乾淨。
+test('解析度上限：高畫質至少超取樣 1.5 倍，中低畫質不超過螢幕像素', () => {
+  assert.equal(maxPixelRatio('high', 1), 1.5, '一般螢幕的高畫質要超取樣');
+  assert.equal(maxPixelRatio('high', 1.25), 1.5);
+  assert.equal(maxPixelRatio('high', 2), 2, '視網膜螢幕最多兩倍');
+  assert.equal(maxPixelRatio('high', 3), 2, '再高也只到兩倍，不然畫不動');
+  assert.equal(maxPixelRatio('mid', 1), 1, '中畫質不超取樣');
+  assert.equal(maxPixelRatio('mid', 3), 1.5, '中畫質最多 1.5 倍');
+  assert.equal(maxPixelRatio('low', 2), 1.5);
+  assert.equal(maxPixelRatio('high', 0), 1.5, '拿不到 devicePixelRatio 時當作 1');
+  assert.equal(maxPixelRatio('mid', undefined), 1);
 });

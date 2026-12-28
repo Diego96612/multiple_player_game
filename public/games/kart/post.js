@@ -331,7 +331,8 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
       const opt = { type: THREE.HalfFloatType, depthBuffer: false };
       const rt = (k) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w / k)), Math.max(1, Math.round(h / k)), opt);
       t = {
-        scene: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(w, h) }),
+        // 高畫質用 8 倍 MSAA，招牌邊緣、欄杆、電線這種細長的東西鋸齒差很多；中畫質維持 4 倍
+        scene: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: high ? 8 : 4, depthTexture: new THREE.DepthTexture(w, h) }),
         grade: rt(1), halfA: rt(2), halfB: rt(2), quarterA: rt(4), quarterB: rt(4), rays: rt(4), ssrA: rt(2), ssrB: rt(2),
       };
       sets.set(key, t);

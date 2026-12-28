@@ -37,6 +37,15 @@
 - 高畫質的影子改用 `PCFSoftShadowMap`，中、低畫質維持 `PCF`。
 - `tools/blender/shot-track.js` 也會跟著鏡頭縮取景（設 `NO_SHADOW_FIT=1` 可以拍照全圖的對照圖），不然截圖看到的影子會比實際粗。
 
+### 畫質第 3 項「解析度與反鋸齒」：已完成，三種測試全過
+
+單元 278、功能 10、瀏覽器 19，失敗 0。
+
+- 原本 `createResolutionTuner(Math.min(1.5, devicePixelRatio))`，但一般桌機的 `devicePixelRatio` 就是 1，所以上限永遠是 1 倍，等於完全沒有超取樣。抽成 `maxPixelRatio(quality, dpr)`：高畫質取 `min(2, max(1.5, dpr))`，中低畫質維持 `min(1.5, dpr)`。
+- 後製畫面的 MSAA 高畫質 4 倍提高到 8 倍（`post.js` 的 `samples`），中畫質維持 4 倍。
+- 兩項都在原本的自動調節（`tuner`）之下，跑不順會自己一級一級降，所以慢的電腦不會卡死。
+- `screen-game.js` 的 `quality` 原本宣告在 `if (mode === 'split')` 裡面，`tuner` 在外面讀不到，已經提到外層宣告。
+
 ### 還沒做的
 
 - **每張地圖的色調還沒逐張調**。五張都已目視確認過（截圖在雲端 session 的暫存區，沒有進 repo），畫面正常、三角形數量和改之前完全一樣。海灣那張 `ivy_beach_sunrise` 的雲偏暗偏重，可以之後用 `uHdriTint` 或換一張參考照片調整。

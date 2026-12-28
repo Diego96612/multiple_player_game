@@ -139,6 +139,20 @@ export function tuneLevel(s, ms, top, span = 1.5) {
  * 每 1.5 秒看一次速度，等級變了就呼叫 apply(解析度倍率, 特效設定)
  * effects = false（手機）時只調解析度；true（電視後製）時先關 SSR、再降光束和雲，最後才降解析度
  */
+/**
+ * 畫面最多畫到螢幕像素的幾倍。
+ * 一般桌機的 devicePixelRatio 是 1，照著它畫就永遠只有 1 倍，鋸齒全靠 MSAA 撐。
+ * 高畫質（有顯示卡、最多兩個人）改成至少 1.5 倍再縮到螢幕上（超取樣），
+ * MSAA 處理不到的地方（高光、貼圖、樹葉的半透明邊）也會跟著乾淨；視網膜螢幕最多 2 倍。
+ * 中、低畫質維持原本的做法，不超過螢幕本身的像素。
+ * @param {'high'|'mid'|'low'} quality
+ * @param {number} dpr window.devicePixelRatio
+ */
+export function maxPixelRatio(quality, dpr = 1) {
+  const d = dpr > 0 ? dpr : 1;
+  return quality === 'high' ? Math.min(2, Math.max(1.5, d)) : Math.min(1.5, d);
+}
+
 export function createResolutionTuner(max, apply, { effects = false } = {}) {
   const skip = effects ? 0 : 2;
   const top = lowestLevel(max) - skip;

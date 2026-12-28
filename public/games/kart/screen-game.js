@@ -5,7 +5,7 @@ import { drawTrackLayer, drawFrame } from './render.js';
 import { drawSplitHud } from './hud.js';
 import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
 import { cleanLoadout, randomLoadout } from './loadout.js';
-import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, setupRenderer, updateChaseCamera } from './scene3d.js';
+import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, maxPixelRatio, setupRenderer, updateChaseCamera } from './scene3d.js';
 import { createPost } from './post.js';
 import { loadForged } from './forged.js';
 import { loadSceneryModels } from './scenery-models.js';
@@ -75,6 +75,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let world = null;
   let post = null;
   const cameras = [];
+  // 解析度上限要知道畫質，所以提到這裡宣告；不是分割畫面時用不到
+  let quality = 'low';
   const lens = cameraFor(race.cc);
   if (mode === 'split') {
     canvas3d.hidden = false;
@@ -82,7 +84,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: false, powerPreference: 'high-performance' });
     renderer.setScissorTest(true);
     // 沒有顯示卡的電腦用手機那套精簡畫質，才跑得動
-    const quality = isSoftwareRenderer(renderer) ? 'low' : humanOrder.length > 2 ? 'mid' : 'high';
+    quality = isSoftwareRenderer(renderer) ? 'low' : humanOrder.length > 2 ? 'mid' : 'high';
     // 陰影的種類依畫質決定，所以要先知道 quality
     setupRenderer(THREE, renderer, track, quality);
     world = createKartScene(THREE, { track, players: all, quality });
@@ -119,7 +121,9 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   }
 
   // 跑不順時先關 SSR、再降光束和雲，最後才降解析度
-  const tuner = createResolutionTuner(Math.min(1.5, window.devicePixelRatio || 1), (r, fx) => {
+  // 跑不順時下面的 tuner 會自己一級一級降下來，所以上限拉高不會卡住慢的電腦
+  const maxRatio = maxPixelRatio(quality, window.devicePixelRatio);
+  const tuner = createResolutionTuner(maxRatio, (r, fx) => {
     renderer?.setPixelRatio(r);
     post?.setLevel(fx);
   }, { effects: true });
