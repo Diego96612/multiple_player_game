@@ -34,7 +34,7 @@
 - 低畫質（手機）十秒才重畫一次影子，車子在這段時間可以跑三千單位，縮了會跑出範圍，所以維持照全圖。
 - `bias` 和 `normalBias` 跟著取景大小等比例縮。原本的值是照全圖調的，取景縮小後 texel 變細，不縮的話影子會整個離開投影的物體。
 - 踩到的坑：`fitShadow` 移動 `target` 之後，一定要同時重算 `sunLight.position`，否則光的方向會跑掉、影子打到別的地方去，看起來就像影子消失了。兩邊現在共用 `SUN_DISTANCE` 常數。
-- 高畫質的影子改用 `PCFSoftShadowMap`，中、低畫質維持 `PCF`。
+- 影子一律用 `PCFShadowMap`。**three 0.188 已經把 `PCFSoftShadowMap` 拿掉了**，設下去只會印一行 `has been removed. Using PCFShadowMap instead.` 然後退回 PCF，所以不要再試。真的要軟邊只剩 `VSMShadowMap`，但它要另外調 bias，而且會有漏光。
 - `tools/blender/shot-track.js` 也會跟著鏡頭縮取景（設 `NO_SHADOW_FIT=1` 可以拍照全圖的對照圖），不然截圖看到的影子會比實際粗。
 
 ### 畫質第 3 項「解析度與反鋸齒」：已完成，三種測試全過
@@ -61,9 +61,19 @@
 
 ### 還沒做的（依順序）
 
-1. 地面與岩石做出真的凹凸（位移或視差），不只是法線貼圖。
-3. 加強角落陰影（SSAO）、調整整體色調。
-4. 做完還有額度：西遊記師徒四人角色，之後道具改版。
+1. **地面與岩石做出真的凹凸**（位移或視差），不只是法線貼圖。**這一輪試過一次，刻意沒推，先把查到的東西記下來**：
+
+   - 三向投影的照片材質**有四套各自獨立的實作**，不是只有一處，所以只改一個地方沒有用：
+     - `public/games/kart/photo-triplanar.js` 的 `photoDual()`：森林的苔石、樹皮，天燈山城的石牆、紅磚、洗石子
+     - `public/games/kart/valley-scape.js` 的 `photoRock()`：**裂谷的崖壁、岩階、碎石坡**（最想要凹凸的就是這個，它不走 `photoDual`）
+     - `public/games/kart/ground.js`：地面的多層混合
+     - `public/games/kart/road.js`：路面
+   - 我這一輪只在 `photoDual()` 加了視差（steep parallax，六步、往回插值一次，用 `nrh` 的 B 通道當高度），**但拍不出差別**：崖壁根本不走那條路徑，天燈山城的石牆在路上的鏡頭裡又太遠。把視差放大到 0.25 也看不出來，等於沒驗證成功，所以整段撤掉了，`main` 上沒有這段程式。
+   - 下一棒要做的話，**從 `valley-scape.js` 的 `photoRock()` 開始**，那裡的崖壁近看最明顯，而且 `rockwall`、`rockstep`、`scree` 這一輪都已經是 2048，高度圖的細節夠。
+   - 驗收要用近距離、斜看的鏡頭，例如 `node tools/blender/shot-track.js out valley '[["cliff-wall",0,150,40,30,20]]' high`；用正面遠景的鏡頭看不出來。
+   - 視差要用 `cameraPosition`（three 內建的 uniform）算視線方向，除以該投影軸的分量時記得夾住，不然掠角會推到天邊。
+2. 加強角落陰影（SSAO）、調整整體色調。
+3. 做完還有額度：西遊記師徒四人角色，之後道具改版。
 
 ### 這一輪沒處理、但看得到的小問題
 

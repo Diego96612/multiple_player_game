@@ -84,8 +84,9 @@ export function setupRenderer(THREE, renderer, track, quality = 'high') {
   renderer.toneMappingExposure = mood.exposure;
   // 會投影的東西都不會動，所以陰影只在第一幀算一次
   renderer.shadowMap.enabled = true;
-  // 取景縮小之後邊緣已經細很多，高畫質再用軟陰影把鋸齒抹掉；低畫質維持原樣
-  renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  // three 0.188 已經把 PCFSoftShadowMap 拿掉了（設下去只會印一行警告然後退回 PCF），
+  // 所以這裡就直接用 PCF。影子的邊緣改由 fitShadow 把取景縮小來處理
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 }
