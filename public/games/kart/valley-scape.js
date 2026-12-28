@@ -127,7 +127,8 @@ function rockMaterials(ctx) {
   const kit = photoKit(ctx.THREE, ctx.q);
   const made = {
     rock: photoRock(ctx, kit, { wall: 'rockwall', flat: 'rockstep', wallSize: 120, flatSize: 96, tint: [1.0, 0.95, 0.9], low: [1.12, 1.0, 0.82], high: [1.0, 0.78, 0.64] }),
-    ledge: photoRock(ctx, kit, { wall: 'rockstep', flat: 'rockstep', wallSize: 96, flatSize: 96, tint: [1.2, 1.02, 0.78], low: [1.1, 1.04, 0.88], high: [1.04, 0.92, 0.78], bump: 2.0 }),
+    // 岩階的照片貼得比岩壁小一號：一階只有十幾二十單位高，貼圖太大就只剩一片平塗，看不出岩階的紋理
+    ledge: photoRock(ctx, kit, { wall: 'rockstep', flat: 'rockstep', wallSize: 46, flatSize: 58, tint: [1.2, 1.02, 0.78], low: [1.1, 1.04, 0.88], high: [1.04, 0.92, 0.78], bump: 2.8 }),
     scree: photoRock(ctx, kit, { wall: 'scree', flat: 'scree', wallSize: 54, flatSize: 52, tint: [1.52, 1.28, 0.8], low: [1.08, 1.06, 0.94], high: [1.04, 0.96, 0.84], bump: 3.2 }),
   };
   const plain = () => material(ctx, 'rock');
@@ -210,7 +211,7 @@ function buildMesas(ctx) {
 const CLIFF_LEN = 150;   // 模型的名目長度
 const CLIFF_HIGH = 200;  // 模型的名目高度
 const CLIFF_STEP = 18;   // 每隔幾個取樣點放一段
-const APRON = 19;        // 模型裡碎石坡趾部凸出原點多遠（朝路的那一側）
+const APRON = 30;        // 模型裡碎石坡趾部凸出原點多遠（朝路的那一側，取三種崖壁段裡最大的）
 
 /** 從路邊往外找岩壁：回傳 [崖腳離路多遠, 崖腳高度, 壁頂高度]，找不到回傳 null */
 function wallProbe(track, p, side, half) {

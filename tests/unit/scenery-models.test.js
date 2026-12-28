@@ -204,6 +204,12 @@ test('峽谷的岩體模組（遠景台地、崖壁段、岩柱）都載得到�
       assert.ok(b.min.x >= -76 && b.max.x <= 76, `${name} 的長度不對：${b.min.x}～${b.max.x}`);
       assert.ok(b.min.y >= -8 && b.max.y <= 201, `${name} 的高度不對：${b.min.y}～${b.max.y}`);
     }
+    // 岩階是破碎不規則的：每一階的厚薄深淺沿著崖壁一直在變，不是一層層等高的方塊疊起來，
+    // 所以岩階那一段的頂點高度會散在很多個數值上，而不是集中在十幾條水平線上
+    const ledge = sceneryKit(THREE, name).geometries().ledge.attributes.position;
+    const levels = new Set();
+    for (let i = 0; i < ledge.count; i++) levels.add(Math.round(ledge.getY(i)));
+    assert.ok(levels.size > 50, `${name} 的岩階太規則，只有 ${levels.size} 種高度`);
   }
   // 遠景台地的頂面是水平的：最高的一圈頂點高度幾乎一樣
   const top = sceneryKit(THREE, 'mesa-a').geometries().rock.attributes.position;

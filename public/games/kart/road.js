@@ -139,7 +139,7 @@ function dataTexture(THREE, data, size, aniso, srgb) {
 
 /**
  * 路面貼圖：u 橫跨整條路、v 沿著前進方向，一張圖蓋一個路寬見方。
- * 柏油顆粒、細裂縫、灌縫膠、修補過的方塊、常走的兩條線、油漬、煞車胎痕、磨損的標線。
+ * 柏油顆粒、細裂縫、裂縫封填線、小塊的修補、常走的兩條線、油漬、煞車胎痕、磨損的標線。
  * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度、B 是標線遮罩
  * photo 為真時底色改成平的中灰，顏色圖只剩「相對明暗」，照片柏油才不會被乘兩次顆粒
  * wet 為真時 data 的 A 通道再畫一張「雨後積水」的遮罩
@@ -147,10 +147,20 @@ function dataTexture(THREE, data, size, aniso, srgb) {
 function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, photo = false, wet = false) {
   const col = new Uint8Array(size * size * 4);
   const dat = pbr ? new Uint8Array(size * size * 4) : null;
-  const patches = [0, 1, 2].map((k) => {
-    const u0 = 0.08 + rand(k, 501) * 0.6;
-    return { u0, u1: u0 + 0.1 + rand(k, 502) * 0.2, v0: rand(k, 503), len: 0.08 + rand(k, 504) * 0.18 };
-  });
+  // 修補塊：挖補一小塊壞掉的路面而已，所以數量少、面積小，中心落在車道上
+  const patches = [0, 1].map((k) => ({
+    u: 0.2 + rand(k, 501) * 0.6,
+    v: rand(k, 503),
+    hw: 0.028 + rand(k, 502) * 0.03,   // 半寬：約路寬的 6%～12%
+    hl: 0.03 + rand(k, 504) * 0.028,   // 半長
+    seed: 541 + k * 17,
+  }));
+  // 裂縫封填線：舊裂縫被灌上瀝青膠的那幾條細線。等值線天生就是連續又彎曲的，
+  // u 方向的頻率調高，線才會順著前進方向長長地延伸，而不是橫過整條路
+  const seals = [
+    { f: 4, wide: 3.2, w: 0.0040, seed: 69, k: 1.0 },
+    { f: 9, wide: 2.4, w: 0.0026, seed: 77, k: 0.75 },
+  ];
   const oils = [0, 1, 2, 3, 4, 5].map((k) => ({ u: pick([0.3, 0.5, 0.7], rand(k, 511)) + (rand(k, 512) - 0.5) * 0.06, v: rand(k, 513), r: 0.012 + rand(k, 514) * 0.03 }));
   const skids = [0, 1].map((k) => ({ u: 0.25 + rand(k, 521) * 0.5, bend: (rand(k, 522) - 0.5) * 0.25, v0: rand(k, 523), len: 0.3 + rand(k, 524) * 0.4 }));
   const wrap = (d) => d - Math.round(d);
@@ -171,20 +181,34 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
         hgt += 0.25;
         rough -= 0.2;
       }
-      // 修補過的方塊：比較新、比較黑、比較平，四周一圈接縫
+      // 修補塊：挖掉一塊壞路面重鋪，新的瀝青只比舊路面深一點點、表面平一點，
+      // 邊界是機具切出來又被雜訊啃過的歪斜輪廓（不是方正的矩形），外圍一圈細細的灌膠接縫
       for (const p of patches) {
-        const dv = (v - p.v0 + 1) % 1;
-        if (u < p.u0 || u > p.u1 || dv > p.len) continue;
-        const rim = Math.min(u - p.u0, p.u1 - u, dv, p.len - dv);
-        t = t * 0.8 + 4;
-        hgt = 0.5 + (hgt - 0.5) * 0.5;
-        rough -= 0.05;
-        if (rim < 0.004) {
-          t -= 16;
-          hgt -= 0.3;
-        }
+        const a = Math.abs(u - p.u) / p.hw;
+        const b = Math.abs(wrap(v - p.v)) / p.hl;
+        const s = Math.max(a, b) * 0.74 + Math.hypot(a, b) * 0.26;  // 近似圓角矩形
+        if (s > 1.4) continue;
+        const bound = 1 + (fbm(u * 34, v * 34, 3, p.seed, 34) - 0.5) * 0.52;
+        const inside = smooth(0, 0.08, bound - s);
+        t = lerp(t, t * 0.88 + 3, inside);
+        hgt = lerp(hgt, 0.5 + (hgt - 0.5) * 0.62, inside);
+        rough -= 0.04 * inside;
+        const seamK = smooth(0.014, 0, Math.abs(bound - s));
+        t -= 9 * seamK;
+        hgt -= 0.22 * seamK;
+        rough -= 0.3 * seamK;
       }
-      // 舊路面上的細裂縫
+      // 裂縫封填線：又細又長、歪歪扭扭的灌膠，微微鼓起、比柏油光滑
+      for (const s of seals) {
+        const d = Math.abs(fbm(u * s.f * s.wide, v * s.f, 4, s.seed, s.f) - 0.5);
+        if (d > s.w) continue;
+        const k = smooth(s.w, s.w * 0.35, d) * s.k * (0.55 + old * 0.9);
+        t -= 11 * k;
+        // 濕路面本來就夠亮，封填線再壓低粗糙度會變成一條條反光的白線，所以濕的時候只留一點點
+        hgt += (wet ? 0.045 : 0.1) * k;
+        rough -= (wet ? 0.06 : 0.28) * k;
+      }
+      // 舊路面上沒封起來的細裂縫
       if (old > 0.5 && !photo && Math.abs(fbm(u * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
         t -= 26;
         hgt -= 0.45;
