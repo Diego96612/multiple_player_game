@@ -139,3 +139,33 @@ test('沒有 HDRI 檔案時畫面必須跟現在一模一樣', async () => {
   assert.equal(hdriInfo('water'), null, '未載入時 hdriInfo 應回傳 null');
   resetHdri();
 });
+
+// 回歸測試：hdri.mjs 以前會把整個 SOURCES.md 重寫掉，26 組照片材質的來源因此全部不見。
+// 現在改成只追加標記之間的 HDRI 段落，兩段要能共存。
+test('SOURCES.md 同時留著照片材質與 HDRI 兩段，兩支工具不互相覆蓋', () => {
+  const md = fs.readFileSync(path.join(DIR, 'SOURCES.md'), 'utf8');
+  const start = md.indexOf('<!-- HDRI-START');
+  assert.ok(start > 0, 'SOURCES.md 少了 HDRI 段落');
+  const end = md.indexOf('<!-- HDRI-END -->', start);
+  assert.ok(end > start, 'HDRI 段落沒有收尾標記');
+
+  const photoPart = md.slice(0, start);
+  const hdriPart = md.slice(start, end);
+
+  // 照片材質那一段還在，而且逐筆列著
+  assert.ok(photoPart.includes('照片材質來源'), '照片材質那一段被蓋掉了');
+  const photoRows = photoPart.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));
+  assert.equal(photoRows.length, 26, `照片材質應該有 26 筆，現在是 ${photoRows.length} 筆`);
+
+  // HDRI 那一段五張地圖都在，每一筆都標 CC0
+  const hdriRows = hdriPart.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));
+  assert.equal(hdriRows.length, DECOS.length);
+  for (const row of hdriRows) assert.ok(row.trimEnd().endsWith('| CC0 |'), `這一筆沒有標 CC0：${row}`);
+  if (hasManifest) {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    for (const m of Object.values(manifest.sets)) {
+      assert.ok(hdriPart.includes(m.name), `HDRI 段落少了 ${m.name}`);
+      assert.ok(hdriPart.includes(m.url), `HDRI 段落少了 ${m.url}`);
+    }
+  }
+});

@@ -75,8 +75,9 @@ test('來源清單每一筆都是 CC0、有作者、網址指向 Poly Haven，SO
     assert.ok(md.includes(m.url), `SOURCES.md 少了 ${m.url}`);
     for (const who of Object.keys(m.authors)) assert.ok(md.includes(who), `SOURCES.md 少了作者 ${who}`);
   }
-  // 每一行材質都要寫 CC0
-  const rows = md.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));
+  // 每一行材質都要寫 CC0。只看照片材質那一段，HDRI 段落（hdri.mjs 追加的）由 hdri.test.js 管
+  const photoPart = md.split('<!-- HDRI-START')[0];
+  const rows = photoPart.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));
   assert.equal(rows.length, SLOTS.length);
   for (const row of rows) assert.ok(row.trimEnd().endsWith('| CC0 |'), `這一筆沒有標 CC0：${row}`);
 });

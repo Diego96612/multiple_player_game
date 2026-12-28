@@ -140,6 +140,10 @@ export function loadHdri(quality = 'high', opts = {}) {
     return true;
   })().catch((err) => {
     console.warn(err.message);
+    // 失敗就把狀態整個清掉，不要留著上一次讀到的 manifest，
+    // 否則 hdriManifest() 會回傳半套資料，呼叫端會以為載成功了
+    manifest = null;
+    images = null;
     pending = null;
     return false;
   });

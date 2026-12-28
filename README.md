@@ -217,6 +217,15 @@
 - 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`）
 - **載不到圖檔時會自動退回原本程式算出來的貼圖**，比賽照常能開
 
+### HDRI 天空與環境光
+
+- 五張地圖各配一張 Poly Haven 的 CC0 全景天空：海灣 `ivy_beach_sunrise`、森林 `mossy_forest`、天燈山城 `kloofendal_misty_morning`、霓虹 `shanghai_bund`、裂谷 `aarfontein_dirt_road`，合計約 4.7 MB（上限 6 MB）
+- 每張拆成兩個檔：`<名稱>_env.png` 是 256×128 的 RGBE 編碼圖，解碼方式 `linear_rgb = rgb / 256 * pow(2, a - 128)`，給環境光與金屬反射用；`<名稱>_sky.jpg` 是 2048×1024、已色調映射的等距柱狀投影天空圖，給背景用
+- 高畫質兩個檔都載，中畫質只載 `env.png`，手機不載
+- 重新下載：`node tools/textures/hdri.mjs`。只重寫來源清單裡的 HDRI 段落、不重新下載：`node tools/textures/hdri.mjs --sources-only`
+- `textures/SOURCES.md` 裡照片材質與 HDRI 各佔一段，用 `<!-- HDRI-START -->`／`<!-- HDRI-END -->` 標記隔開。`fetch.mjs` 只重寫照片材質那段、`hdri.mjs` 只重寫 HDRI 那段，兩支工具不會把對方的來源清單洗掉
+- **載不到時會把載入狀態整個清空並退回原本程式算的天空**，不會留下半套資料，比賽照常能開
+
 ### 畫質
 
 不用設定，會自動選：
@@ -325,6 +334,7 @@ npm start
   - `daylight.js`：比賽中的光影變化：太陽（或月亮）沿弧線慢慢移動，天色、霧、影子跟著變化
   - `post.js`：後製管線（電視 high／mid 用）：HDR、MSAA、SSR（只有 high）、雲影、God rays、泛光、速度感、ACES 輸出
   - `sky.js`：天空：漸層、太陽與月亮、星星和雲（電視用有厚度的體積雲，手機用便宜的 2D 雲）
+  - `hdri.js`：HDRI 天空與環境光：讀 `textures/hdri.json`、自己解 RGBE 編碼的 `env.png`、產生環境貼圖與背景天空圖，載不到就清空狀態回傳 null 讓場景退回程式天空
   - `kart-models.js`：把鑄造車身、輪子、引擎和角色組成一台車，還有玻璃、零件材質、火焰和會轉的輪子
   - `car-bodies.js`：五台敞篷超跑的造型：沿車長一排切面放樣，再加車燈、進氣口、擴散器、座艙（給建模工具用）
   - `scenery-models.js`：載入 Blender 建好的場景模型（`models/signs.bin`：五條賽道的跨路大門、起終點龍門架（含橫幅字）、路邊看板架，以及一個字一塊的字牌，字牌樣式是自己設計的，大門和架子的外形參考實景照片，照片沒有放進專案；`models/bay.bin`：海灣的房子、小店、陽傘、碼頭、燈塔、修道院；`models/lantern.bin`：天燈山城的老街房屋三款、寺廟、寶塔、涼亭、石燈籠、燈籠柱；`models/valley.bin`：裂谷峭壁的礦場、營地、繩索吊橋和天然石拱；`models/canyon.bin`：裂谷峭壁的遠景平頂台地四種、崖壁段三種（岩階破碎不規則、階面上有落石堆）、岩柱三種；`models/coast.bin`：海灣的海岬本體（岩岸＋土坡）三種、遠處小島本體三種、礁石群三種、漂流木兩種（海岬與小島的樹冠改由遊戲端用 `plants.js` 的卡片式植物種上去，不烘進這個檔）；`models/trees.bin`：森林的小木屋三款、瞭望樹屋、帳篷、水車磨坊、木棧道和吊橋塔；`models/citysigns.bin`：霓虹高架的店家招牌 48 個、停車場燈箱、飯店屋頂大字、音樂廳與車站名牌；`models/neon.bin`：摩天輪、音樂廳、電視塔、捷運站與列車；`models/cityfront.bin`：霓虹高架近路大樓的外牆細部（陽台、鐵窗、冷氣室外機、曬衣架、屋頂水塔）。造型參考實景照片，沒有使用任何照片或商標；手機仍用程式拼的版本，面數較少）

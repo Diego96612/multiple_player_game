@@ -149,6 +149,26 @@ function serveCache() {
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ server, port: server.address().port })));
 }
 
+const HDRI_MARK_START = '<!-- HDRI-START：以下由 tools/textures/hdri.mjs 產生，不要手改 -->';
+const HDRI_MARK_END = '<!-- HDRI-END -->';
+
+// 照片材質這一段由這支工具重寫，但 tools/textures/hdri.mjs 追加的 HDRI 段落要原封不動留著，
+// 不然兩支工具會互相把對方的來源清單洗掉
+function writeSources(manifest) {
+  const file = path.join(OUT, 'SOURCES.md');
+  let keep = '';
+  if (fs.existsSync(file)) {
+    const prev = fs.readFileSync(file, 'utf8');
+    const from = prev.indexOf(HDRI_MARK_START);
+    if (from >= 0) {
+      const to = prev.indexOf(HDRI_MARK_END, from);
+      keep = to >= 0 ? prev.slice(from, to + HDRI_MARK_END.length) : prev.slice(from);
+    }
+  }
+  const body = sourcesMarkdown(manifest).replace(/\s*$/, '\n');
+  fs.writeFileSync(file, keep ? `${body}\n${keep}\n` : body);
+}
+
 function sourcesMarkdown(manifest) {
   const lines = [
     '# 照片材質來源',
@@ -235,7 +255,7 @@ async function main() {
 
   manifest.files = listFiles();
   fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 1)}\n`);
-  fs.writeFileSync(path.join(OUT, 'SOURCES.md'), sourcesMarkdown(manifest));
+  writeSources(manifest);
   const total = manifest.files.reduce((s, [, v]) => s + v, 0);
   console.log(`共 ${manifest.files.length} 個圖檔，合計 ${(total / 1024 / 1024).toFixed(2)} MB`);
   if (total > LIMIT) throw new Error(`圖檔太大：${(total / 1024 / 1024).toFixed(2)} MB，上限 40 MB`);

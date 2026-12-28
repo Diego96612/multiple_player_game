@@ -1,5 +1,6 @@
 // 從 Poly Haven（全站 CC0）下載 HDRI，重新打包成遊戲用的兩個檔：env.png 與 sky.jpg
 // node tools/textures/hdri.mjs [--force]
+// node tools/textures/hdri.mjs --sources-only  只重寫 SOURCES.md 的 HDRI 段落，不重新下載
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +18,7 @@ const OUT = path.join(ROOT, 'public/games/kart/textures/hdri');
 const CACHE = path.join(os.tmpdir(), 'kart-hdri-cache');
 const LIMIT = 6 * 1024 * 1024;
 const FORCE = process.argv.includes('--force');
+const SOURCES_ONLY = process.argv.includes('--sources-only');
 
 function guard(url) {
   const host = new URL(url).host;
@@ -210,26 +212,46 @@ const REPACK = (job) => {
   })();
 };
 
-function sourcesMarkdown(manifest) {
+const HDRI_MARK_START = '<!-- HDRI-START：以下由 tools/textures/hdri.mjs 產生，不要手改 -->';
+const HDRI_MARK_END = '<!-- HDRI-END -->';
+
+// 只產生 HDRI 這一段。照片材質那一段是 tools/textures/fetch.mjs 負責的，兩邊各寫各的，不互相覆蓋
+function hdriSection(manifest) {
   const lines = [
-    '# HDRI 與天空光線來源',
+    HDRI_MARK_START,
     '',
-    '這個資料夾的 HDRI 全部來自 [Poly Haven](https://polyhaven.com/)，授權為 **CC0**。',
-    `重新產生：\`node tools/textures/hdri.mjs\`（時間 ${manifest.generated}）`,
+    '## HDRI 與天空光線來源',
     '',
-    '| 地圖 | HDRI 名稱 | 作者 | 網址 |',
-    '| --- | --- | --- | --- |',
+    '這一節的 HDRI 全部來自 [Poly Haven](https://polyhaven.com/)，授權為 **CC0**。',
+    `重新產生：\`node tools/textures/hdri.mjs\`，只重寫這一節：\`node tools/textures/hdri.mjs --sources-only\`（時間 ${manifest.generated}）`,
+    '',
+    '| 地圖 | HDRI 名稱 | 作者 | 網址 | 授權 |',
+    '| --- | --- | --- | --- | --- |',
   ];
   for (const m of Object.values(manifest.sets)) {
     const who = Object.entries(m.author).map(([n, p]) => `${n}（${p}）`).join('、');
-    lines.push(`| ${m.deco} | ${m.name} | ${who} | ${m.url} |`);
+    lines.push(`| ${m.deco} | ${m.name} | ${who} | ${m.url} | CC0 |`);
   }
   const files = listFiles();
-  lines.push('', '## 檔案', '', '| 檔案 | 大小 |', '| --- | --- |');
+  lines.push('', '### HDRI 檔案', '', '| 檔案 | 大小 |', '| --- | --- |');
   for (const [f, size] of files) lines.push(`| ${f} | ${(size / 1024).toFixed(1)} KB |`);
   const total = files.reduce((s, [, v]) => s + v, 0);
-  lines.push('', `合計 ${(total / 1024 / 1024).toFixed(2)} MB`);
+  lines.push('', `合計 ${(total / 1024 / 1024).toFixed(2)} MB（上限 6 MB）。`, HDRI_MARK_END, '');
   return lines.join('\n');
+}
+
+// 把 HDRI 這一段追加到 SOURCES.md 後面，照片材質那一段原封不動。
+// 重跑時會換掉標記之間的舊內容，不會越追加越長
+function writeSources(manifest) {
+  const file = path.join(OUT, '..', 'SOURCES.md');
+  let base = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '# 材質與 HDRI 來源\n';
+  const from = base.indexOf(HDRI_MARK_START);
+  if (from >= 0) {
+    const to = base.indexOf(HDRI_MARK_END, from);
+    base = to >= 0 ? base.slice(0, from) + base.slice(to + HDRI_MARK_END.length) : base.slice(0, from);
+  }
+  base = base.replace(/\s*$/, '\n');
+  fs.writeFileSync(file, `${base}\n${hdriSection(manifest)}`);
 }
 
 function listFiles() {
@@ -242,6 +264,13 @@ async function main() {
 
   const manifestFile = path.join(ROOT, 'public/games/kart/textures/hdri.json');
   let manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : { version: 1, sets: {} };
+
+  if (SOURCES_ONLY) {
+    if (!Object.keys(manifest.sets).length) throw new Error('hdri.json 還沒有資料，要先跑一次完整下載');
+    writeSources(manifest);
+    console.log('已重寫 SOURCES.md 的 HDRI 段落，沒有重新下載');
+    return;
+  }
   manifest.generated = new Date().toISOString().slice(0, 10);
 
   const serve = await (async () => {
@@ -311,7 +340,7 @@ async function main() {
   serve.srv.close();
 
   fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
-  fs.writeFileSync(path.join(OUT, '..', 'SOURCES.md'), sourcesMarkdown(manifest));
+  writeSources(manifest);
 
   const files = listFiles();
   const total = files.reduce((s, [, v]) => s + v, 0);
