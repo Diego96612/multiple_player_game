@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { GROUND_RECIPES, PHOTO_SIZES, ROAD_RECIPES, groundRecipe, loadPhotoTextures, photoKit, photoManifest, resetPhotoTextures, roadRecipe } from '../../public/games/kart/photo-materials.js';
+import { pickSize } from '../../public/games/kart/photo-materials.js';
+import { TEXTURE_SET, sizesFor } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 
@@ -37,7 +39,12 @@ function terrainOf(track, quality) {
 test('二十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、城市柏油、橋樑混凝土、人行道鋪面、闊葉樹皮、針葉樹皮、苔蘚、石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面、瓦屋頂）都有兩種尺寸的顏色與法線高度圖', () => {
   assert.deepEqual(Object.keys(manifest.materials).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) {
-    for (const size of [1024, 512]) {
+    // 每一組的尺寸不一定一樣：路面、崖壁、岩階、碎石坡這幾組電腦版是 2048，
+    // 其他是 1024，手機和分割畫面一律 512（見 tools/textures/recipe.js 的 sizesFor）
+    const want = sizesFor(TEXTURE_SET.find((m) => m.slot === slot));
+    assert.deepEqual(Object.keys(manifest.materials[slot].files).map(Number).sort((a, b) => b - a), [...want],
+      `${slot} 的尺寸和 recipe.js 寫的對不起來`);
+    for (const size of want) {
       const files = manifest.materials[slot].files[size];
       assert.ok(files, `${slot} 少了 ${size}`);
       for (const kind of ['col', 'nrh']) {
@@ -50,7 +57,8 @@ test('二十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地�
     assert.ok(m.rough > 0 && m.rough <= 1, `${slot} 的粗糙度不合理：${m.rough}`);
     assert.equal(m.avg.length, 3);
   }
-  assert.deepEqual(manifest.sizes, Object.values(PHOTO_SIZES).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => b - a));
+  // 清單記的是所有可能出現的尺寸，每一組實際有哪幾種看自己的 files
+  assert.deepEqual(manifest.sizes, [2048, 1024, 512]);
 });
 
 test('全部圖檔合計不超過 40 MB，而且清單記的大小和實際一致', () => {
@@ -229,4 +237,27 @@ test('霓虹高架的路面是夜雨濕柏油：深色底、積水處會反射�
   assert.ok(road.material.userData.wetRoad, '反射強度由著色器逐像素決定，不再用固定值');
   assert.ok(road.material.bumpMap, '標線遮罩仍然是程式貼圖，照片不會蓋掉標線');
   resetPhotoTextures();
+});
+
+// 高畫質要 1024 時，做到 2048 的那幾組要自動拿到 2048，手機要 512 時仍然拿 512
+test('pickSize：沒有剛好的尺寸就取不小於它的最小一個', () => {
+  const big = { 2048: { col: 'a_col_2048.jpg', nrh: 'a_nrh_2048.jpg' }, 512: { col: 'a_col_512.jpg', nrh: 'a_nrh_512.jpg' } };
+  const normal = { 1024: { col: 'b_col_1024.jpg', nrh: 'b_nrh_1024.jpg' }, 512: { col: 'b_col_512.jpg', nrh: 'b_nrh_512.jpg' } };
+  assert.equal(pickSize(big, 1024).col, 'a_col_2048.jpg', '高畫質應該拿到 2048');
+  assert.equal(pickSize(big, 512).col, 'a_col_512.jpg', '手機應該拿到 512');
+  assert.equal(pickSize(normal, 1024).col, 'b_col_1024.jpg');
+  assert.equal(pickSize(normal, 512).col, 'b_col_512.jpg');
+  // 想要的比所有尺寸都大時，退而取最大的
+  assert.equal(pickSize(normal, 4096).col, 'b_col_1024.jpg');
+  assert.equal(pickSize({}, 1024), null);
+  assert.equal(pickSize(undefined, 1024), null);
+});
+
+// 遊戲端真的會載到 2048：五組大的槽位在高畫質下拿到的檔名要帶 2048
+test('高畫質實際拿到的是 2048 的檔案', () => {
+  for (const m of TEXTURE_SET.filter((x) => x.big)) {
+    const files = pickSize(manifest.materials[m.slot].files, PHOTO_SIZES.high);
+    assert.match(files.col, /_2048\.jpg$/, `${m.slot} 的高畫質不是 2048`);
+    assert.match(files.nrh, /_2048\.jpg$/, `${m.slot} 的高畫質不是 2048`);
+  }
 });

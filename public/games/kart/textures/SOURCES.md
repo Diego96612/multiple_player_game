@@ -38,9 +38,9 @@
 
 | 檔案 | 大小 |
 | --- | --- |
-| asphalt_col_1024.jpg | 404 KB |
+| asphalt_col_2048.jpg | 1654 KB |
 | asphalt_col_512.jpg | 91 KB |
-| asphalt_nrh_1024.jpg | 519 KB |
+| asphalt_nrh_2048.jpg | 2323 KB |
 | asphalt_nrh_512.jpg | 97 KB |
 | bark_col_1024.jpg | 348 KB |
 | bark_col_512.jpg | 92 KB |
@@ -50,9 +50,9 @@
 | beachsand_col_512.jpg | 81 KB |
 | beachsand_nrh_1024.jpg | 483 KB |
 | beachsand_nrh_512.jpg | 113 KB |
-| cityasphalt_col_1024.jpg | 205 KB |
+| cityasphalt_col_2048.jpg | 1144 KB |
 | cityasphalt_col_512.jpg | 32 KB |
-| cityasphalt_nrh_1024.jpg | 242 KB |
+| cityasphalt_nrh_2048.jpg | 1390 KB |
 | cityasphalt_nrh_512.jpg | 30 KB |
 | cityconcrete_col_1024.jpg | 217 KB |
 | cityconcrete_col_512.jpg | 58 KB |
@@ -106,21 +106,21 @@
 | riversand_col_512.jpg | 61 KB |
 | riversand_nrh_1024.jpg | 540 KB |
 | riversand_nrh_512.jpg | 121 KB |
-| rockstep_col_1024.jpg | 380 KB |
+| rockstep_col_2048.jpg | 1468 KB |
 | rockstep_col_512.jpg | 93 KB |
-| rockstep_nrh_1024.jpg | 405 KB |
+| rockstep_nrh_2048.jpg | 1397 KB |
 | rockstep_nrh_512.jpg | 110 KB |
-| rockwall_col_1024.jpg | 268 KB |
+| rockwall_col_2048.jpg | 1025 KB |
 | rockwall_col_512.jpg | 70 KB |
-| rockwall_nrh_1024.jpg | 403 KB |
+| rockwall_nrh_2048.jpg | 1305 KB |
 | rockwall_nrh_512.jpg | 118 KB |
 | rooftile_col_1024.jpg | 260 KB |
 | rooftile_col_512.jpg | 75 KB |
 | rooftile_nrh_1024.jpg | 384 KB |
 | rooftile_nrh_512.jpg | 111 KB |
-| scree_col_1024.jpg | 416 KB |
+| scree_col_2048.jpg | 1669 KB |
 | scree_col_512.jpg | 100 KB |
-| scree_nrh_1024.jpg | 637 KB |
+| scree_nrh_2048.jpg | 2724 KB |
 | scree_nrh_512.jpg | 137 KB |
 | shoulder_col_1024.jpg | 399 KB |
 | shoulder_col_512.jpg | 106 KB |
@@ -143,7 +143,7 @@
 | washstone_nrh_1024.jpg | 341 KB |
 | washstone_nrh_512.jpg | 55 KB |
 
-合計 25.54 MB（上限 40 MB）。
+合計 37.47 MB（上限 40 MB）。
 
 <!-- HDRI-START：以下由 tools/textures/hdri.mjs 產生，不要手改 -->
 

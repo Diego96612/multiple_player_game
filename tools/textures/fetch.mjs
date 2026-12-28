@@ -17,7 +17,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { SIZES, SOURCE_RES, TEXTURE_SET } from './recipe.js';
+import { BIG_SIZES, SIZES, SOURCE_RES, TEXTURE_SET, sizesFor } from './recipe.js';
 
 const UA = 'kart-texture-fetch/1.0';
 const API = 'https://api.polyhaven.com';
@@ -203,7 +203,8 @@ async function main() {
 
   const manifestFile = path.join(OUT, 'textures.json');
   const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : { materials: {} };
-  manifest.sizes = SIZES;
+  // 清單記所有可能出現的尺寸；每一組實際有哪幾種看 files 的鍵
+  manifest.sizes = [...new Set([...BIG_SIZES, ...SIZES])].sort((a, b) => b - a);
   manifest.generated = new Date().toISOString().slice(0, 10);
 
   if (!checkOnly) {
@@ -226,12 +227,13 @@ async function main() {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${port}/none`, { waitUntil: 'commit' }).catch(() => {});
     for (const { m, info, local } of jobs) {
-      const job = { sizes: SIZES };
+      const sizes = sizesFor(m);
+      const job = { sizes };
       for (const [kind, name] of Object.entries(local)) job[kind] = `http://127.0.0.1:${port}/${name}`;
       for (const kind of ['diffuse', 'normal', 'height', 'arm', 'rough', 'ao']) job[kind] ??= null;
       const { out, stats } = await page.evaluate(REPACK, job);
       const written = {};
-      for (const size of SIZES) {
+      for (const size of sizes) {
         for (const [kind, b64] of Object.entries(out[size])) {
           const file = `${m.slot}_${kind}_${size}.jpg`;
           fs.writeFileSync(path.join(OUT, file), Buffer.from(b64, 'base64'));

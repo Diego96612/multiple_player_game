@@ -38,6 +38,21 @@ async function readImage(name) {
 }
 
 /** 材質清單（名稱、作者、網址、授權、粗糙度統計）；載不到回傳 null */
+/**
+ * 挑一組檔案。每一組材質有哪幾種尺寸不一定一樣：路面、崖壁、岩階、碎石坡這幾組
+ * 電腦版是 2048，其他是 1024，手機和分割畫面一律 512（見 tools/textures/recipe.js）。
+ * 規則是「不小於想要的尺寸裡最小的那一個」，沒有更大的就退而取最大的。
+ * 所以高畫質要 1024 時，那幾組會自動拿到 2048，手機要 512 時仍然拿 512。
+ * @param {Record<string, {col:string, nrh:string}>} files 清單裡這一組的 files
+ * @param {number} want 想要的尺寸
+ */
+export function pickSize(files, want) {
+  if (files?.[want]) return files[want];
+  const sizes = Object.keys(files ?? {}).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
+  if (!sizes.length) return null;
+  return files[sizes.find((n) => n >= want) ?? sizes[sizes.length - 1]];
+}
+
 export function photoManifest() {
   return manifest;
 }
@@ -56,7 +71,7 @@ export function loadPhotoTextures(quality = 'high', opts = {}) {
     const slots = Object.keys(manifest.materials);
     const got = {};
     await Promise.all(slots.map(async (slot) => {
-      const files = manifest.materials[slot].files[size];
+      const files = pickSize(manifest.materials[slot].files, size);
       if (!files) throw new Error(`照片材質 ${slot} 沒有 ${size} 的尺寸`);
       const [col, nrh] = await Promise.all([decode(files.col), decode(files.nrh)]);
       got[slot] = { col, nrh };

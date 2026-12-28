@@ -217,7 +217,9 @@
 - `valley-scape.js` 的崖壁段與岩柱、`bay-scape.js` 的海岬與礁石都用同一套三向投影的照片岩石材質（峽谷貼岩壁／岩階／碎石，海灣貼海岸岩石）
 - 天燈山城的老街房屋牆基、台階、擋土牆貼粗石砌牆，磚造民宅貼紅磚牆，灰泥牆（含廟宇紅牆）貼洗石子牆面，素瓦屋頂貼風化陶瓦，都是 `lantern-scape.js` 掛在 `kit.js` 的鉤子上三向投影貼上去，寺廟寶塔的琉璃瓦刻意不換、維持原創色彩
 - `valley-scape.js` 的崖壁段與岩柱、`bay-scape.js` 的海岬與礁石、`road.js` 的霓虹高架橋體與橋墩都用同一套三向投影的照片材質（峽谷貼岩壁／岩階／碎石，海灣貼海岸岩石，霓虹貼橋樑混凝土）
-- 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`）
+- **尺寸**：手機與分割畫面一律 512。電腦高畫質原本一律 1024，現在比賽時一直填滿畫面的五組（柏油 `asphalt`、城市柏油 `cityasphalt`、岩壁 `rockwall`、岩階 `rockstep`、碎石坡 `scree`）提高到 **2048**，其他維持 1024。大的那一版是取代 1024 不是多加一種，因為 1024 本來就只有電腦高畫質在用。全部 26 組合計從 25.54 MB 變成 37.47 MB，上限 40 MB
+- 哪幾組做大寫在 `tools/textures/recipe.js` 的 `big` 旗標，遊戲端由 `photo-materials.js` 的 `pickSize()` 自動挑「不小於想要的尺寸裡最小的那一個」，所以高畫質會拿到 2048、手機仍然拿 512
+- 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`，加 `--only=asphalt,rockwall` 只做其中幾組）
 - **載不到圖檔時會自動退回原本程式算出來的貼圖**，比賽照常能開
 
 ### HDRI 天空與環境光

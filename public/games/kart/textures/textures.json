@@ -14,10 +14,10 @@
    "url": "https://polyhaven.com/a/cliff_side",
    "license": "CC0",
    "metres": 1.83,
-   "rough": 0.86,
-   "roughSpread": 0.021,
+   "rough": 0.862,
+   "roughSpread": 0.022,
    "avg": [
-    120,
+    121,
     80,
     48
    ],
@@ -26,9 +26,9 @@
      "col": "rockwall_col_512.jpg",
      "nrh": "rockwall_nrh_512.jpg"
     },
-    "1024": {
-     "col": "rockwall_col_1024.jpg",
-     "nrh": "rockwall_nrh_1024.jpg"
+    "2048": {
+     "col": "rockwall_col_2048.jpg",
+     "nrh": "rockwall_nrh_2048.jpg"
     }
    }
   },
@@ -44,21 +44,21 @@
    "url": "https://polyhaven.com/a/dry_riverbed_rock",
    "license": "CC0",
    "metres": 2,
-   "rough": 0.604,
-   "roughSpread": 0.042,
+   "rough": 0.605,
+   "roughSpread": 0.044,
    "avg": [
-    86,
+    87,
     72,
-    62
+    63
    ],
    "files": {
     "512": {
      "col": "rockstep_col_512.jpg",
      "nrh": "rockstep_nrh_512.jpg"
     },
-    "1024": {
-     "col": "rockstep_col_1024.jpg",
-     "nrh": "rockstep_nrh_1024.jpg"
+    "2048": {
+     "col": "rockstep_col_2048.jpg",
+     "nrh": "rockstep_nrh_2048.jpg"
     }
    }
   },
@@ -74,11 +74,11 @@
    "url": "https://polyhaven.com/a/rocks_ground_03",
    "license": "CC0",
    "metres": 3,
-   "rough": 0.826,
-   "roughSpread": 0.055,
+   "rough": 0.828,
+   "roughSpread": 0.057,
    "avg": [
     94,
-    84,
+    85,
     65
    ],
    "files": {
@@ -86,9 +86,9 @@
      "col": "scree_col_512.jpg",
      "nrh": "scree_nrh_512.jpg"
     },
-    "1024": {
-     "col": "scree_col_1024.jpg",
-     "nrh": "scree_nrh_1024.jpg"
+    "2048": {
+     "col": "scree_col_2048.jpg",
+     "nrh": "scree_nrh_2048.jpg"
     }
    }
   },
@@ -194,10 +194,10 @@
    "url": "https://polyhaven.com/a/asphalt_02",
    "license": "CC0",
    "metres": 3,
-   "rough": 0.769,
-   "roughSpread": 0.065,
+   "rough": 0.77,
+   "roughSpread": 0.072,
    "avg": [
-    72,
+    73,
     72,
     68
    ],
@@ -206,9 +206,9 @@
      "col": "asphalt_col_512.jpg",
      "nrh": "asphalt_nrh_512.jpg"
     },
-    "1024": {
-     "col": "asphalt_col_1024.jpg",
-     "nrh": "asphalt_nrh_1024.jpg"
+    "2048": {
+     "col": "asphalt_col_2048.jpg",
+     "nrh": "asphalt_nrh_2048.jpg"
     }
    }
   },
@@ -706,21 +706,21 @@
    "url": "https://polyhaven.com/a/clean_asphalt",
    "license": "CC0",
    "metres": 2.1,
-   "rough": 0.659,
-   "roughSpread": 0.021,
+   "rough": 0.66,
+   "roughSpread": 0.027,
    "avg": [
-    63,
     64,
-    64
+    65,
+    65
    ],
    "files": {
     "512": {
      "col": "cityasphalt_col_512.jpg",
      "nrh": "cityasphalt_nrh_512.jpg"
     },
-    "1024": {
-     "col": "cityasphalt_col_1024.jpg",
-     "nrh": "cityasphalt_nrh_1024.jpg"
+    "2048": {
+     "col": "cityasphalt_col_2048.jpg",
+     "nrh": "cityasphalt_nrh_2048.jpg"
     }
    }
   },
@@ -786,22 +786,23 @@
   }
  },
  "sizes": [
+  2048,
   1024,
   512
  ],
  "generated": "2026-12-28",
  "files": [
   [
-   "asphalt_col_1024.jpg",
-   413767
+   "asphalt_col_2048.jpg",
+   1693639
   ],
   [
    "asphalt_col_512.jpg",
    92783
   ],
   [
-   "asphalt_nrh_1024.jpg",
-   531907
+   "asphalt_nrh_2048.jpg",
+   2378298
   ],
   [
    "asphalt_nrh_512.jpg",
@@ -840,16 +841,16 @@
    116136
   ],
   [
-   "cityasphalt_col_1024.jpg",
-   210183
+   "cityasphalt_col_2048.jpg",
+   1171461
   ],
   [
    "cityasphalt_col_512.jpg",
    33217
   ],
   [
-   "cityasphalt_nrh_1024.jpg",
-   247537
+   "cityasphalt_nrh_2048.jpg",
+   1423518
   ],
   [
    "cityasphalt_nrh_512.jpg",
@@ -1064,32 +1065,32 @@
    124382
   ],
   [
-   "rockstep_col_1024.jpg",
-   388861
+   "rockstep_col_2048.jpg",
+   1502788
   ],
   [
    "rockstep_col_512.jpg",
    95001
   ],
   [
-   "rockstep_nrh_1024.jpg",
-   414391
+   "rockstep_nrh_2048.jpg",
+   1430700
   ],
   [
    "rockstep_nrh_512.jpg",
    112337
   ],
   [
-   "rockwall_col_1024.jpg",
-   274204
+   "rockwall_col_2048.jpg",
+   1049932
   ],
   [
    "rockwall_col_512.jpg",
    71700
   ],
   [
-   "rockwall_nrh_1024.jpg",
-   413007
+   "rockwall_nrh_2048.jpg",
+   1336108
   ],
   [
    "rockwall_nrh_512.jpg",
@@ -1112,16 +1113,16 @@
    113902
   ],
   [
-   "scree_col_1024.jpg",
-   426027
+   "scree_col_2048.jpg",
+   1709466
   ],
   [
    "scree_col_512.jpg",
    101990
   ],
   [
-   "scree_nrh_1024.jpg",
-   652723
+   "scree_nrh_2048.jpg",
+   2789851
   ],
   [
    "scree_nrh_512.jpg",
