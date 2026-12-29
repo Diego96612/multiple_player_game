@@ -66,7 +66,9 @@
 - **調色**（第 6 項）：加在 FINAL 的 ACES 之前，對線性值做對比與飽和度。用中灰（0.18）當支點做次方，不要直接拉 S 曲線，HDR 超過 1 的值會爆掉。目前是對比 1.07、飽和度 1.08，放得很輕。
 - **新增 `tools/shot-post.mjs`**：帶後製的截圖工具。`tools/blender/shot-track.js` 是直接畫場景、沒有後製，所以看不到 SSAO、泛光、光束、暗角和調色 —— 這也是為什麼以前這些東西壞了都沒人發現。檢查後製相關的改動一定要用這一支。
 
-### 角色：只剩西遊記師徒四人（原本十個已刪）
+### 角色：師徒四人目前是暫用模型，**要重做**
+
+需求方看過後覺得不好看，要求在道具全部做完之後重新設計。現在的四個模型是用基本形狀拼的，**不符合**下面「西遊記師徒四人角色」那一節的規格（要用 Blender 做 Q 版、不可用基本形狀拼湊、要有動作），之前記成「已完成」是錯的。以下是這版暫用模型的紀錄：
 
 角色不是 Blender 建的，是 `public/games/kart/kart-models.js` 的 `CHARS` 用基本形狀（`ball`、`dot`、`box`、`cone`、`ring`、`bar`）堆出來的，所以不用跑 `npm run forge`。
 
@@ -79,9 +81,18 @@
   ```
 - **踩到的坑（這次踩了八處）**：測試裡到處把角色 id、名字、數量、預設組合寫死，刪角色時全部爆掉：`party.test.js` 寫死「最後一個是阿焰」、`gear.test.js`（單元與 e2e）寫死選項 10 個／預設是 bear／按下一個會變 cat／引擎會變 v8／點 robot 看到鐵罐、`loadout.test.js` 用 owl／robot／stone／rabbit／spark 當例子、`kart-models.test.js` 用 owl／chef 測快取。全部改成從 `CHARACTERS`、`PARTS`、`DEFAULT_LOADOUT` 推算。**以後動角色或配備，先 `grep` 一次測試裡有沒有寫死的 id 和名字。**
 
-### 還沒做的
+### 還沒做的（照順序，做完一項就更新這張表）
 
-1. 道具改版。
+| 工作包 | 內容 | 狀態 |
+|---|---|---|
+| A 規則 | 六種道具的規則、網路資料、刪掉其他道具、測試 | 進行中（12/29 下午開工） |
+| B 模型 | 六種道具、金幣、玻璃道具箱用 Blender 建（`tools/blender/items.py`） | 進行中（12/29 下午開工） |
+| C 接線 | 模型接進遊戲、像素圖示、磁力繩和護盾的特效 | 未開始，等 A、B |
+| D 說明頁 | 比賽前逐一介紹道具，有圖、名稱、效果 | 未開始 |
+| E 角色重做 | 師徒四人用 Blender 重做，規格見「西遊記師徒四人角色」 | 未開始，等 A～D |
+| F 動畫 | 丟龜殼（手裡劍）、往後丟香蕉皮、敲鼓、拿出道具、暈眩（頭暈、繞星星） | 未開始，要用新角色，等 E |
+
+道具規格在「再下一階段：道具改版」那一節，彈力珠和烏龜殼是同一種道具，以烏龜殼為準。
 
 
 ### 這一輪沒處理、但看得到的小問題
@@ -93,37 +104,26 @@
 ### 下一棒的開工說明（可以直接貼）
 
 ```
-接手「多人卡丁車遊戲」，先讀 docs/HANDOFF.md 整份再動手。
+接手「多人卡丁車遊戲」，先讀 docs/HANDOFF.md 整份（包含最後面的規格）再動手，
+照「還沒做的」那張表的順序接著做，已完成的跳過。
 
-你是監管者，用 Opus 5。底下配兩個工人：opus45-builder（Opus 4.5）做主要開發，
-haiku45-helper（Haiku 4.5）做素材與文件。工人不可 commit 或 push，兩個工人
-不得同時改同一個檔案，交件後你要親自檢查程式改動、前後截圖與測試結果，你有
-退件權，同一件最多退 3 次。跑測試時不要讓工人同時改檔案。
+你是監管者，用 Opus 5.6，負責拆任務、分派、親自檢查、退件與推送。工人是
+Opus 5.5、Sonnet 5.5、Haiku 5.5。工人不可 commit 或 push，不可同時改同一個檔案，
+測試時不可有工人在改檔。檢查要看程式改動、截圖和測試結果，不可以只聽回報。
 
-畫質提升六項和西遊記師徒四人角色都已經做完推上 main 了，剩下「道具改版」
-這一項。需求方還沒說要改成什麼，動手前先問清楚方向，不要自己猜。
-現有的道具在 public/games/kart/items.js 與 item-models.js，共 15 種。
+全部在雲端做，做完直接推 main，不開 PR。三種測試全過才推，沒過的放別的分支。
+截圖工具：場景 tools/blender/shot-track.js、後製 tools/shot-post.mjs、
+角色 tools/shot-chars.mjs。動角色或道具前，先搜測試裡有沒有寫死的 id 和名字。
+Blender 要先 export PATH=$HOME/.nix-profile/bin:$PATH，沒裝就照「雲端環境」那節裝。
 
-照片材質現在合計 37.47 MB，上限 40 MB，只剩 2.5 MB，要再加大任何一組
-得先騰出空間。
-
-加角色或配備之前，先搜一次測試裡有沒有寫死的名字和數量：上一棒加四個角色時，
-tests/e2e/party.test.js 寫死「阿焰」是最後一個、gear.test.js 寫死選項有 10 個，
-兩條都壞了。
-
-雲端環境：Blender 用 nix 裝得到 5.3.1，Playwright 和 Chromium 現成，
-可以直接推 main。跑 tools/textures/ 底下的下載工具要加 NODE_USE_ENV_PROXY=1，
-不然 Node 的 fetch 讀不到 proxy，會是 fetch failed。
-
-每做完一項：目視看過截圖再說完成。場景用 node tools/blender/shot-track.js、
-後製（SSAO、泛光、調色）用 node tools/shot-post.mjs、角色用 node tools/shot-chars.mjs，
-三種測試全過，更新 README.md 和 docs/HANDOFF.md，再推 main。
 回覆、介面文字、註解、commit 訊息一律繁體中文（台灣用語），句子要加逗號。
-不開 PR。全部原創，招牌文字不用字型檔，外部素材只用 CC0。
+全部原創，招牌文字不用字型檔，外部素材只用 CC0，不新增套件。每做完一項更新
+README.md 和 docs/HANDOFF.md。
 ```
 
 ### 雲端環境（和舊版記載不同，這段是實測的）
 
+- **工人模型**：雲端內建代理的 `opus`、`sonnet`、`haiku` 實測是 Opus 5.6、Sonnet 5.6、Haiku 5.5。要叫到 Opus 5.5 和 Sonnet 5.5，得在 session 啟動前就有 `.claude/agents/*.md`，中途新增不會載入。叫不到時先用同級的 5.6 頂替。
 - Blender 用 nix 裝得到 **5.3.1**（`nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#blender`），`blender --background` 可用，所以建模工作雲端做得了。裝完要把 `$HOME/.nix-profile/bin` 加進 `PATH`。
 - Playwright 與 Chromium 現成，三種測試都能跑。
 - `api.polyhaven.com` 與 `dl.polyhaven.org` 已放行。**Node 內建的 fetch 不讀 HTTPS_PROXY，跑下載工具要加 `NODE_USE_ENV_PROXY=1`**，否則會是 `fetch failed`。
