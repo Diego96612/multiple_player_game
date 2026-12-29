@@ -96,20 +96,23 @@ haiku45-helper（Haiku 4.5）做素材與文件。工人不可 commit 或 push�
 不得同時改同一個檔案，交件後你要親自檢查程式改動、前後截圖與測試結果，你有
 退件權，同一件最多退 3 次。跑測試時不要讓工人同時改檔案。
 
-HDRI、分段陰影、解析度與反鋸齒、照片材質 2048 都已經做完推上 main 了，
-從「地面與岩石做出真的凹凸」接下去。動手前一定要先讀 docs/HANDOFF.md
-「還沒做的」第 1 點：那裡寫了三向投影有四套各自獨立的實作、最想要凹凸的
-裂谷崖壁走的是哪一套、以及驗收要用什麼鏡頭。上一棒在錯的那一套上試了一次，
-拍不出差別就撤掉了，不要重蹈覆轍。
+畫質提升六項和西遊記師徒四人角色都已經做完推上 main 了，剩下「道具改版」
+這一項。需求方還沒說要改成什麼，動手前先問清楚方向，不要自己猜。
+現有的道具在 public/games/kart/items.js 與 item-models.js，共 15 種。
 
 照片材質現在合計 37.47 MB，上限 40 MB，只剩 2.5 MB，要再加大任何一組
 得先騰出空間。
+
+加角色或配備之前，先搜一次測試裡有沒有寫死的名字和數量：上一棒加四個角色時，
+tests/e2e/party.test.js 寫死「阿焰」是最後一個、gear.test.js 寫死選項有 10 個，
+兩條都壞了。
 
 雲端環境：Blender 用 nix 裝得到 5.3.1，Playwright 和 Chromium 現成，
 可以直接推 main。跑 tools/textures/ 底下的下載工具要加 NODE_USE_ENV_PROXY=1，
 不然 Node 的 fetch 讀不到 proxy，會是 fetch failed。
 
-每做完一項：目視看過遊戲內截圖（node tools/blender/shot-track.js），
+每做完一項：目視看過截圖再說完成。場景用 node tools/blender/shot-track.js、
+後製（SSAO、泛光、調色）用 node tools/shot-post.mjs、角色用 node tools/shot-chars.mjs，
 三種測試全過，更新 README.md 和 docs/HANDOFF.md，再推 main。
 回覆、介面文字、註解、commit 訊息一律繁體中文（台灣用語），句子要加逗號。
 不開 PR。全部原創，招牌文字不用字型檔，外部素材只用 CC0。
