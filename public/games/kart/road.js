@@ -32,7 +32,7 @@ const TAU = Math.PI * 2;
  * 照片柏油的路面材質：照片當底，程式畫的貼圖只當明暗調變，標線（data 的 B 通道）原樣蓋上去
  * 近看有照片的顆粒與法線細節，遠看靠 mipmap 與各向異性，淡掉凹凸才不會閃爍
  */
-function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
+function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
   const recipe = roadRecipe(deco);
   const photo = kit.maps(recipe.slot);
   const base = new THREE.Color().setRGB(ROAD_BASE / 255, ROAD_BASE / 255, ROAD_BASE / 255, THREE.SRGBColorSpace).r;
@@ -44,6 +44,8 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
     uRoadTint: { value: new THREE.Vector3(...recipe.tint) },
     uRoadBase: { value: base },
     uRoadRough: { value: recipe.rough ?? 1 },
+    // 真凹凸的深度，世界單位；0 代表不開
+    uRoadRelief: { value: relief },
   };
   if (wet) Object.assign(uniforms, {
     // x 大尺度雜訊沿路走多快 y 橫向取樣的尺度 z、w 這層雜訊的 [開始積水, 全是水] 門檻
@@ -58,14 +60,16 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
   Object.assign(mat, { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data });
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
   if (wet) mat.userData.wetRoad = true; // 反射強度自己逐像素決定，scene3d.js 不要再蓋一次固定值
-  chain(mat, `road-photo${wet ? '-wet' : ''}`, (shader) => {
+  // 真凹凸只開在高畫質（looks.js 的 relief）
+  const relieved = relief > 0;
+  chain(mat, `road-photo${wet ? '-wet' : ''}${relieved ? '-relief' : ''}`, (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `varying vec3 vRoadWorld;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRoadWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uRoadCol, uRoadNrh;
-        uniform float uRoadScale, uRoadBase, uRoadRough;
+        uniform float uRoadScale, uRoadBase, uRoadRough, uRoadRelief;
         uniform vec3 uRoadTint;
         varying vec3 vRoadWorld;
         float roadPool;
@@ -74,6 +78,27 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
         uniform vec4 uWetShape, uWetLook;
         uniform vec3 uWetC[ 3 ];
         uniform float uWetEvery;` : ''}
+        ${relieved ? `
+        // 真凹凸：照高度圖把取樣位置沿著視線往路面裡推，掠角時柏油的顆粒、
+        // 修補塊的落差會互相錯開，不是只靠法線騙眼睛
+        vec2 roadRelief( vec2 uv, vec2 dir ) {
+          const int STEPS = 6;
+          float layer = 1.0 / float( STEPS );
+          vec2 stepUv = dir * layer;
+          float cur = 1.0;
+          vec2 p = uv;
+          float h = texture2D( uRoadNrh, p ).b;
+          for ( int i = 0; i < STEPS; i++ ) {
+            if ( h >= cur ) break;
+            p -= stepUv;
+            cur -= layer;
+            h = texture2D( uRoadNrh, p ).b;
+          }
+          vec2 prev = p + stepUv;
+          float after = h - cur;
+          float before = texture2D( uRoadNrh, prev ).b - cur - layer;
+          return mix( p, prev, clamp( after / max( after - before, 1e-4 ), 0.0, 1.0 ) );
+        }` : ''}
         vec3 roadBump( vec3 n, float h, float face ) {
           vec3 sx = dFdx( - vViewPosition );
           vec3 sy = dFdy( - vViewPosition );
@@ -85,6 +110,31 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra) {
         }`)
       .replace('#include <map_fragment>', `
         vec2 roadUv = vMapUv * uRoadScale;
+        ${relieved ? `
+        // 路面的 UV 是路面網格自己的，不是世界座標，所以不能照抄岩石那一套。
+        // 先用螢幕導數求出「uv 走一單位，世界座標走多遠」的兩個切線向量，
+        // 再把視線拆到這個切線座標系上，才知道要往哪個 uv 方向推。
+        // 導數一定要在分支外面算，不然同一個 warp 裡的像素會走不同的路
+        vec2 dUx = dFdx( roadUv );
+        vec2 dUy = dFdy( roadUv );
+        vec3 dPx = dFdx( vRoadWorld );
+        vec3 dPy = dFdy( vRoadWorld );
+        float roadDet = dUx.x * dUy.y - dUy.x * dUx.y;
+        if ( abs( roadDet ) > 1e-12 ) {
+          vec3 rt = ( dUy.y * dPx - dUx.y * dPy ) / roadDet;
+          vec3 rb = ( dUx.x * dPy - dUy.x * dPx ) / roadDet;
+          float lt = max( length( rt ), 1e-5 );
+          float lb = max( length( rb ), 1e-5 );
+          vec3 tn = rt / lt;
+          vec3 bn = rb / lb;
+          vec3 rnor = normalize( cross( tn, bn ) );
+          vec3 rv = normalize( cameraPosition - vRoadWorld );
+          // 順著賽道看出去時分母會很小，要夾住不然會推到天邊、路面整個糊掉
+          float rvn = max( abs( dot( rv, rnor ) ), 0.35 );
+          // 近處才算：遠處看不出來，而且每個像素要多跑六次取樣
+          float rdepth = uRoadRelief / ( 1.0 + length( vRoadWorld - cameraPosition ) * 0.02 );
+          roadUv = roadRelief( roadUv, vec2( dot( rv, tn ) / lt, dot( rv, bn ) / lb ) / rvn * rdepth );
+        }` : ''}
         vec3 roadPhoto = mix( texture2D( uRoadCol, roadUv ).rgb, texture2D( uRoadCol, roadUv.yx * 0.37 + 0.19 ).rgb, 0.42 ) * uRoadTint;
         vec4 roadProc = texture2D( map, vMapUv );
         float roadLine = texture2D( bumpMap, vMapUv ).b;
@@ -319,7 +369,8 @@ function buildSurface(ctx) {
   // 真正看得到的霓虹倒影是後製的畫面反射（post.js）畫出來的
   const shine = { bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.92 : 1, envMapIntensity: neon ? 0.85 : 0.8, ...lay };
   const asphalt = usePhoto
-    ? photoRoadMaterial(THREE, kit, deco, maps, track, shine)
+    // 路面的凹凸很淺（柏油顆粒、修補塊的落差），深度抓零點幾個世界單位就夠
+    ? photoRoadMaterial(THREE, kit, deco, maps, track, shine, q.relief ? 0.6 : 0)
     : q.pbr
       ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, ...shine }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
       : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });

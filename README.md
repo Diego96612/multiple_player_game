@@ -223,7 +223,8 @@
 - 看後製之後的畫面：`node tools/shot-post.mjs out.png valley high 20 8`。`tools/blender/shot-track.js` 是直接畫場景、沒有後製，看不到 SSAO、泛光、光束、暗角和調色，要檢查那些東西得用 `shot-post.mjs`
 - 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`，加 `--only=asphalt,rockwall` 只做其中幾組）
 - **真凹凸（視差）**：高畫質時，岩石、地面的取樣位置會照高度圖沿著視線往表面裡推，斜看時高的地方會擋住低的地方、岩層邊緣會互相錯開，不是只靠法線騙眼睛。做法是六步的 steep parallax，找到第一個高過目前深度的位置再往回插一次。近處才算，遠處會自己淡掉。中、低畫質和手機不開，因為一個像素要多跑六次取樣
-- 三向投影的照片材質有四套各自獨立的實作，凹凸要分別加：`valley-scape.js` 的 `photoRock()`（裂谷崖壁、岩階、碎石坡）、`photo-triplanar.js` 的 `photoDual()`（森林苔石樹皮、天燈山城石牆）、`ground.js`（地面多層混合，五層共用同一個高度場推一次，逐層算太貴）。路面（`road.js`）目前還沒加
+- 路面（`road.js`）也有凹凸，但它的 UV 是路面網格自己的、不是世界座標，所以要先用螢幕導數求出「uv 走一單位世界座標走多遠」的兩個切線向量，再把視線拆到那個座標系上。順著賽道看出去時分母會很小，要夾住不然路面會整個糊掉
+- 三向投影的照片材質有四套各自獨立的實作，凹凸要分別加：`valley-scape.js` 的 `photoRock()`（裂谷崖壁、岩階、碎石坡）、`photo-triplanar.js` 的 `photoDual()`（森林苔石樹皮、天燈山城石牆）、`ground.js`（地面多層混合，五層共用同一個高度場推一次，逐層算太貴）。路面是第四處（`road.js`，做法見上一條）
 - **載不到圖檔時會自動退回原本程式算出來的貼圖**，比賽照常能開
 
 ### HDRI 天空與環境光
