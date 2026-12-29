@@ -743,7 +743,7 @@ test('賽車手：零件齊全（精細版與手機版），可以單獨下載',
   assert.deepEqual(pilotPart('pilot-monk-khakkhara').keys.sort(), ['gold', 'lacquer']);
 });
 
-test('賽車手：每個角色面數在上限內（精細版全身 12,000、手機版 1,200，兩組眼睛都算），檔案 1.5 MB 以內', async () => {
+test('賽車手：每個角色面數在上限內（精細版全身 14,000、手機版 1,600，兩組眼睛都算），檔案 1.5 MB 以內', async () => {
   await loadPilotModels();
   const fs = await import('node:fs');
   for (const [who, spec] of Object.entries(PILOTS)) {
@@ -757,8 +757,8 @@ test('賽車手：每個角色面數在上限內（精細版全身 12,000、手�
       high += hi;
       low += lo;
     }
-    assert.ok(high <= 12000, `${spec.name}精細版合計 ${high}，上限 12,000`);
-    assert.ok(low <= 1200, `${spec.name}手機版合計 ${low}，上限 1,200`);
+    assert.ok(high <= 14000, `${spec.name}精細版合計 ${high}，上限 14,000`);
+    assert.ok(low <= 1600, `${spec.name}手機版合計 ${low}，上限 1,600`);
   }
   const size = fs.statSync(new URL('../../public/games/kart/models/pilots.bin', import.meta.url)).size;
   assert.ok(size <= 1.5 * 1024 * 1024, `pilots.bin ${size} 位元組，超過 1.5 MB`);
@@ -810,6 +810,18 @@ test('賽車手：樞紐點合理、手握方向盤、背後的道具在背後�
     const tail = pilotPart(`pilot-monkey-tail${suffix}`);
     assert.ok(near(tail.pts, new THREE.Vector3(...PILOTS.monkey.pivots.tail)) < 1.5, `尾巴${suffix}的根部離樞紐太遠`);
     assert.ok(tail.box.max.y > 25 && tail.box.min.x < -11, `尾巴${suffix}沒有從椅背後翹起`);
+    // 從車後看，尾巴在頭的高度要擺到頭的旁邊，不可以正好擋在後腦中間（頭心 z=0、半寬約 5.6）
+    const high = tail.pts.filter((p) => p.y > 19 && p.y < 25);
+    assert.ok(high.length > 0 && high.every((p) => Math.abs(p.z) > 4), `尾巴${suffix}在頭的高度擋在後腦中間`);
+  }
+  // 拳頭要做得出手指：精細版握點附近的頂點夠多（只有一團拳頭時是 73 到 133 個，做出四指與拇指後是 227 到 280 個），手機版維持很少
+  for (const [who] of Object.entries(PILOTS)) {
+    for (const [n, s] of [['arm-l', -1], ['arm-r', 1]]) {
+      const grip = new THREE.Vector3(3.9, 14.6, 2.9 * s);
+      const count = (suffix) => pilotPart(`pilot-${who}-${n}${suffix}`).pts.filter((p) => p.distanceTo(grip) < 1.8).length;
+      assert.ok(count('') > 200, `${PILOTS[who].name} ${n} 的拳頭太粗糙（握點附近只有 ${count('')} 個頂點），看不出手指`);
+      assert.ok(count('-low') < count('') / 4, `${PILOTS[who].name} ${n}-low 的拳頭應明顯比精細版簡單`);
+    }
   }
   // 八戒的釘耙、悟淨的月牙、三藏的錫杖頭都要高過頭頂（三藏是帽頂），從車後看得到
   for (const suffix of ['', '-low']) {

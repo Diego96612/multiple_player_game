@@ -54,6 +54,13 @@ node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road"
 
 16. `forge.js`：串起上面所有步驟，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）；場景的 `signs.bin`、`bay.bin`、`coast.bin`、`lantern.bin` 再用 gzip 壓過。
 
+17. `pilots.py`：西遊記師徒四人的賽車手人偶，打包成 `models/pilots.bin`（`--scene=pilots`；`PILOTS=monkey` 只重建一個角色，其他沿用系統暫存資料夾的 `kart-pilots-cache`，交件前要不設 `PILOTS` 完整建一次，約 5 到 10 分鐘）。零件表、樞紐點、面數表都在檔頭。做法是隱函數雕塑（橢球、錐管、毛束平滑聯集）→ surface nets → 減面，法線取隱函數梯度；五官、衣領、虎紋是貼著曲面的有厚度貼片。細節的做法：
+    - 拳頭 `fist_sdf()`：四根各自分開、從手背外側繞過方向盤彎到內側的手指（指與指用硬聯集，接縫就是凹線），指根有指節鼓包，拇指貼在內側上方；細凹線要用 `sculpted(..., ne=0.06)` 縮小取法線的距離，否則凹線會被抹平。手機版只留手掌、一排指節和拇指的大形。
+    - 悟空的毛流 `fur_shingles(..., sharp=True)`：一撮撮細長、根部最粗、尖端收細的毛片，彼此只輕輕融合，撮與撮之間留刻痕。綁腿 `wrapped_shins()` 是沿螺旋一圈圈墊高的布條，外面交叉綁兩條細繩；布靴是黑色鞋面、白色厚底、鞋面中縫、靴筒口滾邊。尾巴往左（-z）甩成 S 形，在頭的高度擺在後腦左邊，不擋頭，也和金箍棒錯開。
+    - 念珠用 `bead()`：經緯球加上球心往外的法線，段數少也是圓的。
+    - 手機版的頭是經緯球沿半徑投影到隱函數表面（`wrap()`），`relax` 只把比鄰居凸出的頂點往回收，鼻子不會變成鳥嘴；手機版的遮蔽比精細版淡，大三角形內插時才不會一塊塊。
+    - 面數上限：精細版每個角色 14,000、手機版 1,600（兩組眼睛都算），`pilots.bin` 1.5 MB，`scenery-models.test.js` 會檢查；`kart-models.test.js` 另外檢查手機版 1,500，所以實際壓在 1,500 以內。
+
 試做時只建幾個模型：設環境變數 `KART_ONLY=temple,pagoda`，再直接用 Blender 跑那支 `.py`，幾秒就好。
 
 材質編號表在 `public/games/kart/forged.js`，顏色對應在 `materials.js`。
