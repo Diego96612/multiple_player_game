@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { goTo } from './helpers.js';
 import { createApp } from '../../server/app.js';
+import { CHARACTERS } from '../../public/games/kart/loadout.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -69,7 +70,8 @@ test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子�
   assert.ok((await screen.evaluate(() => window.__party.gear3d.triangles)) > 1000);
   assert.equal(await phone.locator('#remoteView canvas').count(), 0, '手機只是遙控器');
   assert.equal(await phone.isVisible('#pickReuse'), false, '第一次玩沒有上次的搭配');
-  assert.equal(await screen.locator('.gear-options .option').count(), 10);
+  // 不寫死數量，角色增減時這條才不用跟著改
+  assert.equal(await screen.locator('.gear-options .option').count(), CHARACTERS.length);
   assert.deepEqual(await screen.$$eval('.gear-stats b', (els) => els.map((e) => e.textContent)), Array(6).fill('6'));
 
   // 3D 車子真的畫在那一格裡

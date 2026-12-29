@@ -8,9 +8,9 @@ import { CONFIG, makeRng } from '../../public/games/kart/engine.js';
 
 const KEYS = STATS.map((s) => s.key);
 
-test('10 個角色、5 台車身、引擎和輪胎各 6 種，id 不重複', () => {
+test('14 個角色、5 台車身、引擎和輪胎各 6 種，id 不重複', () => {
   assert.deepEqual(KEYS, ['speed', 'accel', 'weight', 'handling', 'grip', 'charge']);
-  assert.equal(CHARACTERS.length, 10);
+  assert.equal(CHARACTERS.length, 14);
   assert.deepEqual(Object.keys(PARTS), ['body', 'engine', 'tyre']);
   assert.deepEqual(SLOTS, ['char', 'body', 'engine', 'tyre']);
   assert.deepEqual([PARTS.body.length, PARTS.engine.length, PARTS.tyre.length], [5, 6, 6]);
