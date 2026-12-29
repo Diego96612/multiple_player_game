@@ -130,7 +130,8 @@ README.md 和 docs/HANDOFF.md。
 - Playwright 與 Chromium 現成，三種測試都能跑。
 - `api.polyhaven.com` 與 `dl.polyhaven.org` 已放行。**Node 內建的 fetch 不讀 HTTPS_PROXY，跑下載工具要加 `NODE_USE_ENV_PROXY=1`**，否則會是 `fetch failed`。
 - 可以直接推 `main`。
-- 仍然不行的：讀用量百分比、computer use。
+- **用量百分比讀得到**（舊版寫讀不到是錯的）：呼叫 `list_events`，`session_id` 填目前的 session，`kinds` 填 `["rate_limit_event"]`，`limit` 填 100，看最新一筆的 `unifiedWindows.five_hour.utilization`（0.5 就是 50%），`seven_day` 是每週額度，`resetsAt` 是重置時間。這個值只在有變動時更新。每派一個工作包之前、每次驗收之後都要讀。
+- 仍然不行的：computer use。
 
 ---
 
