@@ -1,10 +1,10 @@
 // 畫質等級與每種地圖的天色光線（各模組共用的設定表）
 
-/** 畫質：電視 1～2 格用 high，3 格以上用 mid，手機用 low；photo 是照片材質的尺寸 */
+/** 畫質：電視 1～2 格用 high，3 格以上用 mid，手機用 low；photo 是照片材質的尺寸，farShadow 是遠處粗影子圖的尺寸（0 就不做） */
 export const QUALITY = {
-  high: { pbr: true, fine: 12.5, tex: 512, small: 256, photo: 1024, relief: true, aniso: 8, shadow: 4096, farTrees: 1800, tufts: 16000, detail: 2, layers: 6, crowd: 1 },
-  mid: { pbr: true, fine: 12.5, tex: 512, small: 256, photo: 512, relief: false, aniso: 4, shadow: 4096, farTrees: 960, tufts: 6800, detail: 1, layers: 5, crowd: 1 },
-  low: { pbr: false, fine: 20, tex: 256, small: 128, photo: 512, relief: false, aniso: 2, shadow: 2048, farTrees: 360, tufts: 2400, detail: 1, layers: 4, crowd: 0.5 },
+  high: { pbr: true, fine: 12.5, tex: 512, small: 256, photo: 1024, relief: true, aniso: 8, shadow: 4096, farShadow: 2048, farTrees: 1800, tufts: 16000, detail: 2, layers: 6, crowd: 1 },
+  mid: { pbr: true, fine: 12.5, tex: 512, small: 256, photo: 512, relief: false, aniso: 4, shadow: 4096, farShadow: 1024, farTrees: 960, tufts: 6800, detail: 1, layers: 5, crowd: 1 },
+  low: { pbr: false, fine: 20, tex: 256, small: 128, photo: 512, relief: false, aniso: 2, shadow: 2048, farShadow: 0, farTrees: 360, tufts: 2400, detail: 1, layers: 4, crowd: 0.5 },
 };
 
 /**

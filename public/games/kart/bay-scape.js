@@ -73,9 +73,9 @@ function areaWeightedT(target) {
  * 這裡的每一叢代表「一叢灌木／一小片林冠」而不是單一棵樹，放大尺寸幾乎不用多花三角形
  * （同一份幾何，縮放是免費的），用這個辦法把坡面鋪滿，比狂加數量省面得多 */
 const CANOPY_LOOK = {
-  leaf: { species: 'broad', tones: [0x6b8442, 0x5e7a3c, 0x7a9150, 0x55703a], h: 22 },
-  scrub: { species: 'scrub', tones: [0x72854e, 0x647a44, 0x808f5a, 0x5a6f3e], h: 13 },
-  palm: { species: 'palm', tones: [0x6f8f44, 0x7d9a4c, 0x63853e], h: 9 },
+  leaf: { species: 'broad', tones: [0x6b8442, 0x5e7a3c, 0x7a9150, 0x55703a], h: 14 },
+  scrub: { species: 'scrub', tones: [0x72854e, 0x647a44, 0x808f5a, 0x5a6f3e], h: 8.5 },
+  palm: { species: 'palm', tones: [0x6f8f44, 0x7d9a4c, 0x63853e], h: 6 },
 };
 
 /**
@@ -185,8 +185,8 @@ function buildIslandCanopy(ctx, isles, fine) {
   };
   isles.forEach((m, i) => {
     const area = Math.max(0.35, m.r / 130); // 島越大、樹叢越多
-    addSpots('leaf', slopeSpots(m, 2010 + i * 97, Math.round((fine ? 110 : 40) * area * q.crowd), { from: 0.14, to: 0.96 }), [0.75, 1.35]);
-    addSpots('scrub', slopeSpots(m, 2040 + i * 97, Math.round((fine ? 70 : 26) * area * q.crowd), { from: 0.1, to: 0.7 }), [0.75, 1.35]);
+    addSpots('leaf', slopeSpots(m, 2010 + i * 97, Math.round((fine ? 140 : 52) * area * q.crowd), { from: 0.14, to: 0.96 }), [0.75, 1.35]);
+    addSpots('scrub', slopeSpots(m, 2040 + i * 97, Math.round((fine ? 90 : 34) * area * q.crowd), { from: 0.1, to: 0.7 }), [0.75, 1.35]);
     if (fine) {
       const palmN = Math.max(2, Math.min(6, Math.round(4 * area)));
       addSpots('palm', slopeSpots(m, 2070 + i * 97, palmN, { from: 0.1, to: 0.5 }), [0.85, 1.25]);

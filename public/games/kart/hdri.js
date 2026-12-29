@@ -219,6 +219,7 @@ export function hdriKit(THREE, renderer, deco, q) {
     skyMap,
     exposure,
     intensity,
+    fade: data.info.fade ?? null, // 天空照片淡入的高度 [起, 終]，沒有就用 sky.js 的預設
     sunDir: null, // 太陽方向由 HDRI 圖本身決定，之後 sky.js 會用
   };
 }

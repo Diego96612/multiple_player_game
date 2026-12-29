@@ -723,7 +723,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
 
       // 把 sky.jpg 設給天空球
       if (hdri.skyMap) {
-        useHdriSky(map.sky, hdri.skyMap, map.mood.sun);
+        useHdriSky(map.sky, hdri.skyMap, map.mood.sun, hdri.fade);
       }
 
       return true;

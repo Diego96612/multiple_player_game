@@ -222,7 +222,7 @@ function chevronData(neon) {
 
 /**
  * 建立整張地圖
- * @returns {{group:any, sky:any, sun:any, sunLight:any, hemi:any, mood:any, update:(time:number)=>void}}
+ * @returns {{group:any, sky:any, sun:any, sunLight:any, farLight:any, hemi:any, mood:any, update:(time:number)=>void}}
  */
 // 影子取景的全圖半徑：原本是 3680×2800，改成正方形取最大邊，太陽轉向時才不會缺角
 const SHADOW_FULL = 3680;
@@ -234,6 +234,44 @@ const SHADOW_MARGIN = 1900;
 export const SUN_DISTANCE = 2900;
 const SHADOW_BIAS = -0.0006;
 const SHADOW_NORMAL_BIAS = 1.2;
+
+// 遠處粗影子：太陽轉超過這個角度（弧度，約 1.1 度）才重畫那張全圖的粗影子
+export const FAR_SHADOW_TURN = 0.02;
+// 近處影子圖邊緣這一段（取景半徑的比例）慢慢換成粗影子，交界才不會看到一條線
+const FAR_FADE = [0.8, 0.96];
+
+// three 原本的平行光影子那一行，找得到才換得掉
+const DIR_SHADOW_LINE = 'directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;';
+
+/**
+ * 讓第 0 盞平行光（太陽）在近處影子圖的範圍外改讀第 1 盞（不發光、只拿影子圖的那盞）的粗影子。
+ * 只有場景裡有兩盞投影的平行光時才生效，其他畫面（只有一盞）編出來的著色器和原本一模一樣。
+ * 第 1 盞本身的顏色是 0，照明加了也是 0，所以它自己那一輪的影子直接跳過不算。
+ * @returns {boolean} three 的著色器片段找得到、換得掉才回 true
+ */
+export function patchFarShadow(THREE) {
+  const chunk = THREE.ShaderChunk;
+  if (chunk.lights_fragment_begin.includes('KART_FAR_SHADOW')) return true;
+  if (!chunk.lights_fragment_begin.includes(DIR_SHADOW_LINE)) return false;
+  const glsl = `// KART_FAR_SHADOW
+		#if NUM_DIR_LIGHT_SHADOWS > 1 && UNROLLED_LOOP_INDEX == 0
+		{
+			vec4 kartNear = vDirectionalShadowCoord[ 0 ];
+			vec2 kartEdge = abs( kartNear.xy / kartNear.w - 0.5 ) * 2.0;
+			float kartFade = smoothstep( ${FAR_FADE[0].toFixed(2)}, ${FAR_FADE[1].toFixed(2)}, max( kartEdge.x, kartEdge.y ) );
+			if ( directLight.visible && receiveShadow ) {
+				float kartA = kartFade < 1.0 ? getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, kartNear ) : 1.0;
+				float kartB = kartFade > 0.0 ? getShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] ) : 1.0;
+				directLight.color *= mix( kartA, kartB, kartFade );
+			}
+		}
+		#elif NUM_DIR_LIGHT_SHADOWS > 1 && UNROLLED_LOOP_INDEX == 1
+		#else
+		${DIR_SHADOW_LINE}
+		#endif`;
+  chunk.lights_fragment_begin = chunk.lights_fragment_begin.replace(DIR_SHADOW_LINE, glsl);
+  return true;
+}
 
 export function buildScenery(THREE, track, quality = 'high') {
   const q = QUALITY[quality] ?? QUALITY.high;
@@ -271,8 +309,29 @@ export function buildScenery(THREE, track, quality = 'high') {
   sunLight.shadow.bias = SHADOW_BIAS;
   sunLight.shadow.normalBias = SHADOW_NORMAL_BIAS;
 
+  // 遠處粗影子：另一盞不發光（顏色、強度都是 0）的平行光，只拿它照全圖的影子圖，
+  // 放在 group 裡（排在太陽後面，著色器才會把它當第 1 盞），
+  // 不跟著每次影子重畫，太陽明顯移動時才由 daylight.js 叫它重畫。低畫質不做
+  let farLight = null;
+  if (q.farShadow && patchFarShadow(THREE)) {
+    farLight = new THREE.DirectionalLight(0x000000, 0);
+    farLight.name = 'farShadow';
+    farLight.castShadow = true;
+    farLight.shadow.mapSize.set(q.farShadow, q.farShadow);
+    Object.assign(farLight.shadow.camera, { left: -SHADOW_FULL, right: SHADOW_FULL, top: SHADOW_FULL, bottom: -SHADOW_FULL, near: 100, far: 10000 });
+    // 偏移值是照 q.shadow 那麼細調的，粗影子的 texel 比較大，要照比例放大
+    const k = q.shadow / q.farShadow;
+    farLight.shadow.bias = SHADOW_BIAS * k;
+    farLight.shadow.normalBias = SHADOW_NORMAL_BIAS * k;
+    farLight.shadow.autoUpdate = false;
+    farLight.shadow.needsUpdate = true;
+    farLight.target.position.set(WORLD.w / 2, 0, WORLD.h / 2);
+    farLight.position.copy(sun).multiplyScalar(SUN_DISTANCE).add(farLight.target.position);
+    group.add(farLight, farLight.target);
+  }
+
   return {
-    group, sky, sun, sunLight, hemi, mood, deco, q,
+    group, sky, sun, sunLight, farLight, hemi, mood, deco, q,
     /**
      * 把影子的取景範圍縮到這些點附近，近處的影子邊緣就會細很多。
      * 一張 4096 的影子圖攤在 7360 單位寬的全圖上，一個 texel 要管 1.8 個單位，

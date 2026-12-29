@@ -1,6 +1,6 @@
 // 比賽中的光影變化：太陽（或月亮）沿弧線慢慢移動，天色、霧、環境光、影子跟著平順變化
 import { MOOD, MOOD_END } from './looks.js';
-import { SUN_DISTANCE } from './scenery.js';
+import { FAR_SHADOW_TURN, SUN_DISTANCE } from './scenery.js';
 import { updateHdriTint } from './sky.js';
 
 /** 從起點走到終點要幾秒，之後原路折返 */
@@ -94,7 +94,7 @@ export const SHADOW_EVERY = { high: 1.5, mid: 2, low: 10 };
  * @param {'high'|'mid'|'low'} [o.quality]
  */
 export function createDaylight(THREE, { scene, map, deco, quality = 'high', focus = null }) {
-  const { sky, sun, sunLight, hemi } = map;
+  const { sky, sun, sunLight, farLight, hemi } = map;
   const u = sky.material.uniforms;
   // 低畫質的影子十秒才重算一次，車子在這段時間可以跑三千單位，
   // 取景縮小就會跑出範圍，所以只有高、中畫質才跟著玩家縮
@@ -108,6 +108,8 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high', focu
   let last = 0;
   let shadowAt = -Infinity;
   let shadowDir = null;
+  // 遠處粗影子上次重畫時的太陽方向
+  let farDir = null;
   let dirty = false;
   let now = moodAt(deco, 0);
 
@@ -153,6 +155,8 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high', focu
     sunLight.intensity = now.power;
     // target 會被 fitShadow 移到玩家中心，所以這裡要讀現在的值，不能用一開始的
     sunLight.position.copy(sun).multiplyScalar(SUN_DISTANCE).add(sunLight.target.position);
+    // 粗影子的光跟著太陽轉；它的影子矩陣只在重畫時才更新，所以沒重畫前影子圖和矩陣還是對得上
+    farLight?.position.copy(sun).multiplyScalar(SUN_DISTANCE).add(farLight.target.position);
     hemi.color.setRGB(...now.skyLight, srgb);
     hemi.groundColor.setRGB(...now.groundLight, srgb);
     hemi.intensity = now.ambient;
@@ -169,6 +173,11 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high', focu
       shadowDir = (shadowDir ?? new THREE.Vector3()).copy(sun);
       // 趁這次要重畫影子，順便把取景範圍縮到玩家附近
       if (fitsShadow) map.fitShadow?.(focus?.());
+      // 粗影子照全圖，跟玩家位置無關，太陽明顯轉了才搭這次一起重畫
+      if (farLight && (!farDir || farDir.angleTo(sun) > FAR_SHADOW_TURN)) {
+        farDir = (farDir ?? new THREE.Vector3()).copy(sun);
+        farLight.shadow.needsUpdate = true;
+      }
       dirty = true;
     }
   }
@@ -189,6 +198,7 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high', focu
     seek(seconds) {
       start = last - seconds;
       shadowAt = -Infinity;
+      farDir = null;
       apply(seconds);
     },
   };

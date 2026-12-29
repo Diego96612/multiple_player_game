@@ -13,6 +13,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ART_DIR = path.resolve(HERE, '../public/games/kart/item-art');
 const args = process.argv.slice(2);
 const art = args.includes('--art');
+// --only=banana,coin：說明頁的圖只重拍指定的幾張，其他圖不動
+const artOnly = (args.find((a) => a.startsWith('--only=')) ?? '').slice(7).split(',').filter(Boolean);
 const [out, only, quality = 'high'] = args.filter((a) => !a.startsWith('--'));
 if (!art && !out) throw new Error('要給輸出檔名，或用 --art 產生說明頁的圖');
 
@@ -22,13 +24,15 @@ const ART = {
   magnet: { parts: ['magnet'], view: [28, 18] },
   turtle: { parts: ['turtle'], view: [30, 34] },
   drum: { parts: ['drum', 'drumsticks'], view: [30, 30] },
-  banana: { parts: ['banana'], view: [30, 16] }, // 低角度側看，黃色外皮才佔得多
+  banana: { parts: ['banana'], view: [30, 16], fill: 0.9 }, // 低角度側看，黃色外皮才佔得多；四人分割時圖很小，所以填滿九成
   shield: { parts: ['shield'], view: [36, 16] },
   coin: { parts: ['coin'], view: [22, 8] },
   box: { parts: ['box-trim', 'box'], view: [35, 26] },
   // 暈眩：三顆繞圈的星星（零件寫成「名稱@x,y,z」可以擺位置）
   stun: { parts: ['star@-6,0,0', 'star@5,3,-3', 'star@1,-4,4'], view: [20, 15] },
 };
+// 實際要拍的說明頁圖
+const ARTS = Object.entries(ART).filter(([n]) => !artOnly.length || artOnly.includes(n));
 const ALL = ['rocket', 'magnet', 'turtle', 'drum', 'drumsticks', 'banana', 'shield', 'coin', 'box', 'box-trim', 'star'];
 
 const app = createApp({ port: 0, host: '127.0.0.1' });
@@ -169,7 +173,7 @@ const shots = await page.evaluate(async ([jobs, level, W, H, transparent]) => {
   return out;
 }, [
   art
-    ? Object.values(ART).map((a) => ({ ...a, fill: 0.8 }))
+    ? ARTS.map(([, a]) => ({ fill: 0.8, ...a }))
     : (only ? only.split(',') : ALL).map((p) => ({ parts: [p], view: [35, 25], fill: 0.85 })),
   art ? 'high' : quality, size, art ? 512 : 640, art,
 ]);
@@ -177,7 +181,7 @@ const shots = await page.evaluate(async ([jobs, level, W, H, transparent]) => {
 if (art) {
   fs.mkdirSync(ART_DIR, { recursive: true });
   let total = 0;
-  Object.keys(ART).forEach((name, i) => {
+  ARTS.forEach(([name], i) => {
     const file = path.join(ART_DIR, `${name}.png`);
     fs.writeFileSync(file, Buffer.from(shots[i].split(',')[1], 'base64'));
     total += fs.statSync(file).size;

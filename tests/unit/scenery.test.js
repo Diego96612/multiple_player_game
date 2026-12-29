@@ -6,6 +6,7 @@ import { TRACKS } from '../../public/games/kart/tracks.js';
 import { trackDistance, treePositions } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
+import { FAR_SHADOW_TURN, patchFarShadow } from '../../public/games/kart/scenery.js';
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
 
@@ -152,7 +153,7 @@ test('場景可以整個釋放，釋放後還能再建新的', () => {
 test('影子取景會縮到玩家附近，玩家散開時自己長回全圖', () => {
   const world = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'high' });
   let light = null;
-  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) light = o; });
+  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow && o.name !== 'farShadow') light = o; });
   assert.ok(light, '找不到會投影的太陽光源');
   const cam = light.shadow.camera;
   const full = cam.right;
@@ -182,11 +183,78 @@ test('影子取景會縮到玩家附近，玩家散開時自己長回全圖', ()
 test('低畫質（手機）不縮影子取景，因為影子十秒才重算一次，車會跑出範圍', () => {
   const world = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'low' });
   let light = null;
-  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) light = o; });
+  world.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow && o.name !== 'farShadow') light = o; });
   assert.ok(light);
   const before = light.shadow.camera.right;
   world.daylight.seek(30); // 跑過好幾次影子更新的時機
   assert.equal(light.shadow.camera.right, before, '低畫質的取景不該被縮');
+});
+
+// 遠處粗影子：另一張照全圖的粗影子圖，只在太陽明顯轉動時重畫，近處影子範圍外改讀它
+test('高、中畫質有遠處粗影子，而且不發光、排在太陽後面；低畫質沒有', () => {
+  for (const quality of ['high', 'mid']) {
+    const world = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality });
+    const lights = [];
+    world.scene.traverse((o) => o.isDirectionalLight && o.castShadow && lights.push(o));
+    assert.equal(lights.length, 2, `${quality} 應該有太陽和粗影子兩盞`);
+    const [sunLight, far] = lights;
+    assert.equal(far.name, 'farShadow', '粗影子要排在太陽後面，著色器才會把它當第 1 盞');
+    assert.equal(far.intensity, 0, '粗影子的光不可以讓場景變亮');
+    assert.equal(far.color.getHex(), 0);
+    assert.equal(far.shadow.mapSize.x, QUALITY[quality].farShadow);
+    assert.ok(far.shadow.camera.right > 3000, '粗影子要照全圖');
+    assert.equal(far.shadow.autoUpdate, false, '粗影子不可以跟著每次影子重畫');
+    assert.ok(far.shadow.normalBias >= sunLight.shadow.normalBias, '粗影子的 texel 比較大，偏移不可以比較小');
+    world.dispose();
+  }
+  const low = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'low' });
+  let n = 0;
+  low.scene.traverse((o) => o.isDirectionalLight && o.castShadow && n++);
+  assert.equal(n, 1, '低畫質（手機）維持一盞');
+  low.dispose();
+});
+
+test('粗影子只在太陽明顯轉動時重畫，光的方向跟著太陽', () => {
+  const world = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'high' });
+  let far = null;
+  world.scene.traverse((o) => { if (o.name === 'farShadow') far = o; });
+  const dir = () => far.position.clone().sub(far.target.position).normalize();
+  // 開賽時先畫一次
+  assert.equal(far.shadow.needsUpdate, true);
+  far.shadow.needsUpdate = false;
+  const d0 = dir();
+  // 跳到很久以後，太陽轉了，粗影子的光也要跟著轉（seek 會重設，所以一定重畫）
+  world.daylight.seek(200);
+  assert.equal(far.shadow.needsUpdate, true);
+  // 用 update 照正常比賽的節奏跑，量兩種影子各重畫幾次
+  world.dispose();
+  const w2 = createKartScene(THREE, { track: TRACKS[0], players: P(1), quality: 'high' });
+  let f2 = null;
+  w2.scene.traverse((o) => { if (o.name === 'farShadow') f2 = o; });
+  let sunRedraws = 0;
+  let farRedraws = 0;
+  const renderer = { shadowMap: { needsUpdate: false }, toneMappingExposure: 1 };
+  for (let s = 0; s <= 200; s += 0.25) {
+    w2.update({ karts: [], boxes: [], traps: [], orbs: [] }, 50 + s);
+    if (f2.shadow.needsUpdate) farRedraws++;
+    f2.shadow.needsUpdate = false;
+    w2.sky.onBeforeRender(renderer);
+    if (renderer.shadowMap.needsUpdate) sunRedraws++;
+    renderer.shadowMap.needsUpdate = false;
+  }
+  assert.ok(farRedraws >= 1, '至少要畫一次');
+  assert.ok(farRedraws < sunRedraws / 3, `粗影子重畫 ${farRedraws} 次，應該遠少於近處影子的 ${sunRedraws} 次`);
+  w2.dispose();
+});
+
+test('著色器補丁：兩盞投影平行光時第 0 盞混合粗影子，第 1 盞跳過，一盞時和原本一樣', () => {
+  assert.equal(patchFarShadow(THREE), true, '找不到 three 的平行光影子那一行，three 升級後要重新對');
+  assert.equal(patchFarShadow(THREE), true, '重複呼叫不可以出錯');
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  assert.equal(chunk.split('KART_FAR_SHADOW').length, 2, '只能補一次');
+  assert.ok(chunk.includes('NUM_DIR_LIGHT_SHADOWS > 1 && UNROLLED_LOOP_INDEX == 0'));
+  assert.ok(chunk.includes('directionalShadowMap[ 1 ]'));
+  assert.ok(chunk.includes('#else'), '一盞的時候要保留原本那一行');
 });
 
 // 真凹凸（視差）只開在高畫質：中、低畫質和手機每個像素要多跑六次取樣，划不來

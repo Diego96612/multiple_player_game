@@ -300,6 +300,9 @@ async function main() {
 
   for (const hdri of HDRI_SET) {
     if (manifest.sets[hdri.deco] && !FORCE) {
+      // 已經產過的不重下載，但淡出高度是清單的設定，要跟著同步
+      if (hdri.fade) manifest.sets[hdri.deco].fade = hdri.fade;
+      else delete manifest.sets[hdri.deco].fade;
       console.log(`跳過 ${hdri.deco}`);
       continue;
     }
@@ -336,7 +339,8 @@ async function main() {
       envSize: [256, 128],
       sky: skyFile,
       skySize: [2048, 1024],
-      exposure: 1,
+      exposure: hdri.exposure ?? 1,
+      ...(hdri.fade ? { fade: hdri.fade } : {}),
     };
 
     const envSize = fs.statSync(path.join(OUT, envFile)).size;

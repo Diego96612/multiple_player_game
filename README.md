@@ -226,7 +226,7 @@
 
 ### HDRI 天空與環境光
 
-- 五張地圖各配一張 Poly Haven 的 CC0 全景天空：海灣 `ivy_beach_sunrise`、森林 `mossy_forest`、天燈山城 `kloofendal_misty_morning`、霓虹 `shanghai_bund`、裂谷 `aarfontein_dirt_road`，合計約 1.6 MB（上限 6 MB）
+- 五張地圖各配一張 Poly Haven 的 CC0 全景天空：海灣 `ivy_beach_sunrise`、森林 `belfast_open_field`、天燈山城 `kloofendal_misty_morning`、霓虹 `shanghai_bund`、裂谷 `aarfontein_dirt_road`，合計約 1.6 MB（上限 6 MB）
 - 每張拆成兩個檔：`<名稱>_env.png` 是 256×128 的 RGBE 編碼圖，解碼方式 `linear_rgb = rgb / 256 * pow(2, a - 128)`，給環境光與金屬反射用；`<名稱>_sky.jpg` 是 2048×1024、已色調映射的等距柱狀投影天空圖，給背景用
 - 高畫質兩個檔都載，中畫質只載 `env.png`，手機不載
 - 重新下載：`node tools/textures/hdri.mjs`。只重寫來源清單裡的 HDRI 段落、不重新下載：`node tools/textures/hdri.mjs --sources-only`

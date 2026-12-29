@@ -20,27 +20,11 @@
         2048,
         1024
       ],
-      "exposure": 1
-    },
-    "trees": {
-      "asset": "mossy_forest",
-      "deco": "trees",
-      "name": "Mossy Forest",
-      "author": {
-        "Greg Zaal": "All"
-      },
-      "url": "https://polyhaven.com/a/mossy_forest",
-      "env": "mossy_forest_env.png",
-      "envSize": [
-        256,
-        128
-      ],
-      "sky": "mossy_forest_sky.jpg",
-      "skySize": [
-        2048,
-        1024
-      ],
-      "exposure": 1
+      "exposure": 1,
+      "fade": [
+        0.4,
+        0.6
+      ]
     },
     "lantern": {
       "asset": "kloofendal_misty_morning",
@@ -80,7 +64,11 @@
         2048,
         1024
       ],
-      "exposure": 1
+      "exposure": 1,
+      "fade": [
+        0.74,
+        0.92
+      ]
     },
     "valley": {
       "asset": "aarfontein_dirt_road",
@@ -102,6 +90,27 @@
         1024
       ],
       "exposure": 1
+    },
+    "trees": {
+      "asset": "belfast_open_field",
+      "deco": "trees",
+      "name": "Belfast Open Field",
+      "author": {
+        "Dimitrios Savva": "Photography",
+        "Jarod Guest": "Processing"
+      },
+      "url": "https://polyhaven.com/a/belfast_open_field",
+      "env": "belfast_open_field_env.png",
+      "envSize": [
+        256,
+        128
+      ],
+      "sky": "belfast_open_field_sky.jpg",
+      "skySize": [
+        2048,
+        1024
+      ],
+      "exposure": 0.75
     }
   },
   "generated": "2026-12-29"

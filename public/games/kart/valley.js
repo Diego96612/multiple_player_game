@@ -532,7 +532,16 @@ function buildBoulders(ctx) {
       return { ...p, h, lean };
     })
     .filter((p) => p.lean > 3 && p.lean < 28 && !valleyKeepOut(track, p.x, p.y))
-    .map((p) => ({ x: p.x, y: p.y, h: p.h - 1.5, rot: p.k * 6.28, tiltX: (p.k - 0.5) * 0.6, size: 2.5 + p.k ** 3 * 13, wide: 0.8 + rand(p.index + Math.round(p.x), 741) * 0.5, tone: strataColor(p.x, p.y, p.h + 40) }));
+    .map((p) => {
+      const size = 2.5 + p.k ** 3 * 13;
+      const wide = 0.8 + rand(p.index + Math.round(p.x), 741) * 0.5;
+      // 石塊貼著坡面：量一圈石塊底下的地面，最低的那一點決定石塊能抬多高，
+      // 這樣陡坡或崖邊的石塊不會只靠中心一點撐著、另一側浮在半空
+      const r = size * wide * 0.9;
+      let low = p.h;
+      for (let a = 0; a < 8; a++) low = Math.min(low, groundHeight(track, p.x + Math.cos(a * 0.785) * r, p.y + Math.sin(a * 0.785) * r));
+      return { x: p.x, y: p.y, h: Math.min(p.h, low + size * 0.2) - 1.5, rot: p.k * 6.28, tiltX: (p.k - 0.5) * 0.6, size, wide, tone: strataColor(p.x, p.y, p.h + 40) };
+    });
   const stone = new THREE.DodecahedronGeometry(1, 1);
   const sp = stone.attributes.position;
   for (let i = 0; i < sp.count; i++) {

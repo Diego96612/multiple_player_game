@@ -155,10 +155,10 @@
 | 地圖 | HDRI 名稱 | 作者 | 網址 | 授權 |
 | --- | --- | --- | --- | --- |
 | water | Ivy Beach Sunrise | Jarod Guest（processing）、Dimitrios Savva（photography） | https://polyhaven.com/a/ivy_beach_sunrise | CC0 |
-| trees | Mossy Forest | Greg Zaal（All） | https://polyhaven.com/a/mossy_forest | CC0 |
 | lantern | Kloofendal Misty Morning | Greg Zaal（All） | https://polyhaven.com/a/kloofendal_misty_morning | CC0 |
 | neon | Shanghai Bund | Greg Zaal（All） | https://polyhaven.com/a/shanghai_bund | CC0 |
 | valley | Aarfontein Dirt Road | Jarod Guest（backplates）、Dario Barresi（all） | https://polyhaven.com/a/aarfontein_dirt_road | CC0 |
+| trees | Belfast Open Field | Dimitrios Savva（Photography）、Jarod Guest（Processing） | https://polyhaven.com/a/belfast_open_field | CC0 |
 
 ### HDRI 檔案
 
@@ -166,14 +166,14 @@
 | --- | --- |
 | aarfontein_dirt_road_env.png | 81.1 KB |
 | aarfontein_dirt_road_sky.jpg | 219.2 KB |
+| belfast_open_field_env.png | 93.5 KB |
+| belfast_open_field_sky.jpg | 252.4 KB |
 | ivy_beach_sunrise_env.png | 79.6 KB |
 | ivy_beach_sunrise_sky.jpg | 124.1 KB |
 | kloofendal_misty_morning_env.png | 72.9 KB |
 | kloofendal_misty_morning_sky.jpg | 161.1 KB |
-| mossy_forest_env.png | 113.1 KB |
-| mossy_forest_sky.jpg | 475.7 KB |
 | shanghai_bund_env.png | 91.3 KB |
 | shanghai_bund_sky.jpg | 208.2 KB |
 
-合計 1.59 MB（上限 6 MB）。
+合計 1.35 MB（上限 6 MB）。
 <!-- HDRI-END -->

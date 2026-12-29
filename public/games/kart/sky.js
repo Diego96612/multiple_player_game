@@ -218,6 +218,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       uHdriSky: { value: null },     // HDRI 天空圖
       uHdriRot: { value: 0 },        // HDRI 旋轉角（讓太陽方向對得上）
       uHdriTint: { value: new THREE.Color(1, 1, 1) }, // HDRI 調色（白天到黃昏的變化）
+      uHdriFade: { value: new THREE.Vector2(0, 0.22) }, // 照片從程式漸層淡入的高度（dir.y 的起點與終點）
     },
     vertexShader: `
       varying vec3 vDir;
@@ -237,6 +238,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       uniform sampler2D uHdriSky;
       uniform float uHdriRot;
       uniform vec3 uHdriTint;
+      uniform vec2 uHdriFade;
       #endif
       varying vec3 vDir;
       float hash( vec3 p ) { return fract( sin( dot( p, vec3( 12.99, 78.23, 37.72 ) ) ) * 43758.55 ); }
@@ -312,7 +314,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         vec3 hdriSky = hdriCol * ( 0.5 + gradSky * 0.5 );
         // 全景照片的下半部是拍攝當下的地面（沙灘、樹叢、岩石），絕對不能讓它出現在天空球上。
         // 越接近地平線就越淡回程式算的漸層天空，交界才不會看到一圈深色的地景
-        vec3 col = mix( gradSky, hdriSky, smoothstep( 0.0, 0.22, dir.y ) );
+        vec3 col = mix( gradSky, hdriSky, smoothstep( uHdriFade.x, uHdriFade.y, dir.y ) );
         #else
         vec3 col = gradSky;
         #endif
@@ -393,10 +395,12 @@ export function useVolumeClouds(THREE, sky, steps, size = 48) {
  * @param {any} sky 天空球 mesh
  * @param {any} texture HDRI 天空貼圖
  * @param {[number,number,number]} sunDir 遊戲的太陽方向（mood.sun）
+ * @param {[number,number]|null} [fade] 照片淡入的高度 [起, 終]，每張地圖各自設定，沒給就用預設
  */
-export function useHdriSky(sky, texture, sunDir) {
+export function useHdriSky(sky, texture, sunDir, fade) {
   const u = sky.material.uniforms;
   u.uHdriSky.value = texture;
+  u.uHdriFade.value.set(fade?.[0] ?? 0, fade?.[1] ?? 0.22);
   // 計算旋轉角：讓 HDRI 的亮處大致對準遊戲的太陽方向
   // HDRI 的太陽通常在 +X 附近（經度 0），遊戲的太陽方向是 sunDir
   // 旋轉角 = atan2(sunDir.z, sunDir.x)
