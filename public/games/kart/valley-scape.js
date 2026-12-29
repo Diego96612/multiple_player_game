@@ -52,11 +52,32 @@ const WORLD_VERTEX = `
 
 const ROCK_FRAGMENT = `
   uniform sampler2D uWallCol, uWallNrh, uFlatCol, uFlatNrh;
-  uniform float uWallSize, uFlatSize, uGain, uBump;
+  uniform float uWallSize, uFlatSize, uGain, uBump, uRelief;
   uniform vec3 uTint, uLow, uHigh;
   uniform vec2 uStrata;
   varying vec3 vWorldPos;
   varying vec3 vWorldNor;
+  // 真凹凸：照高度圖把取樣位置沿著視線往岩面裡推，斜看時高的地方會擋住低的地方，
+  // 岩層的邊緣會互相錯開，不是只靠法線騙眼睛。一步一步往下找到第一個
+  // 「高度高過目前深度」的位置，再往回插一次，不然會一階一階很明顯。
+  vec2 reliefUv( sampler2D nrh, vec2 uv, vec2 dir ) {
+    const int STEPS = 6;
+    float layer = 1.0 / float( STEPS );
+    vec2 stepUv = dir * layer;
+    float cur = 1.0;
+    vec2 p = uv;
+    float h = texture2D( nrh, p ).b;
+    for ( int i = 0; i < STEPS; i++ ) {
+      if ( h >= cur ) break;
+      p -= stepUv;
+      cur -= layer;
+      h = texture2D( nrh, p ).b;
+    }
+    vec2 prev = p + stepUv;
+    float after = h - cur;
+    float before = texture2D( nrh, prev ).b - cur - layer;
+    return mix( p, prev, clamp( after / max( after - before, 1e-4 ), 0.0, 1.0 ) );
+  }
   vec3 rockBump( vec3 n, float h, vec3 p ) {
     vec3 sx = dFdx( p );
     vec3 sy = dFdy( p );
@@ -74,6 +95,17 @@ const ROCK_BLEND = `
   vec2 uzy = vWorldPos.zy / uWallSize;
   vec2 uxy = vWorldPos.xy / uWallSize;
   vec2 uxz = vWorldPos.xz / uFlatSize;
+  // 近處才算凹凸：遠看看不出來，而且每個像素要多跑六次取樣
+  float rockNear = 1.0 / ( 1.0 + length( vWorldPos - cameraPosition ) * 0.006 );
+  #ifdef ROCK_RELIEF
+    // 視線在每個投影面上的方向。除以該軸的分量就是「往裡推一單位深度要在平面上走多遠」，
+    // 正對著看幾乎不用推，越斜推得越多。夾住避免掠角時推到天邊去
+    vec3 rockView = normalize( cameraPosition - vWorldPos );
+    float rd = uRelief * rockNear;
+    uzy = reliefUv( uWallNrh, uzy, rockView.zy / clamp( abs( rockView.x ), 0.4, 1.0 ) * rd );
+    uxy = reliefUv( uWallNrh, uxy, rockView.xy / clamp( abs( rockView.z ), 0.4, 1.0 ) * rd );
+    uxz = reliefUv( uFlatNrh, uxz, rockView.xz / clamp( abs( rockView.y ), 0.4, 1.0 ) * rd );
+  #endif
   // 同一張圖再用一個大尺度疊上去，整面岩壁才看不出重複
   vec2 wzy = vWorldPos.zy / ( uWallSize * 3.1 ) + 0.27;
   vec3 wallCol = mix( texture2D( uWallCol, uzy ).rgb * rw.x + texture2D( uWallCol, uxy ).rgb * rw.z,
@@ -83,7 +115,6 @@ const ROCK_BLEND = `
   // 砂岩的層色：低處黃褐、高處紅褐
   rockCol *= mix( uLow, uHigh, smoothstep( uStrata.x, uStrata.y, vWorldPos.y ) ) * uTint;
   diffuseColor.rgb *= rockCol * uGain;
-  float rockNear = 1.0 / ( 1.0 + length( vWorldPos - cameraPosition ) * 0.006 );
   vec3 rockNor = rockBump( rn, rockH * uBump * rockNear, vWorldPos );
 `;
 
@@ -92,7 +123,7 @@ const ROCK_BLEND = `
  * vertex 為 false 時不吃頂點色（給沒有 color 屬性的網格用，例如霓虹高架的橋）。
  * 沒有照片材質時回傳 null，呼叫端改用程式算的岩石材質
  */
-export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low, high, bump = 2.6, vertex = true, gain = 1.3 }) {
+export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low, high, bump = 2.6, vertex = true, gain = 1.3, relief = 0.04 }) {
   const { THREE } = ctx;
   if (!kit || !ctx.q.pbr) return null;
   const w = kit.maps(wall);
@@ -105,20 +136,22 @@ export function photoRock(ctx, kit, { wall, flat, wallSize, flatSize, tint, low,
     uWallSize: { value: wallSize }, uFlatSize: { value: flatSize },
     uTint: { value: vec3(tint) }, uLow: { value: vec3(low) }, uHigh: { value: vec3(high) },
     uStrata: { value: new THREE.Vector2(20, 420) },
-    uGain: { value: gain }, uBump: { value: bump },
+    uGain: { value: gain }, uBump: { value: bump }, uRelief: { value: relief },
   };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: vertex, roughness: rough, metalness: 0, envMapIntensity: 0.4 });
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
+  // 真凹凸只開在高畫質（looks.js 的 relief）：一個像素要多跑六次取樣
+  const relieved = !!ctx.q.relief && relief > 0;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `varying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WORLD_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${ROCK_FRAGMENT}\nvoid main() {`)
+      .replace('void main() {', `${relieved ? '#define ROCK_RELIEF\n' : ''}${ROCK_FRAGMENT}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${ROCK_BLEND}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( rockNor, 0.0 ) ).xyz );');
   };
-  mat.customProgramCacheKey = () => `valley-rock-${wall}-${flat}-${wallSize}-${vertex}`;
+  mat.customProgramCacheKey = () => `valley-rock-${wall}-${flat}-${wallSize}-${vertex}-${relieved ? 'r' : 'n'}`;
   return mat;
 }
 

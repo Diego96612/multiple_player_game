@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { trackDistance, treePositions } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
+import { QUALITY } from '../../public/games/kart/looks.js';
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
 
@@ -186,4 +187,11 @@ test('低畫質（手機）不縮影子取景，因為影子十秒才重算一�
   const before = light.shadow.camera.right;
   world.daylight.seek(30); // 跑過好幾次影子更新的時機
   assert.equal(light.shadow.camera.right, before, '低畫質的取景不該被縮');
+});
+
+// 真凹凸（視差）只開在高畫質：中、低畫質和手機每個像素要多跑六次取樣，划不來
+test('只有高畫質會開真凹凸，中低畫質不開', () => {
+  assert.equal(QUALITY.high.relief, true);
+  assert.equal(QUALITY.mid.relief, false);
+  assert.equal(QUALITY.low.relief, false);
 });

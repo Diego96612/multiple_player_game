@@ -290,6 +290,7 @@ const TERRAIN_BLEND = `
  *  陡的地方用三向投影，垂直面貼岩壁、水平面貼岩階 */
 const PHOTO_FRAGMENT = (wet) => `
   uniform sampler2D uColA, uNrhA, uColB, uNrhB, uColC, uNrhC, uColR, uNrhR, uColL, uNrhL;
+  uniform float uRelief;
   ${wet ? 'uniform sampler2D uColW, uNrhW;\n  uniform vec3 uWetTint;\n  uniform vec3 uWet; // x 一張圖蓋多大 y 旋轉 z 粗糙度' : ''}
   uniform vec3 uTint[ 5 ];
   uniform float uSize[ 5 ];
@@ -306,6 +307,28 @@ const PHOTO_FRAGMENT = (wet) => `
     float s = sin( a );
     float c = cos( a );
     return vec2( c * p.x - s * p.y, s * p.x + c * p.y );
+  }
+
+  // 地面的真凹凸：整片地面用同一個高度場推一次，不逐層算。
+  // 逐層算要多跑三十次取樣，太貴；地面各層的起伏尺度本來就差不多，
+  // 共用一個高度場近看已經夠有深度（石子、草根的交界會錯開）
+  vec2 reliefXz( sampler2D nrh, vec2 xz0, float size, float angle, vec2 dir ) {
+    const int STEPS = 6;
+    float layer = 1.0 / float( STEPS );
+    vec2 stepXz = dir * layer;
+    float cur = 1.0;
+    vec2 p = xz0;
+    float h = texture2D( nrh, spin( p, angle ) / size ).b;
+    for ( int i = 0; i < STEPS; i++ ) {
+      if ( h >= cur ) break;
+      p -= stepXz;
+      cur -= layer;
+      h = texture2D( nrh, spin( p, angle ) / size ).b;
+    }
+    vec2 prev = p + stepXz;
+    float after = h - cur;
+    float before = texture2D( nrh, spin( prev, angle ) / size ).b - cur - layer;
+    return mix( p, prev, clamp( after / max( after - before, 1e-4 ), 0.0, 1.0 ) );
   }
   /** 一層的取樣：回傳 rgb 顏色、a 高度，法線的 xy（已轉到世界的 x、z）用 out 帶回來 */
   vec4 photoLayer( sampler2D col, sampler2D nrh, vec2 p, float size, float ang, float mw, out vec2 nxy ) {
@@ -332,6 +355,14 @@ const PHOTO_BLEND = (wet) => `
   vec3 tn = normalize( vWorldNor );
   float slope = sqrt( max( 0.0, 1.0 - tn.y * tn.y ) ) / max( tn.y, 0.05 );
   vec2 xz = vWorldPos.xz;
+  #ifdef GROUND_RELIEF
+    // 近處才算：遠看看不出來，而且每個像素要多跑六次取樣。
+    // 地面幾乎是水平的，所以視線往地面裡推的方向就是 xz 除以 y 分量；
+    // 掠角（順著賽道看出去）時 y 很小，要夾住不然會推到天邊
+    vec3 gView = normalize( cameraPosition - vWorldPos );
+    float gDepth = uRelief / ( 1.0 + length( vWorldPos - cameraPosition ) * 0.01 );
+    xz = reliefXz( uNrhA, xz, uSize[ 0 ], uAngle[ 0 ], gView.xz / clamp( abs( gView.y ), 0.3, 1.0 ) * gDepth );
+  #endif
   // 低頻雜訊：兩種尺度的比重一直變，遠看才不會出現重複的方格
   float mw = 0.26 + texture2D( uNrhB, xz / 1900.0 ).b * 0.46;
   vec2 nA, nB, nC, nL;
@@ -384,7 +415,7 @@ ${wet ? `  // 濕沙帶：潮水剛退的那一條，換成濕沙的照片、顏
 `;
 
 /** 照片材質的地面材質：把配方的五層貼圖和數值接到 MeshStandardMaterial 上 */
-function photoTerrainMaterial(THREE, kit, recipe) {
+function photoTerrainMaterial(THREE, kit, recipe, relief = 0) {
   const slots = [recipe.a, recipe.b, recipe.c, recipe.rock, recipe.ledge];
   const maps = slots.map((s) => kit.maps(s.slot));
   const info = slots.map((s) => kit.info(s.slot));
@@ -407,6 +438,7 @@ function photoTerrainMaterial(THREE, kit, recipe) {
     uStreak: { value: recipe.streak },
     uGain: { value: recipe.gain ?? 1.22 },
     uBump: { value: recipe.bump ?? 1.5 },
+    uRelief: { value: relief },
   };
   const wet = recipe.wet;
   if (wet) {
@@ -419,12 +451,14 @@ function photoTerrainMaterial(THREE, kit, recipe) {
   }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.5 });
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
-  chain(mat, `terrain-photo${wet ? '-wet' : ''}`, (shader) => {
+  // 真凹凸只開在高畫質（looks.js 的 relief）
+  const relieved = relief > 0;
+  chain(mat, `terrain-photo${wet ? '-wet' : ''}${relieved ? '-relief' : ''}`, (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `attribute vec3 surf;\nvarying vec3 vSurf;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSurf = surf;\n  vWorldPos = position;\n  vWorldNor = normal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${PHOTO_FRAGMENT(wet)}\nvoid main() {`)
+      .replace('void main() {', `${relieved ? '#define GROUND_RELIEF\n' : ''}${PHOTO_FRAGMENT(wet)}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${PHOTO_BLEND(wet)}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = photoRough;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( worldNor, 0.0 ) ).xyz );');
@@ -550,7 +584,8 @@ export function buildTerrain(THREE, track, q) {
   let mat;
   if (photo) {
     geo.setAttribute('surf', new THREE.BufferAttribute(surf, 3));
-    mat = photoTerrainMaterial(THREE, kit, recipe);
+    // 地面的凹凸深度用世界單位：一層貼圖蓋幾十個單位，起伏抓不到一個單位
+    mat = photoTerrainMaterial(THREE, kit, recipe, q.relief ? 0.8 : 0);
   } else if (pbr) {
     geo.setAttribute('surf', new THREE.BufferAttribute(surf, 3));
     const layers = groundLayers(THREE, q.small, q.aniso);
