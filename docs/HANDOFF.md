@@ -66,14 +66,18 @@
 - **調色**（第 6 項）：加在 FINAL 的 ACES 之前，對線性值做對比與飽和度。用中灰（0.18）當支點做次方，不要直接拉 S 曲線，HDR 超過 1 的值會爆掉。目前是對比 1.07、飽和度 1.08，放得很輕。
 - **新增 `tools/shot-post.mjs`**：帶後製的截圖工具。`tools/blender/shot-track.js` 是直接畫場景、沒有後製，所以看不到 SSAO、泛光、光束、暗角和調色 —— 這也是為什麼以前這些東西壞了都沒人發現。檢查後製相關的改動一定要用這一支。
 
-### 西遊記師徒四人角色：已完成
+### 角色：只剩西遊記師徒四人（原本十個已刪）
 
 角色不是 Blender 建的，是 `public/games/kart/kart-models.js` 的 `CHARS` 用基本形狀（`ball`、`dot`、`box`、`cone`、`ring`、`bar`）堆出來的，所以不用跑 `npm run forge`。
 
-- 新增 `monk`／`monkey`／`pig`／`sand` 四個，角色從 10 變 14。造型照小說的描述自己設計：僧袍與三點戒疤、金箍與背後的金箍棒、大耳與背後的釘耙、絡腮鬍與念珠。
+- 原本的十個角色（阿壯、小斑、藍寶、珍珍、咻咻、鐵罐、石敢、夜夜、布丁、阿焰）已經依需求方要求全部刪掉，`CHARACTERS` 和 `CHARS` 現在只有 `monk`／`monkey`／`pig`／`sand` 四個。造型照小說的描述自己設計：僧袍與三點戒疤、金箍與背後的金箍棒、大耳與背後的釘耙、絡腮鬍與念珠。
 - 數值每個都加總為 0（這條有測試在管），平衡跑完最大差距 0.82%，在 1% 以內。
 - 新增 `tools/shot-chars.mjs` 可以把角色畫出來看，加 `wide` 會從斜後方拉遠、看得到背在身上的東西。**一定要畫出來看**：第一版金箍浮在頭頂、悟淨的眼睛被臉埋住、耙齒被耙頭自己擋住，這些都是看了圖才發現的。
-- 踩到的坑：測試裡有兩處把「最後一個角色」寫死成「阿焰」（`tests/e2e/party.test.js` 按「上一個」會從第一個繞到最後一個），加角色之後就壞了。已經改成從 `CHARACTERS.at(-1)` 取。`tests/e2e/gear.test.js` 的選項數量也寫死 10，一併改成 `CHARACTERS.length`。**以後加角色先搜一次測試裡有沒有寫死的名字和數量。**
+- **預設組合換了**：`DEFAULT_LOADOUT` 從「阿壯＋赤駿號＋V6＋鍛造圈」改成 **八戒＋赤駿號＋高轉 V8＋甩尾胎**。因為有一條規則（而且有測試在管）是「預設組合六項數值要剛好抵銷、加總為 0」，而師徒四人之中只有這一組湊得出來，別的組合都不行。要再改角色數值或預設零件，先跑這段確認還有解：
+  ```
+  node --input-type=module -e "import {CHARACTERS,PARTS,STATS} from './public/games/kart/loadout.js';const k=STATS.map(s=>s.key),v=o=>k.map(x=>o.stats[x]),a=(p,q)=>p.map((x,i)=>x+q[i]);for(const c of CHARACTERS)for(const b of PARTS.body)for(const e of PARTS.engine)for(const t of PARTS.tyre){if([v(c),v(b),v(e),v(t)].reduce(a).every(x=>x===0))console.log(c.id,b.id,e.id,t.id)}"
+  ```
+- **踩到的坑（這次踩了八處）**：測試裡到處把角色 id、名字、數量、預設組合寫死，刪角色時全部爆掉：`party.test.js` 寫死「最後一個是阿焰」、`gear.test.js`（單元與 e2e）寫死選項 10 個／預設是 bear／按下一個會變 cat／引擎會變 v8／點 robot 看到鐵罐、`loadout.test.js` 用 owl／robot／stone／rabbit／spark 當例子、`kart-models.test.js` 用 owl／chef 測快取。全部改成從 `CHARACTERS`、`PARTS`、`DEFAULT_LOADOUT` 推算。**以後動角色或配備，先 `grep` 一次測試裡有沒有寫死的 id 和名字。**
 
 ### 還沒做的
 

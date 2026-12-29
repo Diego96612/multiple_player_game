@@ -7,11 +7,16 @@ import { CHARACTERS, DEFAULT_LOADOUT, PARTS, SLOTS, cleanLoadout, effectText } f
 const start = (extra = {}) => ({ at: 0, loadout: { ...DEFAULT_LOADOUT }, ready: false, reuse: false, ...extra });
 
 test('左右切換會循環，只改正在選的那一種', () => {
-  const first = CHARACTERS[0].id;
-  const last = CHARACTERS.at(-1).id;
+  // 不假設預設角色剛好是清單第一個：從現在這個位置往前一格，再往後一格要回到原處；
+  // 一路往後走一圈也要回到原處。這樣才是真的在測「會循環」
+  const ids = CHARACTERS.map((c) => c.id);
+  const at = ids.indexOf(start().loadout.char);
   const back = applyGear(start(), { act: 'prev' });
-  assert.equal(back.loadout.char, last);
-  assert.equal(applyGear(back, { act: 'next' }).loadout.char, first);
+  assert.equal(back.loadout.char, ids[(at - 1 + ids.length) % ids.length]);
+  assert.equal(applyGear(back, { act: 'next' }).loadout.char, ids[at]);
+  let round = start();
+  for (let i = 0; i < ids.length; i++) round = applyGear(round, { act: 'next' });
+  assert.equal(round.loadout.char, ids[at], '往後走一圈要回到原處');
   const body = applyGear(start({ at: 1 }), { act: 'next' });
   assert.deepEqual(body.loadout, { ...DEFAULT_LOADOUT, body: PARTS.body[1].id });
 });
@@ -39,7 +44,7 @@ test('上一項、隨機、直接點選', () => {
   const lucky = applyGear(start(), { act: 'random' }, () => 0.99);
   assert.deepEqual(lucky.loadout, cleanLoadout(lucky.loadout));
   assert.equal(lucky.loadout.char, CHARACTERS.at(-1).id);
-  assert.equal(applyGear(start(), { act: 'set', id: 'owl' }).loadout.char, 'owl');
+  assert.equal(applyGear(start(), { act: 'set', id: 'sand' }).loadout.char, 'sand');
   assert.equal(applyGear(top, { act: 'set', id: 'r8' }), top, '車身不能塞進角色');
 });
 

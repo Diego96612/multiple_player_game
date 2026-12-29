@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { devices, finishGear, goTo, setupParty, startRace } from './helpers.js';
-import { CHARACTERS } from '../../public/games/kart/loadout.js';
+import { CHARACTERS, DEFAULT_LOADOUT } from '../../public/games/kart/loadout.js';
 
-// 按「上一個」會從第一個繞到最後一個，所以期望值要跟著角色清單走，不要寫死名字
-const LAST_CHAR = CHARACTERS.at(-1).name;
+// 按「上一個」是從預設角色往前一格（第一個會繞到最後一個），
+// 所以期望值要跟著角色清單和預設組合走，不要寫死名字
+const PREV_CHAR = CHARACTERS[(CHARACTERS.findIndex((c) => c.id === DEFAULT_LOADOUT.char) - 1 + CHARACTERS.length) % CHARACTERS.length].name;
 
 const party = setupParty();
 const { openScreen, openPhone, scanQr, errors } = party;
@@ -65,13 +66,13 @@ test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回�
   await screen.waitForFunction(() => document.querySelectorAll('#gearList .gear-card').length === 3);
   assert.equal(await b.isVisible('#pickTrack'), false, '只有隊長能回上一步');
   await b.click('#pickPrev');
-  await screen.waitForFunction((want) => document.querySelectorAll('.gear-card')[1].querySelector('.gear-choice').textContent === want, LAST_CHAR);
+  await screen.waitForFunction((want) => document.querySelectorAll('.gear-card')[1].querySelector('.gear-choice').textContent === want, PREV_CHAR);
   await b.click('#pickOk');
   await b.waitForFunction(() => /選車身 2\/4/.test(document.getElementById('pickTitle').textContent));
   await screen.waitForFunction(() => /車身 2\/4/.test(document.querySelectorAll('.gear-page')[1].textContent));
   await finishGear(b);
   await screen.waitForFunction(() => document.querySelectorAll('.gear-card.ready').length === 1);
-  assert.ok((await screen.textContent('.gear-card.ready')).includes(LAST_CHAR));
+  assert.ok((await screen.textContent('.gear-card.ready')).includes(PREV_CHAR));
   await b.click('#editGear'); // 反悔再改
   await b.waitForSelector('#remoteView:not([hidden])');
   await screen.waitForFunction(() => window.__party.ready.size === 0);

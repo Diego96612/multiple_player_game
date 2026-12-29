@@ -23,16 +23,6 @@ function item(id, name, desc, values) {
 }
 
 export const CHARACTERS = Object.freeze([
-  item('bear', '阿壯', '台灣黑熊，胸口白色 V 字，撞人很有份量', [0, -1, 2, -1, 0, 0]),
-  item('cat', '小斑', '石虎，起步快、轉彎靈活', [0, 1, -1, 1, -1, 0]),
-  item('magpie', '藍寶', '藍鵲，拖著長尾羽，輕巧又會集氣', [0, 0, -1, 1, -1, 1]),
-  item('boba', '珍珍', '戴著珍奶帽，起步和集氣都不錯', [-1, 1, -1, 0, 0, 1]),
-  item('rabbit', '咻咻', '郵差兔，身輕如燕、衝得快', [0, 2, -2, 1, 0, -1]),
-  item('robot', '鐵罐', '方盒機器人，直線最快', [2, -1, 0, -1, 0, 0]),
-  item('stone', '石敢', '石頭人，又重又穩', [-1, -1, 2, -1, 1, 0]),
-  item('owl', '夜夜', '貓頭鷹，過彎最俐落', [-1, 0, -1, 2, 0, 0]),
-  item('chef', '布丁', '點心師傅，走線穩、不打滑', [-1, -1, 0, 1, 1, 0]),
-  item('spark', '阿焰', '煙火師，甩尾集氣超快', [0, 0, 0, -1, -1, 2]),
   // 西遊記師徒四人：造型照小說的描述自己設計，沒有參考任何既有遊戲
   item('monk', '三藏', '取經的和尚，走線最穩、不容易打滑', [-1, -1, 0, 1, 2, -1]),
   item('monkey', '悟空', '石猴，起步和轉彎都最靈活', [1, 2, -2, 1, -1, -1]),
@@ -77,7 +67,9 @@ export const effectText = (stats) => STATS.filter((s) => stats[s.key])
   .join(' ') || '各項持平';
 
 /** 加總全部是 0：手感和沒有配備時完全一樣 */
-export const DEFAULT_LOADOUT = Object.freeze({ char: 'bear', body: 'f458', engine: 'v6', tyre: 'forged' });
+// 預設組合的六項數值要剛好互相抵銷、加總為 0，新玩家才是從基準值開始。
+// 師徒四人之中，只有這一組（八戒＋赤駿號＋V8＋甩尾胎）湊得出全部為 0
+export const DEFAULT_LOADOUT = Object.freeze({ char: 'pig', body: 'f458', engine: 'v8', tyre: 'drift' });
 
 export function randomLoadout(rng = Math.random) {
   const out = {};

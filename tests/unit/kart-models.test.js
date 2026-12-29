@@ -258,17 +258,17 @@ test('幾何快取有上限，丟掉的會 dispose，常用的留著', () => {
   };
   for (const quality of ['low', 'high']) {
     const kind = quality === 'low' ? 'low' : 'high';
-    const keep = geometryOf(kart({ char: 'owl' }, quality));
-    const old = geometryOf(kart({ char: 'chef' }, quality));
+    const keep = geometryOf(kart({ char: 'sand' }, quality));
+    const old = geometryOf(kart({ char: 'monk' }, quality));
     let disposed = 0;
     old.addEventListener('dispose', () => disposed++);
     for (let i = 0; i < CACHE_LIMIT[kind] * 3; i++) {
       buildKart(THREE, { loadout: randomLoadout(rng), quality });
-      assert.equal(geometryOf(kart({ char: 'owl' }, quality)), keep, '一直在用的不可以被丟掉');
+      assert.equal(geometryOf(kart({ char: 'sand' }, quality)), keep, '一直在用的不可以被丟掉');
     }
     assert.equal(cacheSize()[kind], CACHE_LIMIT[kind]);
     assert.equal(disposed, 1);
-    assert.notEqual(geometryOf(kart({ char: 'chef' }, quality)), old);
+    assert.notEqual(geometryOf(kart({ char: 'monk' }, quality)), old);
   }
   assert.ok(CACHE_LIMIT.low >= 50, '50 台車的比賽要放得下');
 });

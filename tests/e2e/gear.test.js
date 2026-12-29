@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { goTo } from './helpers.js';
 import { createApp } from '../../server/app.js';
-import { CHARACTERS } from '../../public/games/kart/loadout.js';
+import { CHARACTERS, DEFAULT_LOADOUT, PARTS, STAT_BASE } from '../../public/games/kart/loadout.js';
 
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
@@ -62,7 +62,7 @@ test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子�
   const screen = await openScreen();
   const phone = await join(screen, '阿明');
   await screen.waitForFunction(() => window.__party.loadouts.size === 1);
-  assert.equal((await pickOf(screen)).char, 'bear');
+  assert.equal((await pickOf(screen)).char, DEFAULT_LOADOUT.char);
   assert.equal(await screen.evaluate(() => window.__party.gear3d ?? null), null, '還沒到這一步不用開 3D');
 
   await goTo(phone, screen, 'gear');
@@ -83,9 +83,11 @@ test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子�
   assert.ok(lit > 200, '看不到車子');
 
   // 用滑鼠點電腦
-  await screen.click('.option[data-id="robot"]');
-  await phone.waitForFunction(() => document.getElementById('pickName').textContent === '鐵罐');
-  assert.equal(await screen.locator('.gear-stats .stat[data-stat="speed"] b').textContent(), '8');
+  // 挑一個極速不是 0 的角色，不要寫死 id 和名字，角色換掉時這段才不用跟著改
+  const PICK = CHARACTERS.find((c) => c.stats.speed !== 0) ?? CHARACTERS[1];
+  await screen.click(`.option[data-id="${PICK.id}"]`);
+  await phone.waitForFunction((want) => document.getElementById('pickName').textContent === want, PICK.name);
+  assert.equal(await screen.locator('.gear-stats .stat[data-stat="speed"] b').textContent(), String(STAT_BASE + PICK.stats.speed));
   await screen.click('.gear-foot .ok');
   await screen.click('.option[data-id="huracan"]');
   // 換手機遙控
@@ -93,7 +95,9 @@ test('角色和配備在電腦上選：滑鼠和手機都能操作、3D 車子�
   await phone.click('#pickOk');
   await phone.waitForFunction(() => window.__pad.lobby.gear.at === 2);
   await phone.click('#pickNext');
-  await screen.waitForFunction(() => [...window.__party.loadouts.values()][0].engine === 'v8');
+  // 按了一次「下一個」，所以是預設引擎的後一個；不要寫死 id
+  const nextEngine = PARTS.engine[(PARTS.engine.findIndex((e) => e.id === DEFAULT_LOADOUT.engine) + 1) % PARTS.engine.length].id;
+  await screen.waitForFunction((want) => [...window.__party.loadouts.values()][0].engine === want, nextEngine);
   assert.equal(await screen.locator('.gear-options .option').count(), 6);
   await phone.click('#pickBack');
   await phone.waitForFunction(() => window.__pad.lobby.gear.at === 1);
@@ -188,7 +192,7 @@ test('亂傳的配備和速度等級不會弄壞主畫面', async () => {
     ws.send(JSON.stringify({ t: 'set', cc: 300 }));
   }, code);
   await screen.waitForFunction(() => window.__party.settings.cc === 300);
-  assert.deepEqual(await pickOf(screen), { char: 'bear', body: 'f458', engine: 'v6', tyre: 'forged' });
+  assert.deepEqual(await pickOf(screen), { ...DEFAULT_LOADOUT });
   assert.equal(await screen.locator('.cc-card[data-cc="300"]').getAttribute('aria-pressed'), 'true');
   await phone.context().close();
   await screen.context().close();
@@ -231,7 +235,9 @@ test('小手機直向和橫向都放得下遙控器；隊長改速度、帶著�
     const k = window.__party.game.race.karts[0];
     return { loadout: k.loadout, cc: window.__party.game.race.cc };
   });
-  assert.equal(kart.loadout.char, 'cat');
+  // 手機按了一次「下一個」，所以是預設角色的後一個；不要寫死 id
+  const afterDefault = CHARACTERS[(CHARACTERS.findIndex((c) => c.id === DEFAULT_LOADOUT.char) + 1) % CHARACTERS.length].id;
+  assert.equal(kart.loadout.char, afterDefault);
   assert.equal(kart.cc, 50);
   await phone.context().close();
   await screen.context().close();

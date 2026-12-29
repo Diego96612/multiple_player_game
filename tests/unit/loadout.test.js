@@ -8,9 +8,9 @@ import { CONFIG, makeRng } from '../../public/games/kart/engine.js';
 
 const KEYS = STATS.map((s) => s.key);
 
-test('14 個角色、5 台車身、引擎和輪胎各 6 種，id 不重複', () => {
+test('4 個角色、5 台車身、引擎和輪胎各 6 種，id 不重複', () => {
   assert.deepEqual(KEYS, ['speed', 'accel', 'weight', 'handling', 'grip', 'charge']);
-  assert.equal(CHARACTERS.length, 14);
+  assert.equal(CHARACTERS.length, 4);
   assert.deepEqual(Object.keys(PARTS), ['body', 'engine', 'tyre']);
   assert.deepEqual(SLOTS, ['char', 'body', 'engine', 'tyre']);
   assert.deepEqual([PARTS.body.length, PARTS.engine.length, PARTS.tyre.length], [5, 6, 6]);
@@ -60,18 +60,18 @@ test('預設組合六項都是 0，套用後原本的設定一個數字都不變
 
 test('tuneOf 依數值增減，不改到原本的物件', () => {
   const before = { ...CONFIG };
-  const loadout = { char: 'robot', body: 'f488', engine: 'v10', tyre: 'aero' };
+  const loadout = { char: 'sand', body: 'f488', engine: 'v10', tyre: 'aero' };
   const s = statsOf(loadout);
   const t = tuneOf(loadout, CONFIG);
-  assert.equal(s.speed, 5);
-  assert.equal(t.maxSpeed, CONFIG.maxSpeed * (1 + 5 * PER_POINT.speed));
+  assert.equal(s.speed, 2);
+  assert.equal(t.maxSpeed, CONFIG.maxSpeed * (1 + 2 * PER_POINT.speed));
   assert.ok(t.accel < CONFIG.accel && t.turnRate < CONFIG.turnRate && t.gripNormal < CONFIG.gripNormal);
   assert.ok(t.offroadFactor < CONFIG.offroadFactor);
   // 跳台的飛行手感不受配備影響
   for (const key of ['airFall', 'airTurn', 'trickBoost']) assert.equal(t[key], CONFIG[key], key);
-  assert.ok(tuneOf({ char: 'stone', body: 'huracan', tyre: 'rally' }, CONFIG).mass > 1);
-  assert.ok(tuneOf({ char: 'rabbit' }, CONFIG).mass < 1);
-  assert.ok(tuneOf({ ...DEFAULT_LOADOUT, char: 'spark' }, CONFIG).driftCharge > 1);
+  assert.ok(tuneOf({ char: 'pig', body: 'huracan', tyre: 'rally' }, CONFIG).mass > 1);
+  assert.ok(tuneOf({ char: 'monkey' }, CONFIG).mass < 1);
+  assert.ok(tuneOf({ ...DEFAULT_LOADOUT, char: 'sand' }, CONFIG).driftCharge > 1);
   assert.deepEqual(CONFIG, before);
 });
 
@@ -79,11 +79,11 @@ test('cleanLoadout 對任何怪輸入都回合法值', () => {
   for (const bad of [undefined, null, 0, 'x', [], {}, { char: '__proto__', body: 'constructor', engine: {}, tyre: 3 }]) {
     assert.deepEqual(cleanLoadout(bad), { ...DEFAULT_LOADOUT });
   }
-  assert.deepEqual(cleanLoadout({ char: 'owl', extra: 'no' }), { ...DEFAULT_LOADOUT, char: 'owl' });
+  assert.deepEqual(cleanLoadout({ char: 'sand', extra: 'no' }), { ...DEFAULT_LOADOUT, char: 'sand' });
   assert.deepEqual(statsOf('garbage'), statsOf(DEFAULT_LOADOUT));
   // 舊版存檔：舊的車身、引擎、輪胎 id 換成預設，還認得的欄位保留，多出來的 glider 直接丟掉
-  const old = cleanLoadout({ char: 'owl', body: 'shuttle', engine: 'twin', tyre: 'hard', glider: 'kite' });
-  assert.deepEqual(old, { ...DEFAULT_LOADOUT, char: 'owl' });
+  const old = cleanLoadout({ char: 'sand', body: 'shuttle', engine: 'twin', tyre: 'hard', glider: 'kite' });
+  assert.deepEqual(old, { ...DEFAULT_LOADOUT, char: 'sand' });
   assert.equal('glider' in old, false);
 });
 
