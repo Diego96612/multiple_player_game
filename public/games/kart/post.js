@@ -139,10 +139,41 @@ const GRADE = `
   uniform sampler2D tColor, tSsr;
   uniform vec2 uFog;
   uniform float uTime, uSsr, uShade;
-  uniform vec3 uSun;
+  uniform vec3 uSun, uAo;
   varying vec2 vUv;
   ${CLOUD_GLSL}
   ${DEPTH}
+  #ifdef POST_AO
+  float aoHash( vec2 p ) {
+    return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+  }
+  // 角落陰影：在這一點的半球裡灑幾個取樣點，投影回畫面比對深度，
+  // 看有沒有被旁邊的東西擋住。牆角、石頭和地面的交界、車底這些地方會壓暗，
+  // 畫面才不會像貼紙一樣平。uAo 是 x 強度、y 半徑（視空間單位）、z 判定門檻
+  float ssao( vec2 uv, vec3 p, vec3 n ) {
+    const int AO_STEPS = 10;
+    float ang = aoHash( uv * 311.7 ) * 6.2831853;
+    float occ = 0.0;
+    for ( int i = 0; i < AO_STEPS; i++ ) {
+      float k = ( float( i ) + 0.5 ) / float( AO_STEPS );
+      float a = ang + k * 6.2831853 * 2.4;
+      vec3 dir = normalize( vec3( cos( a ), sin( a ), 0.55 ) );
+      if ( dot( dir, n ) < 0.0 ) dir = -dir;
+      vec3 sp = p + dir * uAo.y * sqrt( k );
+      vec2 suv = toUv( sp );
+      if ( suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0 ) continue;
+      float sd = texture2D( tDepth, suv ).x;
+      if ( sd >= 1.0 ) continue;
+      vec3 sv = viewAt( suv, sd );
+      // 視空間的 z 在鏡頭前面是負的，所以差是正的就代表那裡的東西比取樣點更靠近鏡頭
+      if ( sv.z - sp.z > uAo.z ) {
+        // 離太遠的東西不算遮擋，不然遠處的物體會在近處的表面上烙一塊暗影
+        occ += smoothstep( 0.0, 1.0, uAo.y / max( abs( p.z - sv.z ), 1e-3 ) );
+      }
+    }
+    return clamp( 1.0 - occ / float( AO_STEPS ) * uAo.x, 0.0, 1.0 );
+  }
+  #endif
   void main() {
     vec4 c = texture2D( tColor, vUv );
     float d = texture2D( tDepth, vUv ).x;
@@ -153,6 +184,12 @@ const GRADE = `
         vec4 s = texture2D( tSsr, vUv ) * smoothstep( 0.0, 0.05, 1.0 - c.a );
         col = col * ( 1.0 - s.a ) + s.rgb;
       }
+      #ifdef POST_AO
+        if ( uAo.x > 0.0 ) {
+          vec3 ap = viewAt( vUv, d );
+          col *= ssao( vUv, ap, normalAt( vUv, ap ) );
+        }
+      #endif
       if ( uShade > 0.0 ) {
         // 雲影：從這一點沿著太陽方向往上，看雲層中間有沒有雲（和天上的體積雲用同一個密度函式）
         vec3 p = viewAt( vUv, d );
@@ -224,7 +261,7 @@ const BLUR = `
 const FINAL = `
   uniform sampler2D tColor, tBloomA, tBloomB, tRays;
   uniform float uSpeed, uBloom, uRays, uAspect;
-  uniform vec3 uRayColor;
+  uniform vec3 uRayColor, uGrade;
   varying vec2 vUv;
   ${IGN}
   void main() {
@@ -249,6 +286,12 @@ const FINAL = `
     col += ( texture2D( tBloomA, vUv ).rgb * 0.55 + texture2D( tBloomB, vUv ).rgb ) * uBloom;
     col += uRayColor * texture2D( tRays, vUv ).r * uRays;
     col *= 1.0 - ( 0.16 + 0.34 * uSpeed ) * smoothstep( 0.5, 1.2, r );
+    // 調色：在 ACES 之前對線性值動手，亮部才不會先被壓平。
+    // uGrade 是 x 對比、y 對比的支點（中灰）、z 飽和度。
+    // 用支點做次方而不是直接拉曲線，HDR 超過 1 的值才不會爆掉
+    col = max( col, 0.0 );
+    col = uGrade.y * pow( col / uGrade.y, vec3( uGrade.x ) );
+    col = mix( vec3( dot( col, vec3( 0.2126, 0.7152, 0.0722 ) ) ), col, uGrade.z );
     gl_FragColor = vec4( max( col, 0.0 ), 1.0 );
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -290,10 +333,13 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
     ...depth, tColor: { value: null }, uTime: sharedCloud.uTime, uSteps: { value: 40 },
     uZenith: sky.material.uniforms.uZenith, uHorizon: sky.material.uniforms.uHorizon,
   });
-  const grade = make(GRADE, {
+  // 角落陰影只開在高畫質：一個像素要多跑十次深度取樣
+  const grade = make(high ? `#define POST_AO\n${GRADE}` : GRADE, {
     ...sharedCloud, ...depth,
     tColor: { value: null }, tSsr: { value: null }, uFog: { value: new THREE.Vector2() },
     uSsr: { value: 0 }, uShade: { value: 0 }, uSun: sky.material.uniforms.uSun,
+    // x 強度、y 半徑（視空間單位，大約是一台車的長度）、z 判定門檻
+    uAo: { value: new THREE.Vector3(0, 30, 0.6) },
   });
   const bright = make(BRIGHT, {
     tColor: { value: null }, tDepth: { value: null }, uTexel: { value: new THREE.Vector2() }, uSunUv: { value: new THREE.Vector2() },
@@ -304,6 +350,8 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
   const final = make(FINAL, {
     tColor: { value: null }, tBloomA: { value: null }, tBloomB: { value: null }, tRays: { value: null },
     uSpeed: { value: 0 }, uBloom: { value: 0.5 }, uRays: { value: 0 }, uAspect: { value: 1 }, uRayColor: { value: new THREE.Color() },
+    // 調色：x 對比、y 支點（中灰）、z 飽和度。數字放輕一點，照片材質本身的顏色不要被蓋掉
+    uGrade: { value: new THREE.Vector3(1.07, 0.18, 1.08) },
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), final);
   quad.frustumCulled = false;
@@ -398,7 +446,9 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
       let src = t.scene.texture;
       const shade = mood.shade;
       const ssr = high && level.ssr;
-      if (ssr || shade > 0.001) {
+      // 角落陰影和 SSR 共用同一個開關：跑不順時自動調節會先關掉這一層
+      const ao = high && level.ssr;
+      if (ssr || ao || shade > 0.001) {
         depth.tDepth.value = t.scene.depthTexture;
         depth.uProj.value = camera.projectionMatrix;
         depth.uProjInv.value = camera.projectionMatrixInverse;
@@ -416,6 +466,7 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
         g.tSsr.value = t.ssrA.texture;
         g.uFog.value.set(scene.fog?.near ?? 1e5, scene.fog?.far ?? 2e5);
         g.uSsr.value = ssr ? 1 : 0;
+        g.uAo.value.x = ao ? 0.55 : 0;
         g.uShade.value = shade;
         pass(grade, t.grade);
         src = t.grade.texture;
