@@ -5,12 +5,46 @@ import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createRace, makeRng, step, CONFIG, useItem } from '../../public/games/kart/engine.js';
 import { viewFromRace } from '../../public/games/kart/net.js';
-import { randomLoadout } from '../../public/games/kart/loadout.js';
+import { randomLoadout, PARTS, CHARACTERS } from '../../public/games/kart/loadout.js';
+import { forgedGeometry } from '../../public/games/kart/forged.js';
+import { DRUM_HITS, DRUM_LEFT_LAG } from '../../public/games/kart/kart-models.js';
 import { surfaceHeight } from '../../public/games/kart/terrain.js';
 import {
   cameraFor, createKartScene, createChaseCamera, updateChaseCamera, labelScale, to3d,
   tuneLevel, effectLevel, lowestLevel, isSoftwareRenderer, createResolutionTuner, maxPixelRatio, setupRenderer,
 } from '../../public/games/kart/scene3d.js';
+
+/** 一台車的擋風玻璃範圍（車子座標）：玻璃網格裡 x 在 1.5～11、高度 8.5 以上的頂點，取 x-y 平面的凸包再乘上左右寬度；網格裡其他的玻璃是引擎蓋、燈罩，不算 */
+function windshieldOf(body) {
+  const pos = forgedGeometry(THREE, 'high', `${body}-glass`).attributes.position;
+  const pts = [];
+  let halfWidth = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    if (x < 1.5 || x > 11 || y < 8.5) continue;
+    pts.push([x, y]);
+    halfWidth = Math.max(halfWidth, Math.abs(z));
+  }
+  assert.ok(pts.length > 8 && halfWidth > 5, `${body} 找得到擋風玻璃`);
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const out = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out.at(-2), out.at(-1), p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  const hull = [...half(pts), ...half([...pts].reverse())];
+  return {
+    halfWidth,
+    hull,
+    /** 點 (x, y, z) 在不在玻璃裡（凸包邊上也算） */
+    has: (x, y, z) => Math.abs(z) <= halfWidth && hull.every((a, i) => cross(a, hull[(i + 1) % hull.length], [x, y]) >= -1e-9),
+  };
+}
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
 
@@ -426,7 +460,16 @@ test('Blender 人偶進比賽：磁力繩握在右手（手舉起來）、鼓在
   const at = magnet.getWorldPosition(new THREE.Vector3()).sub(world.karts.get(1).position);
   assert.ok(at.y < 30 && Math.hypot(at.x, at.z) < 16, `磁力繩位置 ${at.toArray().map((v) => v.toFixed(1))}`);
   const drum = world.karts.get(2).getObjectByName('held-drum');
-  assert.ok(drum.visible && drum.position.x > 10 && drum.position.y < 16, '鼓放在方向盤前、車頭上，不擋臉');
+  // 鼓放在擋風玻璃前面的引擎蓋上，鼓面比玻璃上緣高，鼓身（整個外框）不會插進任何一台車的擋風玻璃
+  const drumTop = drum.position.y + 14.1 * drum.scale.y;
+  assert.ok(drum.visible && drum.position.x > 12 && drumTop > 15.2, `鼓放在擋風玻璃前面、鼓面高過玻璃上緣：x ${drum.position.x}、鼓面 ${drumTop.toFixed(1)}`);
+  for (const body of PARTS.body) {
+    const glass = windshieldOf(body.id);
+    const r = 11.11 * drum.scale.x;
+    for (let x = drum.position.x - r; x <= drum.position.x + r; x += 0.25) {
+      for (let y = drum.position.y + 0.6 * drum.scale.y; y <= drumTop; y += 0.25) assert.ok(!glass.has(x, y, 0), `${body.id}：鼓身插進擋風玻璃 (${x.toFixed(1)}, ${y.toFixed(1)})`);
+    }
+  }
   assert.equal(pilot(3).eyesDizzy.scale.x, 1, '暈眩換螺旋眼');
   assert.equal(pilot(3).eyes.scale.x, 0);
   assert.equal(pilot(1).eyesDizzy.scale.x, 0);
@@ -439,6 +482,134 @@ test('Blender 人偶進比賽：磁力繩握在右手（手舉起來）、鼓在
   const again = createKartScene(THREE, { track, players, quality: 'high' });
   assert.equal(again.karts.get(1).userData.pilot.mesh.geometry, geo, '下一場比賽繼續共用');
   again.dispose();
+});
+
+/** 一個人偶的頭（頭部骨頭上所有頂點）在休息姿勢的外框，加上頭骨頭的休息位置；之後把任何點換算進頭的座標就能比，頭歪了、轉了也一樣 */
+function headOf(kart) {
+  const pilot = kart.userData.pilot;
+  const geo = pilot.mesh.geometry;
+  const pos = geo.attributes.position;
+  const skin = geo.attributes.skinIndex;
+  const index = pilot.mesh.skeleton.bones.indexOf(pilot.head);
+  const box = new THREE.Box3();
+  for (let i = 0; i < pos.count; i++) if (skin.getX(i) === index) box.expandByPoint(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+  assert.ok(!box.isEmpty() && box.max.z > 3, '找得到頭部網格');
+  const center = box.getCenter(new THREE.Vector3());
+  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  kart.updateMatrixWorld(true);
+  const rest = kart.worldToLocal(pilot.head.getWorldPosition(new THREE.Vector3()));
+  return {
+    box,
+    /**
+     * 車子座標的點在不在頭的範圍裡（頭轉動時跟著轉）。範圍取頭部網格外框的 3 次方橢球（|dx/rx|³ + |dy/ry|³ + |dz/rz|³ ≤ 1）：
+     * 比內接橢球大、比外框小，外框的四個角是空的（圓頭不會填滿）；耳朵、鬍子在外框邊緣，橢球在那裡剛好碰到，算近似
+     */
+    has(point) {
+      const world = kart.localToWorld(point.clone());
+      const d = pilot.head.worldToLocal(world).add(rest).sub(center);
+      return Math.abs(d.x / half.x) ** 3 + Math.abs(d.y / half.y) ** 3 + Math.abs(d.z / half.z) ** 3 <= 1;
+    },
+  };
+}
+
+test('敲鼓整個動作期間：鼓棒不穿過五台車的擋風玻璃、拳頭與鼓棒不進四個角色的頭、兩下都敲在鼓面上', () => {
+  const track = TRACKS[0];
+  const bodies = PARTS.body.map((b) => b.id);
+  // 五台車、角色輪流用，四個角色都至少有一台
+  const players = bodies.map((body, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000', loadout: { char: CHARACTERS[i % CHARACTERS.length].id, body, engine: 'v8', tyre: 'drift' } }));
+  assert.ok(new Set(players.map((p) => p.loadout.char)).size === CHARACTERS.length, '四個角色都測到');
+  const race = createRace({ track, players, seed: 1 });
+  race.phase = 'race';
+  for (const k of race.karts) k.waveTime = CONFIG.waveTime;
+  const world = createKartScene(THREE, { track, players, quality: 'high' });
+  const glass = bodies.map(windshieldOf);
+  const heads = players.map((p) => headOf(world.karts.get(p.id)));
+  const view = viewFromRace(race);
+  world.update(view, 10);
+  for (const p of players) world.used(p.id, 'drum');
+  world.update(view, 10.001); // 動作從這一刻開始算
+  const start = 10.001;
+  const local = new THREE.Vector3();
+  const along = (mesh, stick, f) => mesh.worldToLocal(local.set(f, 0, 0).applyMatrix4(stick.matrixWorld).clone());
+  // 每 1/240 秒看一次，再加上兩下敲下去的那一刻：右手剛好是動作的關鍵影格，左手慢 DRUM_LEFT_LAG 秒
+  const hits = [...DRUM_HITS.map((t) => ['held-stick-r', t]), ...DRUM_HITS.map((t) => ['held-stick-l', t + DRUM_LEFT_LAG])];
+  const times = [...Array.from({ length: 0.9 * 240 + 1 }, (_, n) => n / 240), ...hits.map(([, t]) => t)].sort((a, b) => a - b);
+  let seen = 0;
+  let thin = 0;
+  const tipped = new Set();
+  for (const t of times) {
+    world.update(view, start + t);
+    players.forEach((p, i) => {
+      const mesh = world.karts.get(p.id);
+      const pilot = mesh.userData.pilot;
+      mesh.updateMatrixWorld(true);
+      for (const [name, arm, hand] of [['held-stick-r', pilot.armR, pilot.handR], ['held-stick-l', pilot.armL, pilot.handL]]) {
+        // 拳頭中心：不管鼓棒有沒有露出來，全程在頭的外側
+        const fist = mesh.worldToLocal(hand.clone().applyMatrix4(arm.matrixWorld));
+        assert.ok(!heads[i].has(fist), `${bodies[i]}（${p.loadout.char}）${name} ${t.toFixed(3)} 秒拳頭進了頭：${fist.toArray().map((v) => v.toFixed(1))}`);
+        const stick = mesh.getObjectByName(name);
+        if (!stick.visible) continue;
+        seen++;
+        if (stick.scale.y < 0.99) thin++;
+        assert.ok(Math.abs(stick.scale.x - stick.userData.full) < 1e-6, '鼓棒保持原長');
+        // 棒身五個點（從握在手裡的尾端到棒頭）不在頭裡、也不在玻璃裡；玻璃另外看棒頭與中點、握柄
+        for (const f of [0.2, 0.4, 0.6, 0.8, 1]) {
+          const at = along(mesh, stick, f);
+          assert.ok(!heads[i].has(at), `${bodies[i]}（${p.loadout.char}）${name} ${t.toFixed(3)} 秒棒身（${f}）進了頭：${at.toArray().map((v) => v.toFixed(1))}`);
+        }
+        for (const f of [0.02, 0.5, 1]) {
+          const at = along(mesh, stick, f);
+          assert.ok(!glass[i].has(at.x, at.y, at.z), `${bodies[i]} ${name} ${t.toFixed(3)} 秒（棒上 ${f}）鼓棒在玻璃裡：${at.toArray().map((v) => v.toFixed(1))}`);
+        }
+        // 敲下去那一格：棒頭落在鼓面上（鼓面高度的 95%，左右各偏一邊）
+        if (hits.some(([n, h]) => n === name && h === t)) {
+          const tip = along(mesh, stick, 1);
+          const drum = mesh.getObjectByName('held-drum');
+          const top = drum.position.y + 14.1 * 0.4 * 0.95;
+          // 左手慢了 25 毫秒，身體已經開始回彈，棒頭會比右手高一點點，所以左手的誤差放寬到 1
+          assert.ok(Math.abs(tip.y - top) < (name.endsWith('r') ? 0.3 : 1), `${bodies[i]} ${name} 棒頭高度 ${tip.y.toFixed(2)}，鼓面 ${top.toFixed(2)}`);
+          assert.ok(Math.hypot(tip.x - drum.position.x, tip.z) < 11.11 * 0.4, `${bodies[i]} 棒頭在鼓面範圍內`);
+          assert.ok(Math.sign(tip.z) === (name.endsWith('r') ? 1 : -1), '八字形：左右手落在鼓面左右兩邊');
+          tipped.add(`${i}${name}${t}`);
+        }
+      }
+    });
+  }
+  assert.equal(tipped.size, players.length * hits.length, '每台車左右手各敲兩下都檢查到');
+  assert.ok(seen > 5 * 2 * 40, `鼓棒有露出來：${seen}`);
+  assert.ok(thin > 0, '淡入淡出時鼓棒由細變粗');
+  world.dispose();
+});
+
+test('鼓棒只在動作最前面與最後面的 0.06 秒淡入淡出，中間是完整粗細，棒子朝上豎著再慢慢轉向前', () => {
+  const track = TRACKS[0];
+  const players = P(1).map((p) => ({ ...p, loadout: { char: 'pig', body: 'f458', engine: 'v8', tyre: 'drift' } }));
+  const race = createRace({ track, players, seed: 1 });
+  race.phase = 'race';
+  race.karts[0].waveTime = CONFIG.waveTime;
+  const world = createKartScene(THREE, { track, players, quality: 'high' });
+  const view = viewFromRace(race);
+  const mesh = world.karts.get(1);
+  world.update(view, 5);
+  const dirAt = (t) => {
+    world.update(view, 5.001 + t);
+    mesh.updateMatrixWorld(true);
+    const s = mesh.getObjectByName('held-stick-r');
+    return { visible: s.visible, thick: s.scale.y, dir: new THREE.Vector3(1, 0, 0).transformDirection(s.matrixWorld) };
+  };
+  world.used(1, 'drum');
+  world.update(view, 5.001);
+  // 時間只能往前走，所以照先後順序量
+  assert.equal(dirAt(0.0005).visible, true);
+  assert.ok(dirAt(0.02).thick < 0.5, '剛開始是細的');
+  assert.ok(dirAt(0.03).dir.y > 0.6, '手低的時候棒子朝上豎著');
+  assert.ok(dirAt(0.07).thick > 0.99, '0.06 秒之後完整粗細');
+  const hit = dirAt(DRUM_HITS[0]).dir;
+  assert.ok(hit.x > 0.9 && Math.abs(hit.y) < 0.3, '敲下去時棒子指向前方的鼓面');
+  assert.ok(dirAt(0.45).thick > 0.99, '中間完整粗細');
+  assert.ok(dirAt(0.9 - 0.07).thick > 0.99, '最後 0.06 秒之前還是完整粗細');
+  assert.ok(dirAt(0.9 - 0.02).thick < 0.5, '最後 0.06 秒變細');
+  world.dispose();
 });
 
 test('道具動作進比賽：用道具人偶就動、龜殼等手甩出去才出現、鼓棒在手上、震波從鼓棒落下才擴散、完賽歡呼、手機看得到火箭', () => {
@@ -475,16 +646,12 @@ test('道具動作進比賽：用道具人偶就動、龜殼等手甩出去才�
   const stickR = kb.getObjectByName('held-stick-r');
   assert.equal(stickR.parent, pilot(2).armR, '鼓棒掛在右手');
   assert.equal(kb.getObjectByName('held-stick-l').parent, pilot(2).armL);
-  assert.ok(stickR.visible && !kb.getObjectByName('held-drumsticks').visible);
+  assert.ok(!kb.getObjectByName('held-drumsticks').visible, '鼓上那一組不畫');
   assert.ok(!world.scene.children.some((o) => o.name === 'wave' && o.visible), '鼓棒還沒落下，震波還沒開始');
   run(14);
+  assert.ok(stickR.visible && kb.getObjectByName('held-stick-l').visible, '手舉起來時鼓棒露出來');
   assert.ok(world.scene.children.some((o) => o.name === 'wave' && o.visible), '落下後震波擴散');
-  // 鼓棒落在鼓面上：手回到方向盤時棒頭在鼓面附近
-  kb.updateMatrixWorld(true);
-  const drum = kb.getObjectByName('held-drum');
-  const tip = new THREE.Vector3(1, 0, 0).applyMatrix4(stickR.matrixWorld);
-  const top = new THREE.Vector3(0, 14.1, 0).applyMatrix4(drum.matrixWorld);
-  assert.ok(tip.distanceTo(top) < 6, `棒頭離鼓面 ${tip.distanceTo(top).toFixed(1)}`);
+  // 棒頭落在鼓面上、整個動作不穿過玻璃：見上一個測試（逐格檢查五台車）
   // 被暈眩打斷
   c.spinTime = 1;
   c.spinAngle = 0.5;

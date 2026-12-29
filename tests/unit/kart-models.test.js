@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
-  animateFlame, animatePilot, buildKart, cacheSize, CACHE_LIMIT, DRUM_HITS, PILOT_ACTIONS, PILOTS, pilotAction, pilotGeometry, rollWheels, startPilotAction, TURTLE_RELEASE,
+  animateFlame, animatePilot, buildKart, cacheSize, CACHE_LIMIT, DRUM_HIT, DRUM_HITS, DRUM_LEFT_LAG, PILOT_ACTIONS, PILOTS, pilotAction, pilotGeometry, rollWheels, startPilotAction, TURTLE_RELEASE,
 } from '../../public/games/kart/kart-models.js';
 import { SLOTS, DEFAULT_LOADOUT, optionsOf, randomLoadout } from '../../public/games/kart/loadout.js';
 import { BODIES, WHEEL } from '../../public/games/kart/car-bodies.js';
@@ -524,11 +524,47 @@ test('動作有預備與回彈：丟龜殼先收到左肩再甩到右前方、�
   assert.ok(arm('banana', banana * 0.55)[2] > 2.4, '舉過肩膀往後拋');
   assert.ok(pilotAction('banana', banana * 0.55).head[1] < -0.4, '頭回頭看');
   assert.ok(arm('banana', banana * 0.9)[2] < 0, '回彈');
-  for (const t of DRUM_HITS) assert.ok(Math.abs(arm('drum', t)[2] + 0.06) < 0.02 && Math.abs(pilotAction('drum', t).armL[2] + 0.06) < 0.02, `${t} 秒雙手落下`);
-  assert.ok(arm('drum', 0.12)[2] > 0.8, '先舉高');
+  // 兩下都落在 DRUM_HIT 姿勢（手在擋風玻璃上緣上方，鼓棒才不會穿玻璃），落下前先舉得比它更高，兩下之間彈起來
+  for (const t of DRUM_HITS) {
+    assert.ok(Math.abs(arm('drum', t)[2] - DRUM_HIT.armR[2]) < 0.02 && Math.abs(pilotAction('drum', t + DRUM_LEFT_LAG).armL[2] - DRUM_HIT.armL[2]) < 0.02, `${t} 秒右手、${t + DRUM_LEFT_LAG} 秒左手落下（左手慢一點點）`);
+    assert.ok(arm('drum', t - 0.08)[2] > DRUM_HIT.armR[2] + 0.3, `${t} 秒前先舉高（預備）`);
+    assert.ok(Math.abs(arm('drum', t + 0.05)[2] - DRUM_HIT.armR[2]) > 0.1, `${t} 秒後從鼓面彈開（回彈）`);
+  }
+  // 敲下去是加速撞進去的：落下前一瞬間的速度比整段平均快
+  const fall = (arm('drum', DRUM_HITS[0] - 0.02)[2] - arm('drum', DRUM_HITS[0])[2]) / 0.02;
+  const mean = (arm('drum', DRUM_HITS[0] - 0.1)[2] - DRUM_HIT.armR[2]) / 0.1;
+  assert.ok(fall > mean * 1.3, `敲下去有加速：${fall.toFixed(1)} 對 ${mean.toFixed(1)} 弧度/秒`);
+  assert.ok(arm('drum', 0.12)[2] > 1.5, '先舉高');
   assert.ok(pilotAction('rocket', 0.3).body[2] > 0.25, '火箭身體往後仰');
-  assert.ok(arm('shield', 0.27)[2] > 1.5, '護盾右手舉起');
-  assert.ok(arm('cheer', 0.3)[2] > 1.5, '歡呼舉手');
+  assert.ok(arm('shield', 0.3)[2] > 1.2, '護盾右手舉起');
+  assert.ok(arm('cheer', 0.3)[2] > 1.4, '歡呼舉手');
+});
+
+test('動作幅度：火箭、護盾、拿到道具的手都舉過擋風玻璃上緣，歡呼舉得最高（手臂還會拉長）', () => {
+  // 肩膀在 (-2.2, 13.3)、拳頭離肩膀約 5：手臂繞 z 舉 0.6 以上，拳頭才高過玻璃上緣（高度 15.2）
+  const peak = (name, bone = 'armR') => {
+    let most = [0, 0, 0, 0];
+    for (let t = 0; t < PILOT_ACTIONS[name].time; t += 0.005) {
+      const a = pilotAction(name, t)[bone];
+      if (a[2] > most[2]) most = a;
+    }
+    return most;
+  };
+  for (const name of ['rocket', 'shield', 'got', 'cheer']) assert.ok(peak(name)[2] >= 0.6, `${name} 手舉過玻璃上緣：${peak(name)[2].toFixed(2)}`);
+  for (const name of ['shield', 'got', 'cheer']) assert.ok(peak(name)[2] >= 1.2, `${name} 舉得夠高：${peak(name)[2].toFixed(2)}`);
+  assert.ok(peak('cheer')[3] >= 0.3 && peak('cheer')[2] > peak('got')[2], '歡呼比拿到道具舉得高，手臂拉長');
+  // 護盾雙手一起舉；火箭、護盾的頭與身體也要動，從車前看得出來
+  assert.ok(peak('shield', 'armL')[2] >= 1.2, '護盾左手也舉');
+  for (const name of ['rocket', 'shield', 'got']) {
+    let head = 0;
+    let body = 0;
+    for (let t = 0; t < PILOT_ACTIONS[name].time; t += 0.005) {
+      const pose = pilotAction(name, t);
+      head = Math.max(head, Math.abs(pose.head[2]));
+      body = Math.max(body, Math.abs(pose.body[2]));
+    }
+    assert.ok(head >= 0.1 && body >= 0.1, `${name} 頭 ${head.toFixed(2)}、身體 ${body.toFixed(2)} 幅度不夠`);
+  }
 });
 
 test('人偶做動作：疊在平常姿勢上，做完平順回到方向盤；暈眩立刻打斷；暈眩中不會開始新動作', () => {

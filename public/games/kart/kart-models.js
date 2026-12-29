@@ -486,97 +486,124 @@ function pilotMesh(THREE, shared, material) {
 
 
 // ---------- 人偶的道具動作（純函式，方便測試） ----------
+/** 左右手對稱：x、y 的正負相反，z 與拉長一樣 */
+const mirror = (a) => Object.freeze([-a[0], -a[1], a[2], a[3] ?? 0]);
 /**
- * 每個動作的長度（秒）與關鍵影格：[時間比例 0～1, { armR, armL, head, body: 各骨頭的 [x, y, z] 旋轉（弧度，疊在平常姿勢上）}]
+ * 敲鼓的手臂姿勢：拳頭一路都在頭的外側（臉頰兩旁、離臉中線 7 左右，八戒的大耳朵也碰不到），
+ * 手臂往外翻（x、y）才不會被頭擋住或穿進頭裡。OPEN 是剛開始往兩旁張開、WIND 預備舉到最高、HIT 是敲下去、REBOUND 彈起來
+ */
+const DRUM_ARM = Object.freeze({
+  open: Object.freeze([0.3, -1.1, 0.4, 0]),
+  wind: Object.freeze([1.0, -0.4, 1.9, 0]),
+  hit: Object.freeze([1.0, -0.6, 1.5, 0]),
+  rebound: Object.freeze([1.0, -0.5, 1.7, 0]),
+  settle: Object.freeze([0.6, -0.9, 0.9, 0]),
+});
+const drumPose = (arm, body, head) => ({ armR: arm, armL: mirror(arm), body, head });
+/** 敲鼓敲下去那一刻的姿勢：雙手在臉頰兩旁、拳頭高過擋風玻璃上緣（高度 15.2），身體微微往前壓；scene3d 依這個姿勢算鼓棒的方向 */
+export const DRUM_HIT = Object.freeze(drumPose(DRUM_ARM.hit, Object.freeze([0, 0, -0.06]), Object.freeze([0, 0, 0.1])));
+/** 左手比右手慢這麼多秒（敲鼓時左右手錯開一點點，才不會像機器） */
+export const DRUM_LEFT_LAG = 0.025;
+/**
+ * 每個動作的長度（秒）與關鍵影格：[時間比例 0～1, { armR, armL, head, body: 各骨頭的 [x, y, z, 拉長] 旋轉（弧度，疊在平常姿勢上）；手臂的第四個數字是沿著自己軸向多拉長幾倍（預設 0，卡通式拉長才搆得到更高）}, 到這一格的快慢]
  * 手臂骨頭：繞 z 正的是往上舉、繞 y 正的是往左（-z）掃、繞 x 正的是往外翻；身體繞 z 正的是往後仰、繞 y 是扭腰
+ * 肩膀離拳頭只有約 5，所以手臂繞 z 舉 0.6 拳頭才過擋風玻璃上緣（高度 15.2）、舉 1.0 到下巴旁、最高約 1.6（高度 18.2），再高要靠拉長
+ * 第三個值：'in' 是加速撞進這一格（出力、敲下去），'out' 是從上一格彈開（回彈），不寫是慢進慢出；
  * 第一格與最後一格都是 0（從方向盤出發、回到方向盤）；中間先有反方向的預備動作，最後有一點回彈
  */
 export const PILOT_ACTIONS = Object.freeze({
-  // 丟烏龜殼：右手收到左肩，再往右前方甩出去（像丟手裡劍），扭腰跟著甩
+  // 丟烏龜殼：右手收到左肩，再往右前方甩出去（像丟手裡劍），扭腰跟著甩；出手時手先舉過玻璃上緣，龜殼才不會擋到臉
   turtle: { time: 0.62, keys: [
-    [0.14, { armR: [0, -0.15, 0.12] }],
-    [0.32, { armR: [-0.3, 1.25, 0.85], body: [0, 0.24, 0], head: [0, 0.12, 0] }],
-    [0.46, { armR: [0.45, -0.55, 0.8], body: [0, -0.18, 0], head: [0, -0.08, 0] }],
-    [0.62, { armR: [0.55, -0.85, 0.6], body: [0, -0.24, 0], head: [0, -0.1, 0] }],
-    [0.82, { armR: [0, 0.08, -0.05], body: [0, 0.04, 0] }],
+    [0.14, { armR: [0, -0.15, 0.12], body: [0, -0.06, 0.04] }],
+    [0.32, { armR: [-0.3, 1.25, 1.2], body: [0, 0.3, 0], head: [0, 0.16, 0] }],
+    [0.46, { armR: [0.45, -0.55, 1.1, 0.1], body: [0, -0.22, 0], head: [0, -0.1, 0] }],
+    [0.62, { armR: [0.55, -0.85, 0.85, 0.1], body: [0, -0.28, 0], head: [0, -0.12, 0] }],
+    [0.82, { armR: [0, 0.08, -0.05], body: [0, 0.05, 0] }],
   ] },
   // 丟香蕉皮：右手往下沉一下，再舉過肩膀往後拋，頭跟著回頭看
   banana: { time: 0.7, keys: [
-    [0.14, { armR: [0, 0, -0.15] }],
-    [0.4, { armR: [0.45, 0, 2.15], head: [0.04, -0.5, 0.04], body: [0.04, -0.1, 0] }],
-    [0.55, { armR: [0.55, 0, 2.7], head: [0.05, -0.68, 0.06], body: [0.05, -0.14, 0] }],
-    [0.76, { armR: [0.2, 0, 0.45], head: [0, -0.3, 0] }],
-    [0.9, { armR: [0, 0, -0.08], head: [0, 0.05, 0] }],
+    [0.14, { armR: [0, 0, -0.15], body: [0, 0, -0.05] }],
+    [0.4, { armR: [0.55, -0.75, 2.2, 0.2], head: [0.04, -0.8, 0.04], body: [0.04, -0.28, 0.06] }, 'in'],
+    [0.55, { armR: [0.6, -0.85, 2.7, 0.25], head: [0.05, -0.95, 0.06], body: [0.05, -0.34, 0.08] }],
+    [0.76, { armR: [0.2, -0.2, 0.45], head: [0, -0.4, 0], body: [0, -0.1, 0] }],
+    [0.9, { armR: [0, 0, -0.08], head: [0, 0.05, 0] }, 'out'],
   ] },
-  // 敲鼓：雙手拿鼓棒舉高、敲下去，連敲兩下，最後回彈
-  drum: { time: 0.8, keys: [
-    [0.15, { armR: [0, 0, 0.95], armL: [0, 0, 0.95], body: [0, 0, 0.06] }],
-    [0.2, { armR: [0, 0, -0.06], armL: [0, 0, -0.06], body: [0, 0, -0.05] }],
-    [0.36, { armR: [0, 0, 0.75], armL: [0, 0, 0.75], body: [0, 0, 0.04] }],
-    [0.5, { armR: [0, 0, -0.06], armL: [0, 0, -0.06], body: [0, 0, -0.05] }],
-    [0.66, { armR: [0, 0, 0.18], armL: [0, 0, 0.18] }],
-    [0.84, { armR: [0, 0, -0.03], armL: [0, 0, -0.03] }],
+  // 敲鼓：雙手先往兩旁張開（鼓棒從手裡豎起來）、舉到頭旁（預備），用力敲下去落在鼓面（出力），彈起來再敲第二下，最後鬆手回彈；
+  // 拳頭全程在頭的外側，敲下去那一刻的姿勢是 DRUM_HIT：手舉過玻璃上緣，鼓棒才不會穿過擋風玻璃；左手慢 DRUM_LEFT_LAG 秒
+  drum: { time: 0.9, lag: { armL: DRUM_LEFT_LAG }, keys: [
+    [0.05, drumPose(DRUM_ARM.open, [0, 0, 0.04], [0, 0, 0])],
+    [0.12, drumPose(DRUM_ARM.wind, [0, 0, 0.14], [0, 0, -0.08])],
+    [0.22, DRUM_HIT, 'in'],
+    [0.34, drumPose(DRUM_ARM.rebound, [0, 0, 0.04], [0, 0, -0.03]), 'out'],
+    [0.44, drumPose(DRUM_ARM.wind, [0, 0, 0.12], [0, 0, -0.07])],
+    [0.55, DRUM_HIT, 'in'],
+    [0.7, drumPose(DRUM_ARM.settle, [0, 0, 0.02], [0, 0, 0]), 'out'],
+    [0.8, drumPose(DRUM_ARM.open, [0, 0, 0], [0, 0, 0])],
+    [0.92, {}],
   ] },
-  // 火箭：先往前一縮，雙手抓緊方向盤、身體往後仰，最後往前回彈
+  // 火箭：先往前一縮，雙手抓緊方向盤，再整個人猛往後仰、雙手往上抓，頭往後甩，最後往前回彈
   rocket: { time: 0.9, keys: [
-    [0.1, { body: [0, 0, -0.07], head: [0, 0, -0.04] }],
-    [0.3, { body: [0, 0, 0.3], head: [0, 0, -0.14], armR: [0, 0.08, -0.12], armL: [0, -0.08, -0.12] }],
-    [0.7, { body: [0, 0, 0.24], head: [0, 0, -0.1], armR: [0, 0.08, -0.1], armL: [0, -0.08, -0.1] }],
-    [0.86, { body: [0, 0, -0.05], head: [0, 0, 0.03] }],
+    [0.12, { body: [0, 0, -0.14], head: [0, 0, -0.1], armR: [0, 0, -0.1], armL: [0, 0, -0.1] }],
+    [0.3, { body: [0, 0, 0.55], head: [0, 0, -0.32], armR: [0.4, -0.3, 1.0, 0.1], armL: [-0.4, 0.3, 1.0, 0.1] }, 'in'],
+    [0.7, { body: [0, 0, 0.46], head: [0, 0, -0.26], armR: [0.35, -0.3, 0.9, 0.1], armL: [-0.35, 0.3, 0.9, 0.1] }],
+    [0.86, { body: [0, 0, -0.1], head: [0, 0, 0.07], armR: [0, 0, -0.06], armL: [0, 0, -0.06] }, 'out'],
   ] },
-  // 護盾：右手往下一沉，再往上一舉
-  shield: { time: 0.6, keys: [
-    [0.15, { armR: [0, 0, -0.14] }],
-    [0.45, { armR: [0.7, 0, 1.8], head: [0, 0, 0.1] }],
-    [0.65, { armR: [0.65, 0, 1.7], head: [0, 0, 0.08] }],
-    [0.86, { armR: [0, 0, -0.07] }],
+  // 護盾：雙手先往下沉蓄力，再往兩旁高舉過玻璃上緣（像撐開一個大泡泡），頭抬起來，最後回彈；
+  // 手臂往外翻（x、y）才不會被大頭擋住，左右手的 x、y 正負相反
+  shield: { time: 0.7, keys: [
+    [0.14, { armR: [0, 0, -0.2], armL: [0, 0, -0.2], body: [0, 0, -0.08], head: [0, 0, -0.1] }],
+    [0.42, { armR: [0.6, -0.55, 1.45, 0.2], armL: [-0.6, 0.55, 1.45, 0.2], body: [0, 0, 0.14], head: [0, 0, 0.22] }, 'in'],
+    [0.62, { armR: [0.6, -0.55, 1.35, 0.2], armL: [-0.6, 0.55, 1.35, 0.2], body: [0, 0, 0.1], head: [0, 0, 0.18] }],
+    [0.86, { armR: [0, 0, -0.08], armL: [0, 0, -0.08], body: [0, 0, -0.03] }, 'out'],
   ] },
-  // 拿到道具（輪盤停下）：右手稍微舉一下
-  got: { time: 0.45, keys: [
-    [0.15, { armR: [0, 0, -0.08] }],
-    [0.42, { armR: [0.12, 0, 0.75], head: [0, 0, 0.05] }],
-    [0.62, { armR: [0.12, 0, 0.66] }],
-    [0.84, { armR: [0, 0, -0.05] }],
+  // 拿到道具（輪盤停下）：右手往下一沉，往右上方高舉過玻璃上緣，身體跟著抬起來
+  got: { time: 0.55, keys: [
+    [0.14, { armR: [0, 0, -0.16], body: [0, 0, -0.06], head: [0, 0, -0.08] }],
+    [0.42, { armR: [0.7, -0.5, 1.45, 0.3], body: [0, 0, 0.14], head: [0, 0, 0.2] }, 'in'],
+    [0.64, { armR: [0.7, -0.5, 1.35, 0.3], body: [0, 0, 0.12], head: [0, 0, 0.16] }],
+    [0.86, { armR: [0, 0, -0.06], body: [0, 0, -0.02] }, 'out'],
   ] },
-  // 完賽歡呼：右手高舉，左右揮兩下
+  // 完賽歡呼：身體先蹲一下，右手拉長舉到最高（往外翻、不被頭擋住），左右揮兩下
   cheer: { time: 0.9, keys: [
-    [0.12, { armR: [0, 0, -0.12], body: [0, 0, -0.04] }],
-    [0.3, { armR: [1.0, 0, 1.8], head: [0.06, -0.15, 0.12], body: [0, 0, 0.06] }],
-    [0.44, { armR: [0.45, 0, 1.85], head: [0.06, -0.15, 0.12], body: [0, 0, 0.06] }],
-    [0.58, { armR: [1.0, 0, 1.8], head: [0.06, -0.15, 0.12], body: [0, 0, 0.06] }],
-    [0.72, { armR: [0.5, 0, 1.75], head: [0.04, -0.1, 0.08], body: [0, 0, 0.04] }],
-    [0.88, { armR: [0, 0, -0.06], body: [0, 0, -0.02] }],
+    [0.12, { armR: [0, 0, -0.2], body: [0, 0, -0.1], head: [0, 0, -0.1] }],
+    [0.3, { armR: [0.8, -0.5, 1.5, 0.4], head: [0.08, -0.2, 0.18], body: [0, 0, 0.12] }, 'in'],
+    [0.44, { armR: [0.3, -0.5, 1.55, 0.4], head: [0.08, -0.2, 0.18], body: [0, 0, 0.12] }],
+    [0.58, { armR: [0.8, -0.5, 1.5, 0.4], head: [0.08, -0.2, 0.18], body: [0, 0, 0.12] }],
+    [0.72, { armR: [0.35, -0.5, 1.5, 0.35], head: [0.05, -0.12, 0.12], body: [0, 0, 0.06] }],
+    [0.88, { armR: [0, 0, -0.08], body: [0, 0, -0.03] }, 'out'],
   ] },
 });
 /** 龜殼出手（手甩過身體正前方）的時間；這之前畫面上先不畫剛丟出的龜殼 */
 export const TURTLE_RELEASE = 0.62 * 0.41;
 /** 鼓棒落在鼓面上的時間（秒，從動作開始算）：鼓面在這時候震動、震波從這時候開始擴散 */
-export const DRUM_HITS = Object.freeze([0.8 * 0.2, 0.8 * 0.5]);
+export const DRUM_HITS = Object.freeze([0.9 * 0.22, 0.9 * 0.55]);
 const POSE_BONES = ['armR', 'armL', 'head', 'body'];
-const ZERO = [0, 0, 0];
+const EASES = { in: (x) => x * x * x, out: (x) => 1 - (1 - x) ** 3 };
+const ZERO = [0, 0, 0, 0];
 const ease = (x) => x * x * (3 - 2 * x);
 
 /**
  * 動作開始 t 秒時各骨頭的旋轉（疊在平常姿勢上）；動作結束（或不認得的動作）回傳 null
  * @param {string} name PILOT_ACTIONS 的名稱
  * @param {number} t 秒
- * @returns {{armR:number[], armL:number[], head:number[], body:number[]}|null}
+ * @returns {{armR:number[], armL:number[], head:number[], body:number[]}|null} 每個都是 [x, y, z, 拉長]
  */
 export function pilotAction(name, t) {
   const a = PILOT_ACTIONS[name];
   if (!a || !(t >= 0) || t >= a.time) return null;
   const keys = [[0, {}], ...a.keys, [1, {}]];
-  const x = t / a.time;
-  let i = 0;
-  while (keys[i + 1][0] < x) i++;
-  const [t0, p0] = keys[i];
-  const [t1, p1] = keys[i + 1];
-  const k = ease((x - t0) / (t1 - t0));
   const out = {};
   for (const b of POSE_BONES) {
+    // 有 lag 的骨頭慢幾秒開始（最後停在最後一格的 0，不會超過動作長度）
+    const x = Math.min(0.9999, Math.max(0, (t - (a.lag?.[b] ?? 0)) / a.time));
+    let i = 0;
+    while (keys[i + 1][0] < x) i++;
+    const [t0, p0] = keys[i];
+    const [t1, p1, how] = keys[i + 1];
+    const k = (EASES[how] ?? ease)((x - t0) / (t1 - t0));
     const from = p0[b] ?? ZERO;
     const to = p1[b] ?? ZERO;
-    out[b] = from.map((v, j) => v + (to[j] - v) * k);
+    out[b] = ZERO.map((_, j) => (from[j] ?? 0) + ((to[j] ?? 0) - (from[j] ?? 0)) * k);
   }
   return out;
 }
@@ -636,6 +663,7 @@ export function animatePilot(root, dizzy, time) {
   p.armR.rotation.set(-p.bones.body.rotation.x, 0, p.lift);
   // 道具動作疊在上面；暈眩會立刻打斷
   if (dizzy) p.action = null;
+  p.armR.scale.x = p.armL.scale.x = 1;
   if (p.action) {
     p.actionAt ??= time;
     const pose = pilotAction(p.action, time - p.actionAt);
@@ -647,6 +675,8 @@ export function animatePilot(root, dizzy, time) {
         bone.rotation.y += y;
         bone.rotation.z += z;
       }
+      p.armR.scale.x = 1 + pose.armR[3];
+      p.armL.scale.x = 1 + pose.armL[3];
     }
   }
   if (p.tail) p.tail.rotation.set(Math.sin(time * 2.3) * 0.12, 0, 0);

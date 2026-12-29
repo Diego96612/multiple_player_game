@@ -78,7 +78,7 @@
 
 造型是 Q 版公仔，照原著描述與傳統形象自己設計（毗盧帽與錫杖、金箍與金箍棒、大耳與釘耙、大鬍子與降妖寶杖），全部用 Blender 建模，沒有參考任何既有遊戲或影視的美術。
 
-開車時角色會跟著轉彎轉頭、眨眼，使用道具有各自的動作（甩龜殼、往後丟香蕉皮、敲鼓等），被打中會變成螺旋眼、頭暈搖晃，完賽會揮手。
+開車時角色會跟著轉彎轉頭、眨眼，使用道具有各自的動作（甩龜殼、往後丟香蕉皮、敲鼓等，每個動作都有預備、出力、回彈，手會舉過擋風玻璃上緣、手臂往兩旁翻開，從車後與車前都看得出來），被打中會變成螺旋眼、頭暈搖晃，完賽會舉高手臂揮手。敲鼓時鼓放在擋風玻璃前面的引擎蓋上，雙手往兩旁翻開、拳頭在臉頰外側，鼓棒從臉的兩側往內斜、八字形敲在鼓面，不會穿過玻璃，也不會穿過頭。
 
 預設組合（`DEFAULT_LOADOUT`）是八戒＋赤駿號＋高轉 V8＋甩尾胎：六項數值要剛好互相抵銷、加總為 0，新玩家才是從基準值開始，而師徒四人之中只有這一組湊得出來。
 
@@ -217,6 +217,8 @@
 - **尺寸**：手機與分割畫面一律 512。電腦高畫質原本一律 1024，現在比賽時一直填滿畫面的五組（柏油 `asphalt`、城市柏油 `cityasphalt`、岩壁 `rockwall`、岩階 `rockstep`、碎石坡 `scree`）提高到 **2048**，其他維持 1024。大的那一版是取代 1024 不是多加一種，因為 1024 本來就只有電腦高畫質在用。全部 26 組合計從 25.54 MB 變成 37.47 MB，上限 40 MB
 - 哪幾組做大寫在 `tools/textures/recipe.js` 的 `big` 旗標，遊戲端由 `photo-materials.js` 的 `pickSize()` 自動挑「不小於想要的尺寸裡最小的那一個」，所以高畫質會拿到 2048、手機仍然拿 512
 - 看角色造型：`node tools/shot-chars.mjs out.png`（全部角色）、`node tools/shot-chars.mjs out.png monkey,pig wide`（指定角色，`wide` 是斜後方拉遠、看得到背在身上的東西）
+- 看道具動作：`node tools/shot-chars.mjs out.png --action=drum --t=0.1,0.2,0.3 --cam=game,front --chars=pig --body=f458`。`--action` 是 `PILOT_ACTIONS` 的動作名，`--t` 是動作開始後的秒數（每個秒數一格），`--cam` 可選 `front` 正面、`side` 側面、`rear` 正後方、`game` 遊戲裡車後上方、`iso` 斜後上方、`top` 俯視、`fq` 右前斜上方，`--body` 指定車身，`--cols`、`--size=寬x高` 調整版面。截圖前會先等車身與人偶模型載完
+- 看手機畫面的動作：`node tools/shot-chars.mjs out.png --phone --action=turtle --t=0.12,0.24,0.36`，用 390×844 的手機畫面跑真正的 `phone-view.js`，餵動作快照後連續截圖
 - 看後製之後的畫面：`node tools/shot-post.mjs out.png valley high 20 8`。`tools/blender/shot-track.js` 是直接畫場景、沒有後製，看不到 SSAO、泛光、光束、暗角和調色，要檢查那些東西得用 `shot-post.mjs`
 - 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`，加 `--only=asphalt,rockwall` 只做其中幾組）
 - **真凹凸（視差）**：高畫質時，岩石、地面的取樣位置會照高度圖沿著視線往表面裡推，斜看時高的地方會擋住低的地方、岩層邊緣會互相錯開，不是只靠法線騙眼睛。做法是六步的 steep parallax，找到第一個高過目前深度的位置再往回插一次。近處才算，遠處會自己淡掉。中、低畫質和手機不開，因為一個像素要多跑六次取樣
