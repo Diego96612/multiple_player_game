@@ -159,6 +159,8 @@
 
 落後越多越容易抽到追趕用的道具，領先的人多半拿到防守道具。雷雨雲和彗星有人抽到之後，25 秒內不會再出現。
 
+道具在賽道上的 3D 造型（`item-models.js`）在畫質提升之後重做過一輪，九種合計從 2982 個三角形加到 6410 個：電球改成多面體核心加三個粗細不同的環、飛盤加了放射狀導流翼和軸心、領航機做出四支懸臂與旋翼護環、能量晶片改成有倒角和防呆缺口的電路板晶片、雨雲改成多層雲團配上下明暗漸層與兩道閃電。泡泡糖、冰霜、彈力珠、彗星這四種修掉了破圖，但精緻度和改版前差不多，還有再做細的空間。
+
 **🔋 能量晶片**：路上的六角晶片每片增加 0.75% 極速，最多 8 片，被打中會掉 3 片。
 
 ### 賽道
@@ -227,6 +229,7 @@
 - **尺寸**：手機與分割畫面一律 512。電腦高畫質原本一律 1024，現在比賽時一直填滿畫面的五組（柏油 `asphalt`、城市柏油 `cityasphalt`、岩壁 `rockwall`、岩階 `rockstep`、碎石坡 `scree`）提高到 **2048**，其他維持 1024。大的那一版是取代 1024 不是多加一種，因為 1024 本來就只有電腦高畫質在用。全部 26 組合計從 25.54 MB 變成 37.47 MB，上限 40 MB
 - 哪幾組做大寫在 `tools/textures/recipe.js` 的 `big` 旗標，遊戲端由 `photo-materials.js` 的 `pickSize()` 自動挑「不小於想要的尺寸裡最小的那一個」，所以高畫質會拿到 2048、手機仍然拿 512
 - 看角色造型：`node tools/shot-chars.mjs out.png`（全部角色）、`node tools/shot-chars.mjs out.png monkey,pig wide`（指定角色，`wide` 是斜後方拉遠、看得到背在身上的東西）
+- 看道具造型：`node tools/shot-items.mjs out.png`（九種造型一次畫完）、`node tools/shot-items.mjs out.png coin,cloud`（指定道具）。鏡頭依每種造型的 bounding box 自動調距離，所以大小差很多的道具都框得住
 - 看後製之後的畫面：`node tools/shot-post.mjs out.png valley high 20 8`。`tools/blender/shot-track.js` 是直接畫場景、沒有後製，看不到 SSAO、泛光、光束、暗角和調色，要檢查那些東西得用 `shot-post.mjs`
 - 重新下載：`node tools/textures/fetch.mjs`（只連 `api.polyhaven.com` 與 `dl.polyhaven.org`，加 `--only=asphalt,rockwall` 只做其中幾組）
 - **真凹凸（視差）**：高畫質時，岩石、地面的取樣位置會照高度圖沿著視線往表面裡推，斜看時高的地方會擋住低的地方、岩層邊緣會互相錯開，不是只靠法線騙眼睛。做法是六步的 steep parallax，找到第一個高過目前深度的位置再往回插一次。近處才算，遠處會自己淡掉。中、低畫質和手機不開，因為一個像素要多跑六次取樣
@@ -364,7 +367,7 @@ npm start
   - `car-wheels.js`：卡鉗，以及手機低畫質用的輪胎、輪圈和碟盤（精細版的輪胎輪圈在 `models/cars.bin`）
   - `car-engines.js`：六種引擎和排氣尾管
   - `gear-view.js`：電腦上選角色和配備時的 3D 預覽，所有人共用一個 WebGL
-  - `item-models.js`：道具的 3D 造型，還有跟著車子跑的特效
+  - `item-models.js`：道具的 3D 造型，還有跟著車子跑的特效。九種造型（泡泡糖、冰霜、電球、彈力珠、飛盤、彗星、能量晶片、領航機、雨雲）全部用 three 的基本形狀堆出來，沒有外部模型檔。造型一律是固定的，不可以用 `Math.random()`，否則每個玩家看到的會不一樣，這條有測試在管（`tests/unit/item-models.test.js`）
   - `kart-fx.js`：車子的特效：會演變的煙霧、物理粒子、噴射、速度感、光帶、底盤燈光
   - `smoke.js`：體積感煙霧：面片用流動的雜訊侵蝕出形狀，依年齡由濃變淡
   - `particles.js`：粒子模擬：風場、阻力、重力、浮力、地面彈跳與車子經過的氣流
@@ -422,7 +425,7 @@ npm start
 
 ```bash
 npm test                 # 全部（單元 + 功能 + 端對端）
-npm run test:unit        # 單元：房間、賽道、物理、道具、名次、快照、分割版面、地形、3D 場景、跟車鏡頭等
+npm run test:unit        # 單元：房間、賽道、物理、道具、道具造型、名次、快照、分割版面、地形、3D 場景、跟車鏡頭等
 npm run test:functional  # 功能：真的啟動伺服器，模擬主畫面和 30 支手機
 npm run test:e2e         # 端對端：Playwright 開瀏覽器，從掃 QR Code 玩到結算，含電視分割、手機 3D 畫面與全特效著色器
 npm run coverage         # 覆蓋率報告
