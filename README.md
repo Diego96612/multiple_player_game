@@ -76,7 +76,9 @@
 | 八戒 | 扛著釘耙的豬妖，又重又抓得住地 | 加速-1、重量+2、操控-1、抓地+1、集氣-1 |
 | 悟淨 | 流沙河的沙僧，沉穩又很會集氣 | 極速-1、重量+1、抓地-1、集氣+1 |
 
-造型都是照小說裡的描述自己設計的（僧袍與戒疤、金箍與金箍棒、大耳與釘耙、絡腮鬍與念珠），沒有參考任何既有遊戲的美術。
+造型是 Q 版公仔，照原著描述與傳統形象自己設計（毗盧帽與錫杖、金箍與金箍棒、大耳與釘耙、大鬍子與降妖寶杖），全部用 Blender 建模，沒有參考任何既有遊戲或影視的美術。
+
+開車時角色會跟著轉彎轉頭、眨眼，使用道具有各自的動作（甩龜殼、往後丟香蕉皮、敲鼓等），被打中會變成螺旋眼、頭暈搖晃，完賽會揮手。
 
 預設組合（`DEFAULT_LOADOUT`）是八戒＋赤駿號＋高轉 V8＋甩尾胎：六項數值要剛好互相抵銷、加總為 0，新玩家才是從基準值開始，而師徒四人之中只有這一組湊得出來。
 
@@ -352,6 +354,7 @@ npm start
   - `car-wheels.js`：卡鉗，以及手機低畫質用的輪胎、輪圈和碟盤（精細版的輪胎輪圈在 `models/cars.bin`）
   - `car-engines.js`：六種引擎和排氣尾管
   - `gear-view.js`：電腦上選角色和配備時的 3D 預覽，所有人共用一個 WebGL
+  - `models/pilots.bin`：師徒四人的人偶，由 `tools/blender/pilots.py` 建好（`node tools/blender/forge.js --scene=pilots` 重建，`PILOTS=pig` 只重建一個角色），零件分開並有樞紐點，動作寫在 `kart-models.js` 的 `PILOT_ACTIONS`
   - `item-models.js`：道具的 3D 造型，全部來自 `models/items.bin`（Blender 建的精細版與手機版 `-low`）；載不到模型時，比賽裡改畫 `item-art/` 的圖，比賽照常進行
   - `models/items.bin`：六種道具、能量晶片和道具箱的模型，由 `tools/blender/items.py` 建好（`node tools/blender/forge.js --scene=items` 重建）
   - `item-art/`：說明頁用的道具圖，透明底 512×512 的 PNG，由 `tools/shot-items.mjs --art` 產生

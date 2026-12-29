@@ -20,7 +20,7 @@ await page.goto(`http://127.0.0.1:${port}/`);
 const names = await page.evaluate(async ([want, wide]) => {
   const at = '/games/kart/';
   const [THREE, { CHARACTERS, DEFAULT_LOADOUT }, { buildKart }] = await Promise.all([
-    import('/vendor/three/three.module.js'), import(`${at}loadout.js`), import(`${at}kart-models.js`),
+    import('/vendor/three/three.module.js'), import(`${at}loadout.js`), import(`${at}kart-models.js`), import(`${at}scenery-models.js`).then((m) => m.loadPilotModels()),
   ]);
   const list = want ? want.split(',') : CHARACTERS.map((c) => c.id);
   const cols = Math.ceil(Math.sqrt(list.length));
