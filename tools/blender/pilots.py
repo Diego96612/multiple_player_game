@@ -1,6 +1,6 @@
-"""西遊記師徒四人的 Q 版賽車手：目前做好孫悟空、豬八戒，打包成 models/pilots.bin。
+"""西遊記師徒四人的 Q 版賽車手：孫悟空、豬八戒、沙悟淨、唐三藏都做好了，打包成 models/pilots.bin。
 
-加角色：照 MONKEY、PIG 的格式寫一份 {"head", "eyes", "parts"}，加進 CHARACTERS，零件名稱就是 pilot-<角色>-<零件>。
+加角色：照 MONKEY、PIG、FRIAR、MONK 的格式寫一份 {"head", "eyes", "parts"}，加進 CHARACTERS，零件名稱就是 pilot-<角色>-<零件>。
 試做時用環境變數只建指定角色，例如 PILOTS=pig node tools/blender/forge.js --scene=pilots，
 其他角色沿用上次建好的暫存（系統暫存資料夾的 kart-pilots-cache）；交件前一定要不設 PILOTS 完整建一次。
 
@@ -27,12 +27,30 @@
 合計（兩組眼睛都算）：精細版 11,701、手機版 1,188。
 
 豬八戒（pilot-pig-*）：骨架、五官比例、眼睛畫法、拳頭都和悟空共用，樞紐點相同的零件不再重複寫：
-- pilot-pig-body 露出來的圓肚子、敞開的深藍黑僧衣與褐色衣襟、念珠、紅褐腰帶、下襬、綁腿與鞋（手機版沒有腿、念珠）｜3,809／189｜同悟空 body
+- pilot-pig-body 露出來的圓肚子、敞開的深藍黑僧衣與褐色衣襟、念珠、紅褐腰帶、下襬、綁腿與鞋（手機版沒有腿、念珠）｜3,815／189｜同悟空 body
 - pilot-pig-head 粉色圓臉、豬鼻（鼻盤兩個深鼻孔）、垂下的大扇耳與耳窩、黑僧帽、彎眉、嘴線、兩根短獠牙｜3,636／446｜同悟空 head
 - pilot-pig-arm-l、pilot-pig-arm-r 寬袖、褐色袖口、粉色前臂與拳頭｜802／49、801／50｜同悟空 arm
-- pilot-pig-rake 九齒釘耙：木柄、鐵耙頭與雲頭背板、九根耙齒｜759／104｜(-9.95, 18.95, 1.94) 外框中心｜斜揹在背後，下端在左（-z），耙頭在頭頂右上方，耙齒朝後上方
+- pilot-pig-rake 九齒釘耙：木柄、鐵耙頭與雲頭背板、九根耙齒（耙頭放大 1.25 倍）｜760／104｜(-10.03, 20.15, 2.52) 外框中心｜斜揹在背後，下端在左（-z），耙頭整個高過帽子、在頭頂右上方，耙齒朝後上方
 - pilot-pig-eyes、pilot-pig-eyes-dizzy 深褐虹膜，其餘同悟空｜684／132、776／184｜(2.8, 21.5, 0)，五官比悟空高 0.35，讓出豬鼻的位置
-合計：精細版 11,267、手機版 1,154。四個角色的 pilots.bin 合計上限 1.5 MB（目前兩個角色 260 KB）。
+合計：精細版 11,274、手機版 1,154。
+
+沙悟淨（pilot-friar-*）：骨架、樞紐點同上，眼睛在 (2.8, 21.2, 0)：
+- pilot-friar-head 青灰靛色光頭、眉骨、寬鼻、小耳、紅褐大鬍子（一撮撮毛束、八字鬍、嘴露出來）、後腦一圈短髮、粗眉、嘴線｜3,890／308
+- pilot-friar-body 暗綠僧袍、從左肩斜到右腰的褐色袈裟、一整圈骨白色大念珠（後頸也有）、麻繩腰帶、下襬、綁腿與鞋（手機版沒有腿）｜3,950／263
+- pilot-friar-arm-l、-arm-r 暗綠寬袖、褐色袖口、青灰前臂與拳頭｜752／50、752／49
+- pilot-friar-spade 降妖寶杖：紅褐漆杖身、兩端鐵箍，上端月牙（尖角朝上、高過頭頂）、下端鏟頭｜746／111｜(-9.7, 18.0, 0.25) 外框中心｜下端（鏟）在左腰後，月牙在右上方
+- pilot-friar-eyes、-eyes-dizzy 深灰虹膜｜684／132、776／184
+合計：精細版 11,550、手機版 1,097。
+
+唐三藏（pilot-monk-*）：骨架、樞紐點同上，眼睛在 (2.8, 21.2, 0)：
+- pilot-monk-head 白淨的臉、小鼻、小耳、溫和的笑、細彎眉、眉心一點紅；毗盧帽：紅色帽身、金箍、頂上金珠、五片金邊紅底的蓮花帽瓣（中間一顆金圓飾）、兩側垂下的金黃短帶｜3,860／340
+- pilot-monk-body 內層淺色僧衣、從左肩斜披到右腋下的大紅袈裟（右肩露出內衣）、貼著曲面走的金色田相紋（細管，不是貼片）與斜邊金邊、左胸金環、紅色下襬、淺色褲管與鞋（手機版沒有腿、格線、金環）｜3,486／154
+- pilot-monk-arm-l 紅袖（披著袈裟那一側）、pilot-monk-arm-r 淺色袖，都是金色袖口｜752／50、752／49
+- pilot-monk-khakkhara 九環錫杖：紅褐漆杖身、金色桃形杖頭與頂珠、九個金環（右五左四，環面朝後，從車後數得出來）｜1,102／266｜(-9.7, 20.0, 2.15) 外框中心｜杖頭在帽子右上方，和帽子錯開
+- pilot-monk-eyes、-eyes-dizzy 黑褐虹膜｜684／132、776／184
+合計：精細版 11,412、手機版 1,175。
+
+四個角色的 pilots.bin 合計 514 KB（上限 1.5 MB），完整建一次約 3 分鐘。
 每個零件都有手機版（名稱加 -low），輪廓和顏色一樣，段數少、少了高光、刻紋與毛片這類小零件；
 手機版的頭是經緯球沿半徑投影到隱函數表面（減面減到一兩百面時輪廓會被拉成尖角）。
 
@@ -1494,15 +1512,15 @@ def pig_body():
     # 念珠：一圈掛在脖子上，前面垂到胸口，中間一顆大的
     if not LOW:
         neck = offset(torso, 0.3)
-        balls = []
         N = 13  # 只做前面垂下來的一段，後面藏在衣領裡
         for i in range(N):
             a = math.radians(-85 + 170 * i / (N - 1))
             y = 16.4 - 2.3 * math.cos(a / 2.1) ** 6
             p, nrm = ray_surface(neck, (-3.5, y, 0), (math.cos(a), 0.05, math.sin(a) * 1.05))
             r = 0.5 if i == N // 2 else 0.36
-            balls.append(ellipsoid(p + nrm * (r * 0.85), (r, r, r)))
-        sculpted("lacquer", P_.BEAD, union(balls), (-8.5, 12.0, -5.5), (1.0, 18.5, 5.5), 0.05, 540)
+            # 旋轉出來的圓球（隱函數減面後的小珠子會有稜角）
+            prof = [(max(0.004, r * math.sin(math.pi * j / 4)), -r * math.cos(math.pi * j / 4)) for j in range(5)]
+            lathe("lacquer", P_.BEAD, prof, p + nrm * (r * 0.85), Vector((math.cos(a), 0, math.sin(a))), 7)
     # 腰帶：繫在肚子下面，肚子壓在上面
     sash(offset(torso, 0.3), 9.6, P_.SASH, knot_dir=(1, 0, -0.75), wobble=0.15, tails=not LOW, seg=28)
     # 下襬與褲子：包住骨盆和大腿
@@ -1534,7 +1552,8 @@ def pig_arm(side):
 
 
 RAKE_A = Vector((-9.8, 6.8, -4.5))  # 釘耙柄下端（左腰後）
-RAKE_B = Vector((-9.6, 27.2, 4.8))  # 柄上端，接耙頭：耙頭整個在頭頂右上方，從車後不會和頭疊在一起
+RAKE_B = Vector((-9.6, 28.6, 5.0))  # 柄上端，接耙頭：耙頭整個在頭頂右上方，從車後不會和頭疊在一起
+RAKE_SCALE = 1.25  # 耙頭的放大倍數，車後鏡頭才看得清楚
 RAKE_TILT = 50  # 耙齒從「直直朝後」往柄的方向翹起的角度，從車後才數得出九根
 
 
@@ -1556,26 +1575,28 @@ def pig_rake():
     parts[-1] = parts[-1][:4] + (50.0,)
     lathe("gold", P_.IRON, Q([(0.004, -0.05), (0.42, 0), (0.56, 0.1), (0.56, 0.55), (0.48, 0.65)], [(0.5, 0), (0.5, 0.6)]), RAKE_A, d, Q(10, 5))
     parts[-1] = parts[-1][:4] + (50.0,)
-    # 耙頭：套住柄的鐵套、一根橫桿、背上一片雲頭形的鐵板
-    head_c = RAKE_B + d * 1.0
+    # 耙頭：套住柄的鐵套、一根橫桿、背上一片雲頭形的鐵板；整個耙頭照 RAKE_SCALE 放大
+    K = RAKE_SCALE
+    head_c = RAKE_B + d * 1.0 * K
     if LOW:
-        lathe("gold", P_.IRON, [(0.55, -3.3), (0.55, 3.3)], head_c, b, 4)
+        lathe("gold", P_.IRON, [(0.55 * K, -3.3 * K), (0.55 * K, 3.3 * K)], head_c, b, 4)
         # 背板簡化成一片六角形的鐵片，外框和精細版一樣大
-        lathe("gold", P_.IRON, [(0.004, -0.2), (1.3, -0.2), (1.3, 0.2), (0.004, 0.2)], head_c + d * 1.0, t, 6)
+        lathe("gold", P_.IRON, [(0.004, -0.2 * K), (1.3 * K, -0.2 * K), (1.3 * K, 0.2 * K), (0.004, 0.2 * K)], head_c + d * 1.0 * K, t, 6)
     else:
-        sock = cone(RAKE_B - d * 0.6, head_c, 0.62, 0.72)
-        bar = cone(head_c - b * 3.3, head_c + b * 3.3, 0.5, 0.5)
-        bar = clip(bar, lambda P: np.abs((P - np.asarray(head_c, float)) @ np.asarray(t, float)) - 0.42, 0.12)  # 橫桿斷面壓扁
-        plate = ellipsoid(head_c + d * 0.9 - t * 0.1, (0.22, 1.3, 2.4), basis_rot(t, d))
-        cloud = [ellipsoid(head_c + d * 1.45 + b * (s * 1.3) - t * 0.1, (0.22, 0.75, 0.75), basis_rot(t, d)) for s in (1, -1)]
+        sock = cone(RAKE_B - d * 0.6, head_c, 0.62, 0.72 * K)
+        bar = cone(head_c - b * 3.3 * K, head_c + b * 3.3 * K, 0.5 * K, 0.5 * K)
+        bar = clip(bar, lambda P: np.abs((P - np.asarray(head_c, float)) @ np.asarray(t, float)) - 0.42 * K, 0.12)  # 橫桿斷面壓扁
+        R = basis_rot(t, d)
+        plate = ellipsoid(head_c + (d * 0.9 - t * 0.1) * K, (0.22 * K, 1.3 * K, 2.4 * K), R)
+        cloud = [ellipsoid(head_c + (d * 1.45 + b * (s * 1.3) - t * 0.1) * K, (0.22 * K, 0.75 * K, 0.75 * K), R) for s in (1, -1)]
         iron = blend(bar, [(sock, 0.35), (plate, 0.4)] + [(c_, 0.3) for c_ in cloud], 0.3)
-        lo_, hi_ = box_around([head_c - b * 4 - d * 1.6 - t * 1.2, head_c + b * 4 + d * 3 + t * 1.2], 0.5)
-        sculpted("gold", P_.IRON, iron, lo_, hi_, 0.06, 300, sym=False)
+        lo_, hi_ = box_around([head_c - (b * 4 + d * 1.6 + t * 1.2) * K, head_c + (b * 4 + d * 3 + t * 1.2) * K], 0.5)
+        sculpted("gold", P_.IRON, iron, lo_, hi_, 0.07, 300, sym=False)
     # 九根耙齒，沿橫桿等距排開，尖端收細
     for i in range(9):
-        o = head_c + b * (-3.0 + 6.0 * i / 8) + t * 0.2
+        o = head_c + (b * (-3.0 + 6.0 * i / 8) + t * 0.2) * K
         prof = Q([(0.21, 0), (0.2, 1.2), (0.13, 2.0), (0.004, 2.6)], [(0.2, 0), (0.004, 2.5)])
-        lathe("gold", P_.IRON, prof, o, t, Q(6, 3))
+        lathe("gold", P_.IRON, [(r * K, h * K) for r, h in prof], o, t, Q(6, 3))
         parts[-1] = parts[-1][:4] + (50.0,)
 
 
@@ -1585,8 +1606,531 @@ PIG = {
     "parts": {"body": pig_body, "arm-l": lambda: pig_arm(-1), "arm-r": lambda: pig_arm(1), "rake": pig_rake},
 }
 
+# ================= 沙悟淨、唐三藏共用的小工具 =================
+def human_skull(jaw=(4.1, 3.1, 4.7), ry=5.55):
+    """人臉的頭：頭殼加下顎，五官比例和悟空、八戒一樣。"""
+    H = RIG["head"]
+    skull = ellipsoid(H + Vector((-0.2, 0.05, 0)), (5.2, ry, 5.6))
+    return blend(skull, [(ellipsoid(H + Vector((1.1, -2.4, 0)), jaw), 1.5)], 1.5)
+
+
+def human_ears(scale=1.0):
+    """一般人的耳朵：比悟空的招風耳小，耳窩朝外偏前。"""
+    out = []
+    for s in (1, -1):
+        n, ec = ear_frame(s)
+        ec = ec - Vector((0, 0, s * 0.55))
+        R = basis_rot(n, (0, 1, 0))
+        ear = ellipsoid(ec, (0.62 * scale, 1.65 * scale, 1.15 * scale), R)
+        cup = ellipsoid(ec + n * 0.5 * scale, (0.42 * scale, 1.15 * scale, 0.72 * scale), R)
+        out.append(carve(ear, [cup], 0.25))
+    return out
+
+
+def smile_groove(face, my, half, lift, r=(0.09, 0.14, 0.16)):
+    """嘴縫：五個點的弧線（嘴角往上 lift），回傳 (挖嘴縫的形狀, 曲面上的點)。"""
+    pts = [surface_x(face, (my + lift, -half)), surface_x(face, (my + lift * 0.15, -half * 0.5)), surface_x(face, (my - 0.05, 0)),
+           surface_x(face, (my + lift * 0.15, half * 0.5)), surface_x(face, (my + lift, half))]
+    return chain([p + Vector((0.03, 0, 0)) for p in pts], [r[0], r[1], r[2], r[1], r[0]]), pts
+
+
+def mouth_line(face_bvh, pts, color):
+    H = RIG["head"]
+    y0 = pts[2].y
+    fr = Frame(face_bvh, (H.x + 4.0, y0, 0), (1, 0, 0), (0, 1, 0), 4.0)
+    strip("skin", color, fr, catmull2d([(p.z, p.y - y0) for p in pts], 3), lambda t: 0.08 + 0.05 * math.sin(t * math.pi), lambda t: 0.07, 0.2)
+
+
+def brows(face_bvh, color, path, width, lift, lay=None, key="fur"):
+    lay = lay or face_layout()
+    H = RIG["head"]
+    for s in (1, -1):
+        fr = Frame(face_bvh, (H.x + 4.0, lay["brow_y"], s * lay["eye_z"]), (1, 0.1, 0.3 * s), (0, 1, 0), 4.0)
+        strip(key, color, fr, catmull2d([(s * u, v) for u, v in path], Q(3, 1)), width, lift, 0.1)
+
+
+def hidden_face(f):
+    """手機版：眼睛、眉毛貼在細一點、不輸出的臉上（粗的經緯球折角太多，眼角會陷進去）。"""
+    H = RIG["head"]
+    return sculpt(f, (H.x - 1.0, 17.0, -6.0), (H.x + 6.0, 26.0, 6.0), 0.15, 900)
+
+
+def bead_loop(f, n, r, front_y, back_y, big=None, arc=None, key="lacquer", color=0x6A3A20, seg=(8, 4)):
+    """一圈念珠：從後頸繞到胸前，前面垂得比較低；arc 只做前面一段（角度範圍）。
+    每顆珠子是旋轉出來的圓球（seg 是經線數、緯線段數），比隱函數減面後的珠子圓。"""
+    balls = []
+    for i in range(n):
+        if arc:
+            a = math.radians(-arc + 2 * arc * i / (n - 1))
+        else:
+            a = TAU * i / n
+        y = back_y - (back_y - front_y) * ((1 + math.cos(a)) / 2) ** 3
+        p, nrm = ray_surface(f, (-3.5, y, 0), (math.cos(a), 0.05, math.sin(a) * 1.05))
+        rr = big if big and (i == (n // 2 if arc else 0)) else r
+        c0 = p + nrm * (rr * 0.85)
+        k = seg[1]
+        prof = [(max(0.004, rr * math.sin(math.pi * j / k)), -rr * math.cos(math.pi * j / k)) for j in range(k + 1)]
+        lathe(key, color, prof, c0, Vector((math.cos(a), 0, math.sin(a))), seg[0])
+
+
+def ring_mesh(key, color, center, axis, R, r, seg=10, sides=4):
+    """圓環（錫杖的環、袈裟的環扣）。"""
+    ax = Vector(axis).normalized()
+    u = ax.orthogonal().normalized()
+    v = ax.cross(u)
+    o = Vector(center)
+    verts, faces = [], []
+    for i in range(seg):
+        a = TAU * i / seg
+        dv = u * math.cos(a) + v * math.sin(a)
+        for j in range(sides):
+            b = TAU * (j + 0.5) / sides
+            verts.append(o + dv * (R + r * math.cos(b)) + ax * (r * math.sin(b)))
+    for i in range(seg):
+        for j in range(sides):
+            a0, a1 = i * sides + j, i * sides + (j + 1) % sides
+            b0, b1 = ((i + 1) % seg) * sides + j, ((i + 1) % seg) * sides + (j + 1) % sides
+            faces.append([a0, a1, b1, b0])
+    return add(key, color, mk("ring", verts, faces))
+
+
+def slab_disc(center, axis, R, half):
+    """薄圓片（月牙鏟的月牙用兩片相減）。"""
+    c0 = np.asarray(center, float)
+    ax = np.asarray(Vector(axis).normalized(), float)
+
+    def f(P):
+        q = P - c0
+        h = q @ ax
+        rad = np.linalg.norm(q - np.outer(h, ax), axis=1)
+        return np.maximum(rad - R, np.abs(h) - half)
+    return f
+
+
+def back_prop_frame(a, b):
+    """斜揹在背後的長柄：d 沿柄、b 在背面這個平面上和柄垂直、t 朝後（-x）。"""
+    d = (b - a).normalized()
+    bb = Vector((0, -d.z, d.y)).normalized()
+    t = d.cross(bb).normalized()
+    if t.x > 0:
+        t = -t
+    return d, bb, t
+
+
+def plate(key, color, outline, origin, U, V, N, th, bend=0.0, smooth=40.0):
+    """有厚度的平板（帽瓣）：outline 是平面上的 (u, v) 點，往 N 擠出 th；bend 讓兩側往後彎，貼著頭的弧度。"""
+    U, V, N, o = Vector(U), Vector(V), Vector(N), Vector(origin)
+    w = max(abs(u) for u, _ in outline) or 1
+    ring0 = [o + U * u + V * v - N * bend * (u / w) ** 2 for u, v in outline]
+    ring1 = [p + N * th for p in ring0]
+    m = len(outline)
+    c0 = sum(ring0, Vector()) / m
+    c1 = c0 + N * th
+    verts = ring0 + ring1 + [c0, c1]
+    faces = []
+    for i in range(m):
+        j = (i + 1) % m
+        faces.append([i, j, m + j, m + i])
+        faces.append([2 * m, j, i])
+        faces.append([2 * m + 1, m + i, m + j])
+    return add(key, color, mk("plate", verts, faces), smooth)
+
+
+# ================= 沙悟淨 =================
+class Friar:
+    SKIN = 0x7891A0  # 青灰帶靛的膚色
+    EAR_IN = 0x69808F
+    BEARD = 0x5C2A1C  # 紅褐色的大鬍子與後腦短髮（原著「紅焰髮」）
+    BROW = 0x4A2218
+    MOUTH = 0x3A2A30
+    ROBE = 0x3E4A2E  # 暗綠僧袍
+    DRAPE = 0x6E4426  # 斜披的褐色袈裟
+    ROPE = 0xB08A4A  # 腰間的麻繩
+    PANTS = 0x4A3C30
+    BEAD = 0xE0D2AE  # 骨白色的大念珠
+    SHAFT = 0x5A2A1C  # 杖身紅褐漆
+    STEEL = 0xC4C8CE
+
+
+def friar_face_sdf():
+    H = RIG["head"]
+    lay = face_layout()
+    skull = human_skull()
+    ridge = ellipsoid((H.x + 4.1, lay["brow_y"] - 0.1, 0), (1.25, 0.6, 3.3))  # 眉骨，表情比較沉
+    face = blend(skull, [(ridge, 0.9)] + [(e, 0.5) for e in (human_ears(1.05) if not LOW else [])], 1.0)
+    nose = ellipsoid(surface_x(face, (lay["nose_y"], 0)) + Vector((-0.15, 0, 0)), (0.8, 0.62, 0.9))
+    face = blend(face, [nose], 0.45)
+    groove, pts = smile_groove(face, lay["mouth_y"] + 0.1, 1.5, 0.25)
+    return (carve(face, [(groove, 0.12)], 0.1) if not LOW else face), skull, pts
+
+
+def friar_beard_sdf(skull):
+    """大鬍子：一整片從兩鬢包到下巴的鬍子，上面一撮撮往下、往前垂的毛束；嘴上兩撇八字鬍，嘴露出來。
+    後腦一圈短髮，毛束往下貼。"""
+    H = RIG["head"]
+    lay = face_layout()
+    my = lay["mouth_y"]
+
+    def top(P):  # 鬍子上緣：正面在嘴下面，兩側往上接到鬢角
+        k = np.clip((P[:, 0] - (H.x + 1.2)) / 3.8, 0, 1)
+        return P[:, 1] - (my - 0.55 + 3.6 * (1 - k) + 0.25 * np.abs(P[:, 2]) * k)
+    mass = clip(clip(offset(skull, 0.45), top, 0.3), lambda P: (H.x - 1.0) - P[:, 0], 0.4)
+    mass = clip(mass, lambda P: 15.4 - P[:, 1], 0.2)
+    adds = []
+    rows = Q([(my - 0.4, (-3.0, -1.5, 0.0, 1.5, 3.0), 0.95), (my + 1.6, (-4.2, 4.2), 0.9), (my + 3.2, (-4.7, 4.7), 0.8)], [(my - 0.4, (-1.8, 1.8), 1.2)])
+    for y0, zs, w in rows:
+        for z in zs:
+            base, nrm = ray_surface(skull, H + Vector((0.5, 0, 0)), Vector((H.x + 4.0, y0, z * 1.05)) - (H + Vector((0.5, 0, 0))))
+            tip = Vector((base.x + 0.9 * nrm.x, max(15.7, base.y - 2.6), base.z + nrm.z * 0.9))
+            adds.append((lock(base - nrm * 0.2, tip, w, nrm * 0.55, (nrm, 0.6), Q(6, 3)), 0.35))
+    if not LOW:
+        for s in (1, -1):  # 八字鬍：從鼻子下面往兩旁往下撇，嘴中間露出來
+            a = surface_x(skull, (lay["nose_y"] - 0.75, 0.35 * s)) + Vector((0.55, 0, 0))
+            b = surface_x(skull, (my + 0.25, 2.55 * s)) + Vector((0.4, 0, 0))
+            adds.append((lock(a, b, 0.48, Vector((0.35, 0.25, 0)), ((1, 0.4, 0), 0.6), 5), 0.25))
+    beard = blend(mass, adds, 0.3)
+    # 後腦一圈短髮
+    band = clip(clip(offset(skull, 0.3), lambda P: P[:, 0] - (H.x + 0.2), 0.3), lambda P: np.abs(P[:, 1] - (H.y + 0.5 + 0.2 * np.sin(P[:, 2]))) - 2.0, 0.3)
+    hair_adds = []
+    if not LOW:
+        down = lambda d, nrm: Vector((-0.25, -1.0, d.z * 0.2))  # noqa: E731
+        for f in fur_shingles(skull, H, [(14, 8, 102, 258), (-6, 9, 98, 262)], down, 2.1, 0.85, 0.4, flat=0.6, n=4):
+            hair_adds.append((f, 0.25))
+    return union([beard, blend(band, hair_adds, 0.25)])
+
+
+def friar_head():
+    H = RIG["head"]
+    F = Friar
+    face, skull, pts = friar_face_sdf()
+    if LOW:
+        add("skin", F.SKIN, wrap(face, H + Vector((0.2, -0.4, 0)), 8, 11), -1)
+        face_ob = hidden_face(face)
+        sculpted("fur", F.BEARD, friar_beard_sdf(skull), (H.x - 6.6, 15.0, -6.8), (H.x + 7.0, 24.6, 6.8), 0.22, 110)
+    else:
+        face_ob = sculpted("skin", F.SKIN, face, (H.x - 6.2, 15.4, -7.2), (H.x + 6.8, 27.6, 7.2), 0.09, 1800)
+        sculpted("fur", F.BEARD, friar_beard_sdf(skull), (H.x - 6.6, 15.0, -6.8), (H.x + 7.0, 24.6, 6.8), 0.08, 1900)
+    bvh = bvh_of(face_ob)
+    brows(bvh, F.BROW, ((-0.95, -0.2), (-0.2, 0.08), (0.6, 0.22), (1.25, 0.12)), lambda t: 0.36 + 0.08 * math.sin(t * math.pi), lambda t: 0.3)
+    if not LOW:
+        mouth_line(bvh, pts, F.MOUTH)
+    return face_ob
+
+
+def friar_body():
+    F = Friar
+    rig = RIG
+    torso = torso_sdf(chest=(3.15, 3.4, 4.1), belly=(3.4, 2.7, 3.95))
+    folds = [(chain([(-1.4, 13.6, 3.2 * s), (-0.9, 12.2, 2.6 * s), (-0.8, 11.2, 1.9 * s)], [0.1, 0.13, 0.09]), 0.14) for s in (1, -1)]
+    sculpted("cloth", F.ROBE, carve(offset(torso, 0.22), folds, 0.12), (-8.6, 7.5, -6.6), (0.9, 19.2, 6.6), Q(0.09, 0.25), Q(820, 64))
+    # 單肩斜披的袈裟：從左肩斜到右腰，前後都繞過去
+    n = np.asarray(Vector((0, 0.81, 0.59)).normalized(), float)
+    c0 = np.asarray((-4.0, 13.2, 0.0))
+    drape = clip(offset(torso, 0.46), lambda P: np.abs((P - c0) @ n) - 1.55, 0.15)
+    sculpted("cloth", F.DRAPE, drape, (-8.8, 7.5, -6.8), (1.2, 19.4, 6.8), Q(0.08, 0.25), Q(460, 40))
+    # 胸前的大念珠：一整圈，後頸也看得到
+    bead_loop(offset(torso, 0.5), Q(14, 10), 0.62, 14.2, 16.6, big=0.78, key="lacquer", color=F.BEAD, seg=Q((10, 5), (4, 2)))
+    sash(offset(torso, 0.22), 10.3, F.ROPE, knot_dir=(1, 0, 0.7), wobble=0.2, tails=not LOW, seg=28)
+    hips = hips_sdf()
+    skirt = clip(clip(offset(hips, 0.3), lambda P: P[:, 1] - 10.6, 0.2), lambda P: P[:, 0] - (1.6 + 0.25 * np.sin(P[:, 2] * 1.1)), 0.15)
+    sculpted("cloth", F.ROBE, skirt, (-8.8, 6.0, -7.0), (3.4, 11.2, 7.0), Q(0.09, 0.25), Q(460, 44))
+    if LOW:
+        return
+    shins = shins_sdf()
+    wraps = [(torus(rig["knee"] * Vector((1, 1, s)) + (rig["ankle"] - rig["knee"]) * Vector((1, 1, s)) * t, (rig["ankle"] - rig["knee"]) * Vector((1, 1, s)), 1.4 - 0.3 * t, 0.09), 0.1) for s in (1, -1) for t in (0.3, 0.55)]
+    sculpted("cloth", F.PANTS, carve(shins, wraps, 0.1), (-1.0, 3.0, -5.6), (6.6, 11.5, 5.6), 0.1, 300)
+    sculpted("cloth", Monkey.BOOT, boots_sdf(), (1.5, 1.6, -5.0), (8.4, 7.2, 5.0), 0.1, 160)
+
+
+def robe_arm(side, sleeve_color, cuff_color, skin, r=(1.7, 1.9)):
+    """寬袖、袖口滾邊、前臂與拳頭融成一塊皮膚（八戒、悟淨、三藏共用）。"""
+    sleeve, end, d = sleeve_sdf(side, length=0.9, r=r)
+    sh, el, wr, hd = arm_points(side)
+    lo_, hi_ = box_around([sh, el, hd], 2.6)
+    sculpted("cloth", sleeve_color, sleeve, lo_, hi_, Q(0.08, 0.25), Q(300, 20), sym=False)
+    if not LOW:
+        sec = [(0.2, -0.34), (0.28, 0), (0.2, 0.34), (-0.1, 0.34)]
+        surface_loop("cloth", cuff_color, sleeve, end - d.normalized() * 0.45, d, (0, 1, 0), 1.9, sec, 14)
+        parts[-1] = parts[-1][:4] + (60.0,)
+    arm = blend(forearm_sdf(side, r=(1.2, 1.15, 1.0)), [(fist_sdf(side, k=1.02), 0.35)], 0.35)
+    lo_, hi_ = box_around([el - (el - sh) * 0.5, hd], 2.4)
+    sculpted("skin", skin, arm, lo_, hi_, Q(0.06, 0.25), Q(340, 30), sym=False)
+
+
+SPADE_A = Vector((-9.8, 5.6, -5.4))  # 降妖寶杖下端（鏟頭，左腰後）
+SPADE_B = Vector((-9.6, 29.0, 4.6))  # 上端接月牙，月牙整個高過頭頂
+
+
+def friar_spade():
+    F = Friar
+    d, b, t = back_prop_frame(SPADE_A, SPADE_B)
+    L = (SPADE_B - SPADE_A).length
+    lathe("lacquer", F.SHAFT, Q([(0.36, 0.6), (0.4, 0.9), (0.4, L - 0.6), (0.36, L - 0.3)], [(0.38, 0.6), (0.38, L - 0.3)]), SPADE_A, d, Q(10, 5))
+    parts[-1] = parts[-1][:4] + (50.0,)
+    for end, sgn in ((SPADE_A + d * 0.6, 1), (SPADE_B - d * 0.3, -1)):  # 兩端的鐵箍
+        lathe("gold", F.STEEL, Q([(0.4, 0), (0.5, 0.15), (0.5, 0.75), (0.42, 0.9)], [(0.48, 0), (0.48, 0.9)]), end, d * sgn, Q(10, 5))
+        parts[-1] = parts[-1][:4] + (50.0,)
+    # 月牙：兩片薄圓片相減，兩個尖角朝上
+    cc = SPADE_B + d * 2.3
+    moon = carve(slab_disc(cc, t, 2.0, 0.17), [(slab_disc(cc + d * 1.15, t, 1.85, 0.6), 0.05)], 0.05)
+    neck = cone(SPADE_B - d * 0.4, cc - d * 1.7, 0.42, 0.3)
+    iron = blend(moon, [(neck, 0.3)], 0.3)
+    lo_, hi_ = box_around([cc - d * 2.9 - b * 2.4 - t * 0.6, cc + d * 2.3 + b * 2.4 + t * 0.6], 0.3)
+    sculpted("gold", F.STEEL, iron, lo_, hi_, Q(0.05, 0.14), Q(340, 44), sym=False)
+    # 鏟頭：下端一片像鏟子的鐵片，刃口平直
+    bc = SPADE_A - d * 0.9
+    blade = ellipsoid(bc, (0.16, 1.6, 1.2), basis_rot(t, d))
+    blade = clip(blade, lambda P: ((P - np.asarray(bc - d * 1.1, float)) @ np.asarray(-d, float)), 0.1)
+    blade = blend(blade, [(cone(SPADE_A + d * 0.6, bc, 0.36, 0.3), 0.3)], 0.3)
+    lo_, hi_ = box_around([bc - d * 2.0 - b * 1.6 - t * 0.6, bc + d * 2.2 + b * 1.6 + t * 0.6], 0.3)
+    sculpted("gold", F.STEEL, blade, lo_, hi_, Q(0.05, 0.14), Q(180, 20), sym=False)
+
+
+FRIAR = {
+    "head": friar_head,
+    "eyes": lambda face_ob, dizzy: make_eyes(face_ob, dizzy, iris=(0x2E2C34, 0x6A6874)),
+    "parts": {"body": friar_body, "arm-l": lambda: robe_arm(-1, Friar.ROBE, Friar.DRAPE, Friar.SKIN), "arm-r": lambda: robe_arm(1, Friar.ROBE, Friar.DRAPE, Friar.SKIN), "spade": friar_spade},
+}
+
+
+# ================= 唐三藏 =================
+class Monk:
+    SKIN = 0xF8E0CC  # 白淨的臉
+    BROW = 0x3C2A22
+    MOUTH = 0xA5524C
+    DOT = 0xC8302A  # 眉心一點紅
+    CAP = 0xB8262A  # 毗盧帽的紅底
+    GOLD = 0xF2BC3C
+    RIBBON = 0xE8B84A
+    INNER = 0xEDE4CF  # 內層淺色僧衣
+    KASAYA = 0xB42A26  # 大紅袈裟
+    PANTS = 0xD8CCB2
+    WOOD = 0x6A3A22
+
+
+MONK_BAND_AT = Vector((0.1, 2.35, 0))  # 毗盧帽下緣所在平面經過的點（相對頭心）
+MONK_BAND_AXIS = Vector((-0.22, 1, 0))
+
+
+def monk_face_sdf():
+    H = RIG["head"]
+    lay = face_layout()
+    skull = human_skull(jaw=(4.0, 3.0, 4.6))
+    cheeks = [(ellipsoid((H.x + 3.6, lay["mouth_y"] + 1.3, 2.6 * s), (1.4, 1.2, 1.4)), 0.9) for s in (1, -1)]
+    face = blend(skull, cheeks + [(e, 0.5) for e in (human_ears(1.0) if not LOW else [])], 1.0)
+    nose = ellipsoid(surface_x(face, (lay["nose_y"] + 0.1, 0)) + Vector((-0.2, 0, 0)), (0.55, 0.5, 0.55))
+    face = blend(face, [nose], 0.4)
+    groove, pts = smile_groove(face, lay["mouth_y"] + 0.2, 1.25, 0.42, (0.08, 0.12, 0.13))
+    return (carve(face, [(groove, 0.1)], 0.08) if not LOW else face), skull, pts
+
+
+def petal_outline(W, Hh, n):
+    """蓮花瓣：底部略平、中段最寬、往上收成尖。"""
+    right = []
+    for i in range(n + 1):
+        t = i / n
+        hw = W * (1 - t ** 1.7) ** 0.75 * (0.78 + 0.22 * math.sin(math.pi * t))
+        right.append((hw, Hh * t))
+    left = [(-u, v) for u, v in reversed(right[:-1])]
+    return right + left
+
+
+def monk_head():
+    H = RIG["head"]
+    M = Monk
+    lay = face_layout()
+    face, skull, pts = monk_face_sdf()
+    if LOW:
+        add("skin", M.SKIN, wrap(face, H + Vector((0.2, -0.4, 0)), 7, 9), -1)
+        face_ob = hidden_face(face)
+    else:
+        face_ob = sculpted("skin", M.SKIN, face, (H.x - 6.2, 15.4, -7.2), (H.x + 6.6, 27.6, 7.2), 0.09, 1850)
+    # 毗盧帽：紅色的帽身貼著頭頂，下緣一道金箍，頂上一顆金珠
+    ax = MONK_BAND_AXIS.normalized()
+    c0 = H + MONK_BAND_AT
+    axn, c0n = np.asarray(ax, float), np.asarray(c0, float)
+    cap = clip(offset(skull, 0.34), lambda P: -((P - c0n) @ axn), 0.15)
+    sculpted("cloth", M.CAP, cap, (H.x - 6.4, H.y + 0.3, -6.6), (H.x + 6.2, H.y + 6.4, 6.6), Q(0.09, 0.22), Q(360, 40))
+    sec = Q([(-0.2, -0.5), (0.3, -0.48), (0.42, -0.2), (0.42, 0.2), (0.3, 0.48), (-0.2, 0.5)], [(-0.2, -0.5), (0.38, 0), (-0.2, 0.5)])
+    band, ring = surface_loop("gold", M.GOLD, offset(skull, 0.3), c0 + ax * 0.3, ax, (1, 0, 0), 5.0, sec, Q(36, 8))
+    parts[-1] = parts[-1][:4] + (40.0,)
+    top, tn = ray_surface(cap, H, (-0.1, 1, 0))
+    if not LOW:
+        lathe("gold", M.GOLD, [(0.004, -0.2), (0.5, 0), (0.62, 0.3), (0.5, 0.65), (0.2, 0.9), (0.22, 1.05), (0.004, 1.35)], top - tn * 0.15, tn, 10)
+        parts[-1] = parts[-1][:4] + (45.0,)
+    # 五片蓮花帽瓣：圍著前半圈站在金箍上，往外微微傾，金邊紅底
+    up0 = Vector((0, 1, 0))
+    for az in (-72, -36, 0, 36, 72):
+        a = math.radians(az)
+        dirv = Vector((math.cos(a), 0, math.sin(a)))
+        base, nrm = ray_surface(offset(skull, 0.3), c0 + ax * 0.4, dirv)
+        lean = math.radians(14)
+        U = (up0 * math.cos(lean) + dirv * math.sin(lean)).normalized()
+        N = (dirv * math.cos(lean) - up0 * math.sin(lean)).normalized()
+        S = U.cross(N).normalized()
+        k = 1.0 if az == 0 else (0.92 if abs(az) == 36 else 0.8)
+        W, Hh = 1.3 * k, 3.1 * k
+        org = base + ax * 0.25 - N * 0.05
+        plate("gold", M.GOLD, petal_outline(W, Hh, Q(7, 2)), org, S, U, N, Q(0.3, 0.34), 0.35 * k)
+        if not LOW:
+            inner = petal_outline(W * 0.74, Hh * 0.74, 6)
+            plate("cloth", M.CAP, [(u, v + Hh * 0.1) for u, v in inner], org + N * 0.3, S, U, N, 0.08, 0.35 * k * 0.74 ** 2)
+            # 帽瓣中間一顆金色的小圓飾
+            fr = Frame(bvh_of(parts[-1][3]), org + U * Hh * 0.42 + N * 0.38, N, U, 1.0)
+            decal("gold", M.GOLD, fr, lambda q: (math.cos(q) * 0.32 * k, math.sin(q) * 0.32 * k), lambda s, q: 0.06 * (1 - s * s) + 0.02, 1, 10, 0.03)
+    # 兩側垂下的短帶
+    if not LOW:
+        for s in (1, -1):
+            a = math.radians(140 * s)
+            base, nrm = ray_surface(offset(skull, 0.35), c0, Vector((math.cos(a), 0, math.sin(a))))
+            tip = base + Vector((-0.6, -4.3, s * 0.5))
+            pts_ = bez(base, (base + tip) / 2 + nrm * 0.6, tip, 5)
+            ribbon = chain(pts_, [0.42, 0.45, 0.5, 0.55, 0.6, 0.62], (nrm, 0.28))  # 扁平的帶子，越往下越寬
+            lo_, hi_ = box_around(pts_, 1.2)
+            sculpted("cloth", M.RIBBON, ribbon, lo_, hi_, 0.05, 90, sym=False)
+    bvh = bvh_of(face_ob)
+    # 細彎眉、眉心一點紅
+    brows(bvh, M.BROW, ((-0.95, -0.05), (-0.2, 0.22), (0.6, 0.3), (1.25, 0.12)), lambda t: 0.14 + 0.06 * math.sin(t * math.pi), lambda t: 0.1)
+    if not LOW:  # 手機版看不到這麼小的點
+        fr = Frame(bvh, (H.x + 4.0, lay["brow_y"] - 0.25, 0), (1, 0, 0), (0, 1, 0), 4.0)
+        decal("skin", M.DOT, fr, lambda q: (math.cos(q) * 0.26, math.sin(q) * 0.26), lambda s, q: 0.04, 1, 12, 0.05)
+        mouth_line(bvh, pts, M.MOUTH)
+    return face_ob
+
+
+def monk_kasaya_cut(P):
+    """袈裟斜披：從左肩斜到右腋下，右肩和右胸露出內層的淺色僧衣（> 0 的一側不披）。"""
+    n = np.asarray(Vector((0, 1, 0.95)).normalized(), float)
+    return (P - np.asarray((-4.0, 14.4, 0.0))) @ n
+
+
+def kasaya_grid(P, cut):
+    """田相紋：繞身體一圈的直線（依方位角）和幾道橫線，再加斜披邊緣的一道金邊；傳回到最近一條線的距離。"""
+    q = P - np.asarray((-4.0, 0, 0))
+    th = np.arctan2(q[:, 2], q[:, 0])
+    r = np.hypot(q[:, 0], q[:, 2])
+    step = TAU / 12
+    dv = r * np.abs(((th / step) + 0.5) % 1 - 0.5) * step
+    dh = np.abs(((P[:, 1] - 9.6) / 2.5 + 0.5) % 1 - 0.5) * 2.5
+    return np.minimum(np.minimum(dv, dh), np.abs(cut + 0.32))
+
+
+def kasaya_lines(f, color):
+    """田相紋：沿袈裟表面射線找點，連成細金線（直線依方位角繞一圈、橫線幾道、斜披邊緣一道粗的）。
+    用隱函數切出來的格線減面後邊緣會碎，改成貼著曲面的細管。"""
+    o = Vector((-4.0, 0, 0))
+
+    def hit(y, th):
+        start = o + Vector((0, y, 0))
+        if at(f, start) >= 0:
+            return None
+        p, n = ray_surface(f, start, (math.cos(th), 0, math.sin(th)))
+        return p + n * 0.03
+
+    def runs(pts, inside=-0.12):
+        out, cur = [], []
+        for p in pts:
+            ok = p is not None and monk_kasaya_cut(np.asarray([p[:]]))[0] < inside
+            if ok:
+                cur.append(p)
+            elif cur:
+                out.append(cur)
+                cur = []
+        if cur:
+            out.append(cur)
+        return [r for r in out if len(r) >= 3]
+    lines = []
+    for k in range(12):
+        th = TAU * (k + 0.5) / 12
+        lines += [(r, 0.12) for r in runs([hit(y, th) for y in np.linspace(9.0, 18.2, 16)])]
+    for y in (10.0, 12.5, 15.0):
+        row = [hit(y, TAU * j / 40) for j in range(41)]
+        lines += [(r, 0.12) for r in runs(row)]
+    # 斜披的邊緣：找 cut = 0 的那條線，往袈裟裡面縮一點
+    edge = []
+    for j in range(41):
+        th = TAU * j / 40
+        y = 14.4
+        p = None
+        for _ in range(4):
+            p = hit(y, th)
+            if p is None:
+                break
+            y = 14.4 - 0.95 * p.z - 0.35
+        edge.append(p if p is not None and 8.9 < p.y < 18.8 else None)
+    lines += [(r, 0.17) for r in runs(edge, 0.0)]
+    for pts, rad in lines:
+        tube("gold", color, pts, [rad] * len(pts), 3)
+        parts[-1] = parts[-1][:4] + (140.0,)
+
+
+def monk_body():
+    M = Monk
+    rig = RIG
+    torso = torso_sdf()
+    sculpted("cloth", M.INNER, offset(torso, 0.22), (-8.6, 7.5, -6.6), (0.9, 19.2, 6.6), Q(0.1, 0.3), Q(420, 50))
+    kas = clip(offset(torso, 0.44), monk_kasaya_cut, 0.12)
+    lo_, hi_ = (-8.9, 7.4, -6.9), (1.3, 19.4, 6.9)
+    sculpted("cloth", M.KASAYA, kas, lo_, hi_, Q(0.08, 0.25), Q(800, 64))
+    if not LOW:
+        # 金色格線：比袈裟高出一點的細帶，跟著身體的曲面走
+        kasaya_lines(offset(torso, 0.44), M.GOLD)
+        # 左胸的袈裟環
+        p, nrm = ray_surface(offset(torso, 0.5), (-4.0, 13.6, -1.2), (1, 0, -0.45))
+        ring_mesh("gold", M.GOLD, p + nrm * 0.1, nrm, 0.48, 0.12, 14, 5)
+    # 下襬：袈裟一直蓋到大腿
+    hips = hips_sdf()
+    skirt = clip(clip(offset(hips, 0.3), lambda P: P[:, 1] - 10.8, 0.2), lambda P: P[:, 0] - (1.8 + 0.2 * np.sin(P[:, 2] * 1.1)), 0.15)
+    sculpted("cloth", M.KASAYA, skirt, (-8.8, 6.0, -7.0), (3.6, 11.4, 7.0), Q(0.09, 0.25), Q(440, 40))
+    if LOW:
+        return
+    sculpted("cloth", M.PANTS, shins_sdf(), (-1.0, 3.0, -5.6), (6.6, 11.5, 5.6), 0.1, 260)
+    sculpted("cloth", Monkey.BOOT, boots_sdf(), (1.5, 1.6, -5.0), (8.4, 7.2, 5.0), 0.1, 160)
+
+
+STAFF9_A = Vector((-9.8, 6.0, -5.2))  # 九環錫杖下端（左腰後）
+STAFF9_B = Vector((-9.6, 29.4, 6.2))  # 杖頭下緣：杖頭整個在帽子右上方，從車後不和帽子疊在一起
+
+
+def monk_khakkhara():
+    M = Monk
+    d, b, t = back_prop_frame(STAFF9_A, STAFF9_B)
+    L = (STAFF9_B - STAFF9_A).length
+    lathe("lacquer", M.WOOD, Q([(0.34, 0.5), (0.36, 0.8), (0.36, L - 0.2), (0.34, L + 0.2)], [(0.35, 0.5), (0.35, L + 0.2)]), STAFF9_A, d, Q(10, 5))
+    parts[-1] = parts[-1][:4] + (50.0,)
+    lathe("gold", M.GOLD, Q([(0.004, -0.1), (0.36, 0), (0.44, 0.15), (0.44, 0.6), (0.36, 0.75)], [(0.4, 0), (0.4, 0.7)]), STAFF9_A, d, Q(10, 5))
+    parts[-1] = parts[-1][:4] + (50.0,)
+    # 杖頭：桃形的金框，中間一根柱子穿上去，頂端一顆小寶珠
+    lc = STAFF9_B + d * 2.3
+    m = Q(24, 8)
+    loop = []
+    for i in range(m + 1):
+        ph = TAU * i / m
+        loop.append(lc + b * (1.55 * math.sin(ph)) + d * (-1.75 * math.cos(ph) + 0.55 * max(0.0, -math.cos(ph)) ** 6))
+    tube("gold", M.GOLD, loop, [0.16] * len(loop), Q(5, 3))
+    parts[-1] = parts[-1][:4] + (50.0,)
+    lathe("gold", M.GOLD, Q([(0.3, -0.4), (0.42, 0), (0.42, 0.3), (0.22, 0.5), (0.2, 3.3), (0.36, 3.6), (0.42, 3.95), (0.3, 4.3), (0.004, 4.75)],
+                           [(0.3, -0.4), (0.22, 0.5), (0.22, 3.4), (0.004, 4.6)]), STAFF9_B, d, Q(8, 4))
+    parts[-1] = parts[-1][:4] + (50.0,)
+    # 九個環：右邊五個、左邊四個，掛在桃形框外側，環面在背面這個平面上，從車後數得出來
+    for side, angs in ((1, (35, 62, 90, 118, 146)), (-1, (45, 77, 109, 141))):
+        for deg in angs:
+            ph = math.radians(deg) * side
+            p = lc + b * (1.55 * math.sin(ph)) + d * (-1.75 * math.cos(ph))
+            outward = (b * (math.sin(ph) / 1.55) + d * (-math.cos(ph) / 1.75)).normalized()
+            ring_mesh("gold", M.GOLD, p + outward * 0.5, t, 0.5, Q(0.085, 0.1), Q(8, 3), Q(4, 3))
+            parts[-1] = parts[-1][:4] + (50.0,)
+
+
+MONK = {
+    "head": monk_head,
+    "eyes": lambda face_ob, dizzy: make_eyes(face_ob, dizzy, iris=(0x2E1C14, 0x6A4630)),
+    "parts": {"body": monk_body, "arm-l": lambda: robe_arm(-1, Monk.KASAYA, Monk.GOLD, Monk.SKIN), "arm-r": lambda: robe_arm(1, Monk.INNER, Monk.GOLD, Monk.SKIN), "khakkhara": monk_khakkhara},
+}
+
+
 # 角色表：名稱 → 頭（回傳臉的網格，眼睛貼在上面）、眼睛、其他零件。後面的角色照這個格式加進來
-CHARACTERS = {"monkey": MONKEY, "pig": PIG}
+CHARACTERS = {"monkey": MONKEY, "pig": PIG, "friar": FRIAR, "monk": MONK}
 
 
 # ================= 組裝與輸出 =================

@@ -172,3 +172,19 @@ test('噴射剩很久是強、快結束是弱，電視和手機看到的一樣',
     assert.equal(decodeSnapshot(encodeSnapshot(race), TRACKS[0]).karts[0].boostKind, kind);
   }
 });
+
+test('火箭旗標：主畫面記下用火箭的車，快照帶給手機；舊格式沒有這一位就是 false；加速結束就不算', () => {
+  const race = createRace({ track: TRACKS[0], players: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], seed: 1 });
+  const [a, b] = race.karts;
+  a.boostTime = 1.5;
+  b.boostTime = 1.5; // 加速帶
+  const rockets = new Set([1]);
+  const view = decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(race, { rockets }))), race.track);
+  assert.equal(view.karts[0].rocket, true);
+  assert.equal(view.karts[1].rocket, false, '加速帶不是火箭');
+  assert.equal(view.karts[1].boost, true);
+  assert.equal(viewFromRace(race, { rockets }).karts[0].rocket, true);
+  assert.equal(decodeSnapshot(encodeSnapshot(race), race.track).karts[0].rocket, false, '沒給就沒有火箭（舊的呼叫方式照常）');
+  a.boostTime = 0;
+  assert.equal(decodeSnapshot(encodeSnapshot(race, { rockets }), race.track).karts[0].rocket, false);
+});

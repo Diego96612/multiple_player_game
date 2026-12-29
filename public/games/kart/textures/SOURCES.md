@@ -150,7 +150,7 @@
 ## HDRI 與天空光線來源
 
 這一節的 HDRI 全部來自 [Poly Haven](https://polyhaven.com/)，授權為 **CC0**。
-重新產生：`node tools/textures/hdri.mjs`，只重寫這一節：`node tools/textures/hdri.mjs --sources-only`（時間 2026-12-28）
+重新產生：`node tools/textures/hdri.mjs`，只重寫這一節：`node tools/textures/hdri.mjs --sources-only`（時間 2026-12-29）
 
 | 地圖 | HDRI 名稱 | 作者 | 網址 | 授權 |
 | --- | --- | --- | --- | --- |
@@ -164,16 +164,16 @@
 
 | 檔案 | 大小 |
 | --- | --- |
-| aarfontein_dirt_road_env.png | 58.2 KB |
-| aarfontein_dirt_road_sky.jpg | 245.6 KB |
-| ivy_beach_sunrise_env.png | 42.1 KB |
-| ivy_beach_sunrise_sky.jpg | 147.5 KB |
-| kloofendal_misty_morning_env.png | 43.9 KB |
-| kloofendal_misty_morning_sky.jpg | 176.0 KB |
-| mossy_forest_env.png | 80.5 KB |
-| mossy_forest_sky.jpg | 501.8 KB |
-| shanghai_bund_env.png | 75.1 KB |
-| shanghai_bund_sky.jpg | 216.3 KB |
+| aarfontein_dirt_road_env.png | 81.1 KB |
+| aarfontein_dirt_road_sky.jpg | 219.2 KB |
+| ivy_beach_sunrise_env.png | 79.6 KB |
+| ivy_beach_sunrise_sky.jpg | 124.1 KB |
+| kloofendal_misty_morning_env.png | 72.9 KB |
+| kloofendal_misty_morning_sky.jpg | 161.1 KB |
+| mossy_forest_env.png | 113.1 KB |
+| mossy_forest_sky.jpg | 475.7 KB |
+| shanghai_bund_env.png | 91.3 KB |
+| shanghai_bund_sky.jpg | 208.2 KB |
 
-合計 1.55 MB（上限 6 MB）。
+合計 1.59 MB（上限 6 MB）。
 <!-- HDRI-END -->

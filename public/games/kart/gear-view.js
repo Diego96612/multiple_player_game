@@ -2,6 +2,7 @@
 // 全部的車共用一個 WebGL，畫好再貼到每個人的 canvas；dispose 時一起放掉，比賽才有資源可用
 import { buildKart } from './kart-models.js';
 import { loadForged } from './forged.js';
+import { loadPilotModels } from './scenery-models.js';
 
 const PER_FRAME = 4; // 人多時每一幀只重畫幾台，輪流畫，才不會拖慢電腦
 const FRONT_VIEW = 0.65; // 車頭朝 +x，從前方偏側 3/4 看（弧度，從 +x 轉向 +z）
@@ -13,10 +14,12 @@ const EASE = 5; // 鏡頭追上目標的速度（每秒）
  */
 const SHOTS = {
   whole: { at: [0, 0, 0], wide: 29, tall: 0, tilt: 0.2, az: null },
+  // 選角色：拉近到座艙，從正前方偏一點、稍微往下看，看得到正臉和露出車外的上半身與道具
+  char: { at: [-1, 17.5, 0], wide: 13, tall: 11, tilt: 0.3, az: 0.3 },
   engine: { at: [-17, 8, 0], wide: 17, tall: 11, tilt: 0.62, az: Math.PI },
   tyre: { at: [16.4, 6, 8], wide: 14, tall: 9, tilt: 0.2, az: 1.05 },
 };
-const shotOf = (slot) => SHOTS[slot === 'engine' ? 'engine' : slot === 'tyre' ? 'tyre' : 'whole'];
+const shotOf = (slot) => SHOTS[slot in SHOTS ? slot : 'whole'];
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createGearView(THREE) {
@@ -32,6 +35,7 @@ export function createGearView(THREE) {
   const camera = new THREE.PerspectiveCamera(32, 1, 1, 1000);
 
   const cars = new Map(); // 玩家 id -> 車
+  const pilotsShown = new Set(); // 畫過的人偶幾何
   const size = { w: 0, h: 0 };
   const stats = { frames: 0, triangles: 0, geometries: 0, cars: 0 };
   let running = true;
@@ -40,7 +44,8 @@ export function createGearView(THREE) {
   // 鑄造的車身模型載好才建車；載入失敗就在每張卡片上寫出原因，不會只剩一片黑
   let models = 'loading';
   let lastList = [];
-  loadForged('high').then(() => {
+  // 人偶模型（pilots.bin）一起等；它載不到不會丟錯，只是改畫拼貼造型的角色
+  Promise.all([loadForged('high'), loadPilotModels()]).then(() => {
     models = 'ready';
     if (running) sync(lastList);
   }, (err) => {
@@ -51,8 +56,9 @@ export function createGearView(THREE) {
   function drop(kart) {
     // 換下來的車要把顯示卡上的緩衝也放掉（幾何是共用快取，之後再用會自動重傳）
     kart?.traverse((o) => { // 模型載入失敗時還沒有車
-      o.geometry?.dispose();
+      if (!o.geometry?.userData.shared) o.geometry?.dispose(); // 人偶幾何各車共用，不丟
       o.material?.dispose();
+      o.skeleton?.dispose();
     });
   }
 
@@ -99,12 +105,24 @@ export function createGearView(THREE) {
         car.key = key;
         car.kart = buildKart(THREE, { color: p.color, loadout: p.loadout, quality: 'high' });
         car.kart.userData.shadow.visible = false;
-        const { geometry } = car.kart.getObjectByName('kart-detail');
-        if (!geometry.boundingBox) geometry.computeBoundingBox();
-        car.top = geometry.boundingBox.max.y;
+        car.top = 0;
+        for (const name of ['kart-detail', 'kart-pilot']) {
+          const geometry = car.kart.getObjectByName(name)?.geometry;
+          if (!geometry) continue;
+          if (!geometry.boundingBox) geometry.computeBoundingBox();
+          car.top = Math.max(car.top, geometry.boundingBox.max.y);
+        }
       }
       car.slot = p.slot;
     }
+    // 人偶幾何是各車共用的快取，丟車時跳過；等到沒有任何一台車在用，才放掉顯示卡上的副本（之後再用會自動重傳）
+    const used = new Set([...cars.values()].map((c) => c.kart?.userData.pilot?.mesh.geometry).filter(Boolean));
+    for (const geo of pilotsShown) {
+      if (used.has(geo)) continue;
+      geo.dispose();
+      pilotsShown.delete(geo);
+    }
+    for (const geo of used) pilotsShown.add(geo);
     stats.cars = cars.size;
   }
 

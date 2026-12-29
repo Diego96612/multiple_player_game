@@ -167,7 +167,7 @@ const REPACK = (job) => {
         if (v < 1e-32) {
           out[(y * newW + x) * 4 + 3] = 0;
         } else {
-          const e = Math.floor(Math.log2(v)) + 128;
+          const e = Math.floor(Math.log2(v)) + 129; // 尾數落在 128～255，最大的通道才不會被截斷
           const scale = 256 / Math.pow(2, e - 128);
           out[(y * newW + x) * 4] = Math.min(255, Math.round(col[0] * scale));
           out[(y * newW + x) * 4 + 1] = Math.min(255, Math.round(col[1] * scale));
@@ -206,9 +206,11 @@ const REPACK = (job) => {
 
       // 轉 sRGB
       const toSrgb = (v) => v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-      skyImg.data[idx] = Math.min(255, Math.round(toSrgb(r) * 255));
-      skyImg.data[idx + 1] = Math.min(255, Math.round(toSrgb(g) * 255));
-      skyImg.data[idx + 2] = Math.min(255, Math.round(toSrgb(b) * 255));
+      // 量化前加很輕微的三角分佈抖動，漸層才不會出現一圈一圈的色階斷層
+      const dither = Math.random() + Math.random() - 1;
+      skyImg.data[idx] = Math.max(0, Math.min(255, Math.round(toSrgb(r) * 255 + dither)));
+      skyImg.data[idx + 1] = Math.max(0, Math.min(255, Math.round(toSrgb(g) * 255 + dither)));
+      skyImg.data[idx + 2] = Math.max(0, Math.min(255, Math.round(toSrgb(b) * 255 + dither)));
       skyImg.data[idx + 3] = 255;
     }
     skyCanvas.getContext('2d').putImageData(skyImg, 0, 0);

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
-import { createRace, makeRng, step, CONFIG } from '../../public/games/kart/engine.js';
+import { createRace, makeRng, step, CONFIG, useItem } from '../../public/games/kart/engine.js';
 import { viewFromRace } from '../../public/games/kart/net.js';
 import { randomLoadout } from '../../public/games/kart/loadout.js';
 import { surfaceHeight } from '../../public/games/kart/terrain.js';
@@ -402,4 +402,117 @@ test('用道具時角色手邊出現道具模型：火箭噴到衝刺結束、�
   b.spinTime = 0;
   world.update(viewFromRace(race), 31);
   assert.equal(world.itemLayers.stars.count(), 0);
+});
+
+test('Blender 人偶進比賽：磁力繩握在右手（手舉起來）、鼓在車頭前，暈眩換螺旋眼；比賽結束 dispose 不丟共用的人偶幾何', () => {
+  const track = TRACKS[0];
+  const players = P(3).map((p, i) => ({ ...p, loadout: { char: ['monkey', 'pig', 'monkey'][i], body: 'f458', engine: 'v8', tyre: 'drift' } }));
+  const race = createRace({ track, players, seed: 1 });
+  race.phase = 'race';
+  const [a, b, c] = race.karts;
+  a.magnetTime = 2;
+  b.waveTime = 0.4;
+  c.spinTime = 1;
+  c.spinAngle = 1;
+  const world = createKartScene(THREE, { track, players, quality: 'high' });
+  world.used(1, 'magnet');
+  for (let i = 0; i < 30; i++) world.update(viewFromRace(race), i / 60);
+  const pilot = (id) => world.karts.get(id).userData.pilot;
+  for (const id of [1, 2, 3]) assert.ok(pilot(id)?.mesh.isSkinnedMesh, `車 ${id} 是 Blender 人偶`);
+  const magnet = world.karts.get(1).getObjectByName('held-magnet');
+  assert.equal(magnet.parent, pilot(1).armR, '磁力繩跟著右手');
+  assert.ok(magnet.visible && pilot(1).armR.rotation.z > 0.5, '右手舉起來');
+  // 磁力繩在頭旁邊，不會飄到頭頂上方老遠
+  const at = magnet.getWorldPosition(new THREE.Vector3()).sub(world.karts.get(1).position);
+  assert.ok(at.y < 30 && Math.hypot(at.x, at.z) < 16, `磁力繩位置 ${at.toArray().map((v) => v.toFixed(1))}`);
+  const drum = world.karts.get(2).getObjectByName('held-drum');
+  assert.ok(drum.visible && drum.position.x > 10 && drum.position.y < 16, '鼓放在方向盤前、車頭上，不擋臉');
+  assert.equal(pilot(3).eyesDizzy.scale.x, 1, '暈眩換螺旋眼');
+  assert.equal(pilot(3).eyes.scale.x, 0);
+  assert.equal(pilot(1).eyesDizzy.scale.x, 0);
+  const geo = pilot(1).mesh.geometry;
+  assert.equal(pilot(3).mesh.geometry, geo, '同角色共用幾何');
+  let disposed = 0;
+  geo.addEventListener('dispose', () => disposed++);
+  world.dispose();
+  assert.equal(disposed, 0, '共用的人偶幾何不可以 dispose');
+  const again = createKartScene(THREE, { track, players, quality: 'high' });
+  assert.equal(again.karts.get(1).userData.pilot.mesh.geometry, geo, '下一場比賽繼續共用');
+  again.dispose();
+});
+
+test('道具動作進比賽：用道具人偶就動、龜殼等手甩出去才出現、鼓棒在手上、震波從鼓棒落下才擴散、完賽歡呼、手機看得到火箭', () => {
+  const track = TRACKS[0];
+  const players = P(3).map((p) => ({ ...p, loadout: { char: 'pig', body: 'f458', engine: 'v8', tyre: 'drift' } }));
+  const race = createRace({ track, players, seed: 1 });
+  race.phase = 'race';
+  const [a, b, c] = race.karts;
+  const world = createKartScene(THREE, { track, players, quality: 'high' });
+  const pilot = (id) => world.karts.get(id).userData.pilot;
+  let time = 0;
+  const run = (n) => {
+    for (let i = 0; i < n; i++) world.update(viewFromRace(race), (time += 1 / 60));
+  };
+  run(2);
+  // 丟烏龜殼：畫面上龜殼等手甩出去才出現
+  a.item = 'turtle';
+  const ev = [];
+  useItem(race, 1, ev);
+  for (const e of ev) if (e.type === 'use') world.used(e.id, e.item);
+  run(1);
+  assert.equal(pilot(1).action, 'turtle');
+  assert.equal(world.itemLayers.turtle.count(), 0, '剛丟出時手還在收');
+  for (let i = 0; i < 20; i++) {
+    for (const o of race.orbs) o.age += 1 / 60;
+    run(1);
+  }
+  assert.equal(world.itemLayers.turtle.count(), 3, '手甩出去後三顆一起出現');
+  // 敲鼓：雙手各握一根鼓棒，震波在第一下落下之前不出現
+  b.waveTime = CONFIG.waveTime;
+  world.used(2, 'drum');
+  run(1);
+  const kb = world.karts.get(2);
+  const stickR = kb.getObjectByName('held-stick-r');
+  assert.equal(stickR.parent, pilot(2).armR, '鼓棒掛在右手');
+  assert.equal(kb.getObjectByName('held-stick-l').parent, pilot(2).armL);
+  assert.ok(stickR.visible && !kb.getObjectByName('held-drumsticks').visible);
+  assert.ok(!world.scene.children.some((o) => o.name === 'wave' && o.visible), '鼓棒還沒落下，震波還沒開始');
+  run(14);
+  assert.ok(world.scene.children.some((o) => o.name === 'wave' && o.visible), '落下後震波擴散');
+  // 鼓棒落在鼓面上：手回到方向盤時棒頭在鼓面附近
+  kb.updateMatrixWorld(true);
+  const drum = kb.getObjectByName('held-drum');
+  const tip = new THREE.Vector3(1, 0, 0).applyMatrix4(stickR.matrixWorld);
+  const top = new THREE.Vector3(0, 14.1, 0).applyMatrix4(drum.matrixWorld);
+  assert.ok(tip.distanceTo(top) < 6, `棒頭離鼓面 ${tip.distanceTo(top).toFixed(1)}`);
+  // 被暈眩打斷
+  c.spinTime = 1;
+  c.spinAngle = 0.5;
+  world.act(3, 'got');
+  run(1);
+  assert.equal(pilot(3).action, null, '暈眩中不做動作');
+  c.spinTime = 0;
+  c.spinAngle = 0;
+  run(1);
+  assert.ok(world.act(3, 'got'), '拿到道具舉一下手');
+  run(5);
+  c.spinTime = 1;
+  c.spinAngle = 0.5;
+  run(1);
+  assert.equal(pilot(3).action, null, '暈眩立刻打斷');
+  // 完賽歡呼
+  c.spinTime = 0;
+  c.spinAngle = 0;
+  a.finished = true;
+  run(1);
+  assert.equal(pilot(1).action, 'cheer');
+  // 手機：快照裡有火箭旗標就畫車尾的火箭
+  const phone = createKartScene(THREE, { track, players, quality: 'low' });
+  const view = viewFromRace(race);
+  view.karts[2] = { ...view.karts[2], boost: true, rocket: true };
+  phone.update(view, 1);
+  assert.equal(phone.karts.get(3).getObjectByName('held-rocket').visible, true);
+  assert.equal(phone.karts.get(3).userData.pilot.action, 'rocket');
+  world.dispose();
+  phone.dispose();
 });

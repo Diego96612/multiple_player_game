@@ -25,7 +25,11 @@ const boostKind = (k, cfg) => (k.boostTime > cfg.boostSmall ? 'big' : 'mini');
 const flyCoinsOf = (coins) => coins.filter((c) => c.fly).map((c) => ({ x: c.fly.x, y: c.fly.y, z: c.fly.z, to: c.fly.id }));
 
 /** 把比賽狀態轉成 3D 繪圖用的統一格式（主畫面直接用） */
-export function viewFromRace(race) {
+/**
+ * @param {object} race
+ * @param {{rockets?: Set<number>}} [extra] rockets：正在用火箭衝刺的車 id（比賽規則裡分不出火箭與加速帶，由主畫面依 use 事件記下來）
+ */
+export function viewFromRace(race, { rockets } = {}) {
   return {
     time: race.time,
     phase: race.phase,
@@ -40,6 +44,7 @@ export function viewFromRace(race) {
       speed: k.speed,
       boost: k.boostTime > 0,
       boostKind: boostKind(k, race.cfg),
+      rocket: k.boostTime > 0 && !!rockets?.has(k.id),
       shield: k.shieldTime > 0,
       finished: k.finished,
       connected: k.connected || k.bot,
@@ -59,8 +64,12 @@ export function viewFromRace(race) {
   };
 }
 
-/** 壓縮成小小的 JSON，一秒送好幾十次給手機 */
-export function encodeSnapshot(race) {
+/**
+ * 壓縮成小小的 JSON，一秒送好幾十次給手機；旗標 8192 是火箭（舊的快照沒有這一位，解出來就是 false）
+ * @param {object} race
+ * @param {{rockets?: Set<number>}} [extra] 同 viewFromRace
+ */
+export function encodeSnapshot(race, { rockets } = {}) {
   return {
     kind: 'snap',
     t: r3(race.time),
@@ -75,7 +84,8 @@ export function encodeSnapshot(race) {
         (k.waveTime > 0 ? 128 : 0) |
         (k.spinTime > 0 ? 256 : 0) |
         (k.offroad ? 2048 : 0) |
-        (boostKind(k, race.cfg) === 'big' ? 4096 : 0);
+        (boostKind(k, race.cfg) === 'big' ? 4096 : 0) |
+        (k.boostTime > 0 && rockets?.has(k.id) ? 8192 : 0);
       return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), r1(k.magnetTime)];
     }),
     b: bitsOf(race.boxes),
@@ -97,6 +107,7 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     speed: a[5],
     boost: !!(a[6] & 1),
     boostKind: a[6] & 4096 ? 'big' : 'mini',
+    rocket: !!(a[6] & 8192),
     shield: !!(a[6] & 2),
     finished: !!(a[6] & 4),
     connected: !!(a[6] & 8),

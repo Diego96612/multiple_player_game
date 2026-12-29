@@ -110,6 +110,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let endTimer = null;
   const toasts = [];
   const humanIds = new Set(players.map((p) => p.id));
+  const rockets = new Set(); // 正在用火箭衝刺的車（快照與畫面用，不影響規則）
 
   function toast(text, color) {
     toasts.unshift({ text, color, life: 2.5 });
@@ -167,6 +168,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
           sfx.hit();
           break;
         case 'item':
+          world?.act(e.id, 'got'); // 輪盤停下：人偶舉一下右手
           if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 40 });
           sfx.item();
           break;
@@ -196,7 +198,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
           break;
         }
         case 'use':
-          world?.used(e.id, e.item); // 拿在手上的道具模型（火箭要靠這個，快照裡分不出是火箭還是加速帶）
+          world?.used(e.id, e.item); // 拿在手上的道具模型與人偶的動作
+          if (e.item === 'rocket') rockets.add(e.id); // 快照裡標出火箭，手機才看得到車尾的火箭
           if (e.item === 'turtle') toast(`${nameOf(e.id)} 丟出烏龜殼`, '#7be07b');
           else if (e.item === 'banana') toast(`${nameOf(e.id)} 丟了香蕉皮`, '#ffd93b');
           else if (e.item === 'drum') {
@@ -236,7 +239,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let snapTimer = 0;
   function drawSplit(view, time, dt) {
     const layout = splitLayout(humanOrder.length, view.w, view.h);
-    world.update(viewFromRace(race), time);
+    world.update(viewFromRace(race, { rockets }), time);
     humanOrder.forEach((id, i) => {
       const cell = layout.cells[i];
       const k = getKart(race, id);
@@ -291,7 +294,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       snapTimer -= dt;
       if (snapTimer <= 0) {
         snapTimer = 1 / 30;
-        send('all', encodeSnapshot(race));
+        for (const id of rockets) if (!(getKart(race, id)?.boostTime > 0)) rockets.delete(id);
+        send('all', encodeSnapshot(race, { rockets }));
       }
     }
     if (race.ended && !endTimer) {

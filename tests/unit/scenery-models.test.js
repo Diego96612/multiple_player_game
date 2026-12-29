@@ -689,10 +689,12 @@ const SHARED_PIVOTS = {
   eyes: [2.8, 21.2, 0],
   'eyes-dizzy': [2.8, 21.2, 0],
 };
-// 每個角色的零件、背後的道具（樞紐點是道具的外框中心）、頭往後的範圍（悟空的毛比較長）
+// 每個角色的零件、背後的道具（樞紐點是道具的外框中心）、頭往後與往前的範圍（悟空的毛比較長，人臉比豬鼻、雷公嘴平）
 const PILOTS = {
-  monkey: { name: '孫悟空', pivots: { ...SHARED_PIVOTS, tail: [-7.2, 9.6, 0], staff: [-9.4, 18.0, 0.25] }, prop: 'staff', headBack: -9 },
-  pig: { name: '豬八戒', pivots: { ...SHARED_PIVOTS, rake: [-9.95, 18.95, 1.94] }, prop: 'rake', headBack: -8 },
+  monkey: { name: '孫悟空', pivots: { ...SHARED_PIVOTS, tail: [-7.2, 9.6, 0], staff: [-9.4, 18.0, 0.25] }, prop: 'staff', headBack: -9, headFront: 3.5 },
+  pig: { name: '豬八戒', pivots: { ...SHARED_PIVOTS, rake: [-10.03, 20.15, 2.52] }, prop: 'rake', headBack: -8, headFront: 3.5 },
+  friar: { name: '沙悟淨', pivots: { ...SHARED_PIVOTS, spade: [-9.7, 18.0, 0.25] }, prop: 'spade', headBack: -8, headFront: 3.0, eyesFront: 1.3 },
+  monk: { name: '唐三藏', pivots: { ...SHARED_PIVOTS, khakkhara: [-9.7, 20.0, 2.15] }, prop: 'khakkhara', headBack: -8, headFront: 2.8, eyesFront: 1.3 },
 };
 const PILOT_KEYS = ['skin', 'fur', 'cloth', 'lacquer', 'gold', 'eye', 'glow'];
 
@@ -732,6 +734,13 @@ test('賽車手：零件齊全（精細版與手機版），可以單獨下載',
   assert.deepEqual(pilotPart('pilot-pig-head').keys.sort(), ['cloth', 'fur', 'skin']);
   assert.deepEqual(pilotPart('pilot-pig-rake').keys.sort(), ['cloth', 'gold']);
   assert.ok(pilotPart('pilot-pig-body').keys.includes('lacquer'));
+  // 悟淨：有鬍子（毛）和念珠，寶杖是紅漆杖身加鐵頭；三藏：毗盧帽有金邊、袈裟有金色格線，錫杖是金色杖頭
+  assert.ok(pilotPart('pilot-friar-head').keys.includes('fur'));
+  assert.ok(pilotPart('pilot-friar-body').keys.includes('lacquer'));
+  assert.deepEqual(pilotPart('pilot-friar-spade').keys.sort(), ['gold', 'lacquer']);
+  assert.ok(pilotPart('pilot-monk-head').keys.includes('gold'));
+  assert.ok(pilotPart('pilot-monk-body').keys.includes('gold'));
+  assert.deepEqual(pilotPart('pilot-monk-khakkhara').keys.sort(), ['gold', 'lacquer']);
 });
 
 test('賽車手：每個角色面數在上限內（精細版全身 12,000、手機版 1,200，兩組眼睛都算），檔案 1.5 MB 以內', async () => {
@@ -766,7 +775,7 @@ test('賽車手：樞紐點合理、手握方向盤、背後的道具在背後�
       // 頭：脖子的樞紐在頭的下緣附近，頭心約在 y=21.6，臉朝 +x
       const head = part('head');
       assert.ok(Math.abs(head.box.min.y - pivot('head').y) < 1.5, `${tag}頭的下緣 ${head.box.min.y.toFixed(1)} 離脖子樞紐太遠`);
-      assert.ok(head.box.max.x > 3.5 && head.box.min.x < spec.headBack, `${tag}頭前後範圍不對`);
+      assert.ok(head.box.max.x > spec.headFront && head.box.min.x < spec.headBack, `${tag}頭前後範圍不對`);
       assert.ok(head.box.max.y > 27 && head.box.max.y < 32, `${tag}頭高度不對：${head.box.max.y.toFixed(1)}`);
       // 身體：骨盆樞紐在身體裡，坐面不低於座椅（y≈7）太多
       const body = part('body');
@@ -792,7 +801,7 @@ test('賽車手：樞紐點合理、手握方向盤、背後的道具在背後�
         const c = eyes.box.getCenter(new THREE.Vector3());
         assert.ok(Math.abs(c.z) < 0.3, `${tag} ${n} 左右不對稱`);
         assert.ok(c.distanceTo(pivot(n)) < 1.2, `${tag} ${n} 的中心 (${c.x.toFixed(1)}, ${c.y.toFixed(1)}) 離樞紐太遠`);
-        assert.ok(eyes.box.min.x > 1.5, `${tag} ${n} 應該在臉的正面`);
+        assert.ok(eyes.box.min.x > (spec.eyesFront ?? 1.5), `${tag} ${n} 應該在臉的正面（最後面在 x=${eyes.box.min.x.toFixed(2)}）`);
       }
     }
   }
@@ -802,10 +811,12 @@ test('賽車手：樞紐點合理、手握方向盤、背後的道具在背後�
     assert.ok(near(tail.pts, new THREE.Vector3(...PILOTS.monkey.pivots.tail)) < 1.5, `尾巴${suffix}的根部離樞紐太遠`);
     assert.ok(tail.box.max.y > 25 && tail.box.min.x < -11, `尾巴${suffix}沒有從椅背後翹起`);
   }
-  // 八戒的釘耙：耙頭高過頭頂，從車後看得到；九根耙齒在耙頭那一端
+  // 八戒的釘耙、悟淨的月牙、三藏的錫杖頭都要高過頭頂（三藏是帽頂），從車後看得到
   for (const suffix of ['', '-low']) {
-    const rake = pilotPart(`pilot-pig-rake${suffix}`);
-    const head = pilotPart(`pilot-pig-head${suffix}`);
-    assert.ok(rake.box.max.y > head.box.max.y + 1.5, `釘耙${suffix}的耙頭要高過頭頂`);
+    for (const [who, prop] of [['pig', 'rake'], ['friar', 'spade'], ['monk', 'khakkhara']]) {
+      const top = pilotPart(`pilot-${who}-${prop}${suffix}`).box.max.y;
+      const head = pilotPart(`pilot-${who}-head${suffix}`).box.max.y;
+      assert.ok(top > head + 1.5, `${PILOTS[who].name}${suffix}的${prop}要高過頭頂（${top.toFixed(1)}，頭 ${head.toFixed(1)}）`);
+    }
   }
 });

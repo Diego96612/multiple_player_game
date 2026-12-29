@@ -6,6 +6,7 @@ import { calipers, TYRES, wheelParts } from './car-wheels.js';
 import { ENGINES, exhaust } from './car-engines.js';
 import { forgedGeometry } from './forged.js';
 import { metalLowMaterial, metalMaterial } from './car-metal.js';
+import { pilotModelsError, sceneryKit } from './scenery-models.js';
 
 // 同一組配備和畫質共用幾何；dispose 只會釋放顯示卡上的副本，下次畫會自動重傳
 // 快取有上限（最久沒用的先丟），選車時怎麼換記憶體都不會一直長；輪子只有 6 種，另外快取
@@ -311,14 +312,354 @@ const CHARS = {
   },
 };
 
+
+// ---------- Blender 人偶（models/pilots.bin，tools/blender/pilots.py） ----------
+/**
+ * 角色 id → pilots.bin 的零件前綴與道具零件；零件還沒進檔的角色自動改畫上面 CHARS 的拼貼造型
+ * （不凍結：測試會暫時換成不存在的前綴，檢查缺零件時會退回）
+ */
+export const PILOTS = {
+  monkey: { prefix: 'monkey', prop: 'staff' },
+  pig: { prefix: 'pig', prop: 'rake' },
+  sand: { prefix: 'friar', prop: 'spade' },
+  monk: { prefix: 'monk', prop: 'khakkhara' },
+};
+/** 骨頭（樞紐群組）的順序與上一層；tail 只有悟空有，沒有的角色這根骨頭不帶任何頂點 */
+const BONES = ['body', 'head', 'arm-l', 'arm-r', 'prop', 'tail', 'eyes', 'eyes-dizzy'];
+const PARENT = { head: 'body', 'arm-l': 'body', 'arm-r': 'body', prop: 'body', tail: 'body', eyes: 'head', 'eyes-dizzy': 'head' };
+/** 樞紐點（pilots.py 檔頭，sitter 座標）；道具與眼睛各角色不同，用零件外框中心 */
+const PIVOT = {
+  body: [-4.2, 9, 0], head: [-3.1, 16.6, 0], 'arm-l': [-3.7, 16, -4.3], 'arm-r': [-3.7, 16, 4.3], tail: [-7.2, 9.6, 0],
+};
+/** 材質鍵的質感：[粗糙度, 金屬度, 自發光]，跟車子零件一樣寫在頂點上，整個人偶一個網格、一次畫完 */
+const PILOT_SURFACES = {
+  skin: [0.55, 0, 0], fur: [0.8, 0, 0], cloth: [0.85, 0, 0], lacquer: [0.35, 0.05, 0],
+  gold: [0.3, 0.9, 0], eye: [0.15, 0, 0], glow: [1, 0, 1],
+};
+/**
+ * 人偶坐進座艙：先照 sitter 的 seated()，再以握方向盤的拳心為中心縮小（手還是握在方向盤上），
+ * Blender 人偶的頭比拼貼版大，不縮的話頭會高出擋風玻璃太多
+ */
+export const PILOT_FIT = Object.freeze({ scale: 0.84, about: [3.9, 14.6, 0], shift: [0, 0, 0] });
+const pilotCache = new Map();
+/** 拿磁力繩時右手舉起的角度（繞 z，弧度） */
+export const PILOT_RAISE = 1.05;
+
+function pilotMatrix(THREE) {
+  const [ax, ay, az] = PILOT_FIT.about;
+  const [sx, sy, sz] = PILOT_FIT.shift;
+  return seated(THREE)
+    .multiply(new THREE.Matrix4().makeTranslation(ax + sx, ay + sy, az + sz))
+    .multiply(new THREE.Matrix4().makeScale(PILOT_FIT.scale, PILOT_FIT.scale, PILOT_FIT.scale))
+    .multiply(new THREE.Matrix4().makeTranslation(-ax, -ay, -az));
+}
+
+/**
+ * 一個角色的人偶幾何（同角色、同畫質的每台車共用）：全部零件合成一個蒙皮網格，每個頂點只綁一根骨頭，
+ * 頭、手、道具、尾巴、眼睛就能各自繞樞紐轉，繪圖呼叫只有一個。零件不齊或檔案沒載到回傳 null。
+ */
+export function pilotGeometry(THREE, char, low) {
+  const spec = PILOTS[char];
+  if (!spec || pilotModelsError()) return null;
+  const id = `${spec.prefix}|${spec.prop}|${low}`;
+  if (pilotCache.has(id)) return pilotCache.get(id);
+  const kits = {};
+  for (const bone of BONES) {
+    const part = bone === 'prop' ? spec.prop : bone;
+    const kit = sceneryKit(THREE, `pilot-${spec.prefix}-${part}${low ? '-low' : ''}`);
+    if (!kit && bone !== 'tail') return null; // 還沒做好的角色：先不快取，零件一進檔下次建車就會用到
+    if (kit) kits[bone] = kit.geometries();
+  }
+  const xf = pilotMatrix(THREE);
+  const box = new THREE.Box3();
+  const pivots = {};
+  for (const bone of BONES) {
+    let at = PIVOT[bone];
+    if (!at && kits[bone]) {
+      box.makeEmpty();
+      for (const g of Object.values(kits[bone])) {
+        if (!g.boundingBox) g.computeBoundingBox();
+        box.union(g.boundingBox);
+      }
+      const c = box.getCenter(new THREE.Vector3());
+      at = [c.x, c.y, bone.startsWith('eyes') ? 0 : c.z];
+    }
+    pivots[bone] = new THREE.Vector3(...(at ?? PIVOT.body)).applyMatrix4(xf);
+  }
+  // 兩組眼睛共用同一個樞紐，換眼睛時位置才不會跳
+  pivots['eyes-dizzy'].copy(pivots.eyes);
+  let count = 0;
+  let tris = 0;
+  for (const parts of Object.values(kits)) {
+    for (const g of Object.values(parts)) {
+      count += g.attributes.position.count;
+      tris += g.index.count;
+    }
+  }
+  const pos = new Float32Array(count * 3);
+  const nor = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const surface = new Float32Array(count * (low ? 1 : 3));
+  const skinIndex = new Uint16Array(count * 4);
+  const skinWeight = new Float32Array(count * 4);
+  const index = new Uint32Array(tris);
+  const v = new THREE.Vector3();
+  let at = 0;
+  let ia = 0;
+  BONES.forEach((bone, b) => {
+    for (const [key, g] of Object.entries(kits[bone] ?? {})) {
+      const n = g.attributes.position.count;
+      const [rough, metal, glow] = PILOT_SURFACES[key] ?? PILOT_SURFACES.cloth;
+      const p = g.attributes.position;
+      for (let i = 0; i < n; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(xf);
+        pos.set([v.x, v.y, v.z], (at + i) * 3);
+        if (low) surface[at + i] = glow;
+        else surface.set([rough, metal, glow], (at + i) * 3);
+        skinIndex[(at + i) * 4] = b;
+        skinWeight[(at + i) * 4] = 1;
+      }
+      nor.set(g.attributes.normal.array, at * 3); // 只有平移與等比縮放，法線不用轉
+      col.set(g.attributes.color.array, at * 3);
+      const src = g.index.array;
+      for (let i = 0; i < src.length; i++) index[ia + i] = src[i] + at;
+      ia += src.length;
+      at += n;
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (low) geo.setAttribute('glow', new THREE.BufferAttribute(surface, 1));
+  else geo.setAttribute('surface', new THREE.BufferAttribute(surface, 3));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  geo.name = `pilot-${spec.prefix}${low ? '-low' : ''}`;
+  geo.userData.shared = true; // 各車共用：丟掉一台車時不可以 dispose
+  // 骨頭的反矩陣（各車共用，唯讀）：休息姿勢沒有旋轉，就是往回平移樞紐點
+  const inverses = BONES.map((bone) => new THREE.Matrix4().makeTranslation(-pivots[bone].x, -pivots[bone].y, -pivots[bone].z));
+  // 右手拳心（拿磁力繩的位置），換算成 arm-r 骨頭裡的座標
+  const handR = new THREE.Vector3(3.9, 14.6, 2.9).applyMatrix4(xf).sub(pivots['arm-r']);
+  const handL = new THREE.Vector3(3.9, 14.6, -2.9).applyMatrix4(xf).sub(pivots['arm-l']);
+  const found = { geometry: geo, pivots, inverses, handR, handL, hasTail: !!kits.tail };
+  pilotCache.set(id, found);
+  return found;
+}
+
+/** 一台車的人偶：共用幾何＋自己的骨頭（樞紐群組），放在 userData.pilot 給動畫用 */
+function pilotMesh(THREE, shared, material) {
+  const bones = {};
+  for (const name of BONES) {
+    const bone = new THREE.Bone();
+    bone.name = `pilot-${name}`;
+    bones[name] = bone;
+  }
+  for (const name of BONES) {
+    const up = PARENT[name];
+    const at = shared.pivots[name].clone();
+    if (up) {
+      at.sub(shared.pivots[up]);
+      bones[up].add(bones[name]);
+    }
+    bones[name].position.copy(at);
+    bones[name].userData.rest = at.clone();
+  }
+  bones['eyes-dizzy'].scale.setScalar(0); // 平常是睜眼，暈眩時才換螺旋眼
+  const mesh = new THREE.SkinnedMesh(shared.geometry, material);
+  mesh.name = 'kart-pilot';
+  mesh.add(bones.body);
+  mesh.bind(new THREE.Skeleton(BONES.map((n) => bones[n]), shared.inverses), new THREE.Matrix4());
+  // 外框用休息姿勢的外框放大一點（頭擺動、道具揮動都還在裡面），不用每台車逐點算蒙皮
+  mesh.boundingSphere = shared.geometry.boundingSphere.clone();
+  mesh.boundingSphere.radius += 3;
+  mesh.boundingBox = shared.geometry.boundingBox.clone().expandByScalar(3);
+  return {
+    mesh, bones, head: bones.head, armL: bones['arm-l'], armR: bones['arm-r'], prop: bones.prop, tail: shared.hasTail ? bones.tail : null, eyes: bones.eyes, eyesDizzy: bones['eyes-dizzy'],
+    handR: shared.handR.clone(), handL: shared.handL.clone(), dizzy: false, pose: null, lift: 0, blink: Math.random() * 4,
+    action: null, actionAt: null,
+  };
+}
+
+
+// ---------- 人偶的道具動作（純函式，方便測試） ----------
+/**
+ * 每個動作的長度（秒）與關鍵影格：[時間比例 0～1, { armR, armL, head, body: 各骨頭的 [x, y, z] 旋轉（弧度，疊在平常姿勢上）}]
+ * 手臂骨頭：繞 z 正的是往上舉、繞 y 正的是往左（-z）掃、繞 x 正的是往外翻；身體繞 z 正的是往後仰、繞 y 是扭腰
+ * 第一格與最後一格都是 0（從方向盤出發、回到方向盤）；中間先有反方向的預備動作，最後有一點回彈
+ */
+export const PILOT_ACTIONS = Object.freeze({
+  // 丟烏龜殼：右手收到左肩，再往右前方甩出去（像丟手裡劍），扭腰跟著甩
+  turtle: { time: 0.62, keys: [
+    [0.14, { armR: [0, -0.15, 0.12] }],
+    [0.32, { armR: [-0.3, 1.25, 0.85], body: [0, 0.24, 0], head: [0, 0.12, 0] }],
+    [0.46, { armR: [0.45, -0.55, 0.8], body: [0, -0.18, 0], head: [0, -0.08, 0] }],
+    [0.62, { armR: [0.55, -0.85, 0.6], body: [0, -0.24, 0], head: [0, -0.1, 0] }],
+    [0.82, { armR: [0, 0.08, -0.05], body: [0, 0.04, 0] }],
+  ] },
+  // 丟香蕉皮：右手往下沉一下，再舉過肩膀往後拋，頭跟著回頭看
+  banana: { time: 0.7, keys: [
+    [0.14, { armR: [0, 0, -0.15] }],
+    [0.4, { armR: [0.45, 0, 2.15], head: [0.04, -0.5, 0.04], body: [0.04, -0.1, 0] }],
+    [0.55, { armR: [0.55, 0, 2.7], head: [0.05, -0.68, 0.06], body: [0.05, -0.14, 0] }],
+    [0.76, { armR: [0.2, 0, 0.45], head: [0, -0.3, 0] }],
+    [0.9, { armR: [0, 0, -0.08], head: [0, 0.05, 0] }],
+  ] },
+  // 敲鼓：雙手拿鼓棒舉高、敲下去，連敲兩下，最後回彈
+  drum: { time: 0.8, keys: [
+    [0.15, { armR: [0, 0, 0.95], armL: [0, 0, 0.95], body: [0, 0, 0.06] }],
+    [0.2, { armR: [0, 0, -0.06], armL: [0, 0, -0.06], body: [0, 0, -0.05] }],
+    [0.36, { armR: [0, 0, 0.75], armL: [0, 0, 0.75], body: [0, 0, 0.04] }],
+    [0.5, { armR: [0, 0, -0.06], armL: [0, 0, -0.06], body: [0, 0, -0.05] }],
+    [0.66, { armR: [0, 0, 0.18], armL: [0, 0, 0.18] }],
+    [0.84, { armR: [0, 0, -0.03], armL: [0, 0, -0.03] }],
+  ] },
+  // 火箭：先往前一縮，雙手抓緊方向盤、身體往後仰，最後往前回彈
+  rocket: { time: 0.9, keys: [
+    [0.1, { body: [0, 0, -0.07], head: [0, 0, -0.04] }],
+    [0.3, { body: [0, 0, 0.3], head: [0, 0, -0.14], armR: [0, 0.08, -0.12], armL: [0, -0.08, -0.12] }],
+    [0.7, { body: [0, 0, 0.24], head: [0, 0, -0.1], armR: [0, 0.08, -0.1], armL: [0, -0.08, -0.1] }],
+    [0.86, { body: [0, 0, -0.05], head: [0, 0, 0.03] }],
+  ] },
+  // 護盾：右手往下一沉，再往上一舉
+  shield: { time: 0.6, keys: [
+    [0.15, { armR: [0, 0, -0.14] }],
+    [0.45, { armR: [0.7, 0, 1.8], head: [0, 0, 0.1] }],
+    [0.65, { armR: [0.65, 0, 1.7], head: [0, 0, 0.08] }],
+    [0.86, { armR: [0, 0, -0.07] }],
+  ] },
+  // 拿到道具（輪盤停下）：右手稍微舉一下
+  got: { time: 0.45, keys: [
+    [0.15, { armR: [0, 0, -0.08] }],
+    [0.42, { armR: [0.12, 0, 0.75], head: [0, 0, 0.05] }],
+    [0.62, { armR: [0.12, 0, 0.66] }],
+    [0.84, { armR: [0, 0, -0.05] }],
+  ] },
+  // 完賽歡呼：右手高舉，左右揮兩下
+  cheer: { time: 0.9, keys: [
+    [0.12, { armR: [0, 0, -0.12], body: [0, 0, -0.04] }],
+    [0.3, { armR: [1.0, 0, 1.8], head: [0.06, -0.15, 0.12], body: [0, 0, 0.06] }],
+    [0.44, { armR: [0.45, 0, 1.85], head: [0.06, -0.15, 0.12], body: [0, 0, 0.06] }],
+    [0.58, { armR: [1.0, 0, 1.8], head: [0.06, -0.15, 0.12], body: [0, 0, 0.06] }],
+    [0.72, { armR: [0.5, 0, 1.75], head: [0.04, -0.1, 0.08], body: [0, 0, 0.04] }],
+    [0.88, { armR: [0, 0, -0.06], body: [0, 0, -0.02] }],
+  ] },
+});
+/** 龜殼出手（手甩過身體正前方）的時間；這之前畫面上先不畫剛丟出的龜殼 */
+export const TURTLE_RELEASE = 0.62 * 0.41;
+/** 鼓棒落在鼓面上的時間（秒，從動作開始算）：鼓面在這時候震動、震波從這時候開始擴散 */
+export const DRUM_HITS = Object.freeze([0.8 * 0.2, 0.8 * 0.5]);
+const POSE_BONES = ['armR', 'armL', 'head', 'body'];
+const ZERO = [0, 0, 0];
+const ease = (x) => x * x * (3 - 2 * x);
+
+/**
+ * 動作開始 t 秒時各骨頭的旋轉（疊在平常姿勢上）；動作結束（或不認得的動作）回傳 null
+ * @param {string} name PILOT_ACTIONS 的名稱
+ * @param {number} t 秒
+ * @returns {{armR:number[], armL:number[], head:number[], body:number[]}|null}
+ */
+export function pilotAction(name, t) {
+  const a = PILOT_ACTIONS[name];
+  if (!a || !(t >= 0) || t >= a.time) return null;
+  const keys = [[0, {}], ...a.keys, [1, {}]];
+  const x = t / a.time;
+  let i = 0;
+  while (keys[i + 1][0] < x) i++;
+  const [t0, p0] = keys[i];
+  const [t1, p1] = keys[i + 1];
+  const k = ease((x - t0) / (t1 - t0));
+  const out = {};
+  for (const b of POSE_BONES) {
+    const from = p0[b] ?? ZERO;
+    const to = p1[b] ?? ZERO;
+    out[b] = from.map((v, j) => v + (to[j] - v) * k);
+  }
+  return out;
+}
+
+/**
+ * 讓人偶做一個道具動作（下一次 animatePilot 開始算時間）；暈眩中不做，同一個動作剛開始時重複呼叫不會重來
+ * @returns {boolean} 有沒有開始
+ */
+export function startPilotAction(root, name, time = null) {
+  const p = root?.userData.pilot;
+  if (!p || p.dizzy || !PILOT_ACTIONS[name]) return false;
+  if (p.action === name && (p.actionAt == null || time == null || time - p.actionAt < 0.5)) return false;
+  p.action = name;
+  p.actionAt = time;
+  return true;
+}
+
+/** 人偶目前的動作與已經做了幾秒；沒有動作回傳 null */
+export function pilotActionTime(root, time) {
+  const p = root?.userData.pilot;
+  if (!p?.action) return null;
+  return { name: p.action, t: p.actionAt == null ? 0 : time - p.actionAt }; // 剛開始、還沒動過的算 0 秒
+}
+
+/**
+ * 人偶的動作（每幀呼叫）：轉彎時頭轉向彎心、身體往彎內靠（跟前輪的 steer 同步），偶爾眨眼；
+ * 暈眩時換成螺旋眼、頭搖晃打圈（打斷道具動作）；pilot.pose 是 'magnet' 時右手舉高拿磁力繩；
+ * startPilotAction 開始的道具動作疊在最上面
+ * @param {any} root buildKart 回傳的車
+ * @param {boolean} dizzy 是否暈眩中
+ * @param {number} time 秒
+ */
+export function animatePilot(root, dizzy, time) {
+  const p = root.userData.pilot;
+  if (!p) return;
+  const s = root.userData.steer || 0;
+  p.dizzy = !!dizzy;
+  p.eyes.scale.setScalar(dizzy ? 0 : 1);
+  p.eyesDizzy.scale.setScalar(dizzy ? 1 : 0);
+  if (dizzy) {
+    const a = time * 9;
+    p.head.rotation.set(Math.sin(a) * 0.17, Math.sin(time * 4.5) * 0.22, Math.cos(a) * 0.13);
+    p.bones.body.rotation.set(Math.sin(a) * 0.04, 0, 0);
+  } else {
+    // 前輪的轉向是繞 y 轉 -steer，頭跟著同方向看、身體往同一邊靠
+    p.head.rotation.set(s * 0.06, -s * 0.34, 0);
+    p.bones.body.rotation.set(s * 0.07, 0, 0);
+    // 眨眼：每 4 秒左右一次，眼睛沿 y 壓扁 0.12 秒
+    const t = (time + p.blink) % 4.1;
+    if (t < 0.12) p.eyes.scale.set(1, 0.12, 1);
+  }
+  // 手臂抵銷身體的傾斜，拳頭留在方向盤上；拿磁力繩時右手繞肩膀往上舉（慢慢舉起、慢慢放下）
+  const dt = Math.max(0, Math.min(0.1, time - (p.time ?? time)));
+  p.time = time;
+  p.lift += ((p.pose === 'magnet' ? PILOT_RAISE : 0) - p.lift) * Math.min(1, dt * 10);
+  p.armL.rotation.set(-p.bones.body.rotation.x, 0, 0);
+  p.armR.rotation.set(-p.bones.body.rotation.x, 0, p.lift);
+  // 道具動作疊在上面；暈眩會立刻打斷
+  if (dizzy) p.action = null;
+  if (p.action) {
+    p.actionAt ??= time;
+    const pose = pilotAction(p.action, time - p.actionAt);
+    if (!pose) p.action = null;
+    else {
+      for (const [bone, name] of [[p.armR, 'armR'], [p.armL, 'armL'], [p.head, 'head'], [p.bones.body, 'body']]) {
+        const [x, y, z] = pose[name];
+        bone.rotation.x += x;
+        bone.rotation.y += y;
+        bone.rotation.z += z;
+      }
+    }
+  }
+  if (p.tail) p.tail.rotation.set(Math.sin(time * 2.3) * 0.12, 0, 0);
+}
+
 /** 引擎的代表色（模型裡「烤漆」材質的部分用這個顏色） */
 const ENGINE_ACCENT = { v8: 0xd02a20, v10: 0xc43a2a, turbo: 0xb9753a, hybrid: 0x1f4fa8 };
 
 /** 零件的幾何：排氣＋卡鉗＋角色，手機版再加引擎（車身是鑄造的，另外一個網格） */
-function geometriesFor(THREE, loadout, low) {
+function geometriesFor(THREE, loadout, low, pilot) {
   const kind = low ? 'low' : 'high';
   const store = cache[kind];
-  const key = `${loadout.char}|${loadout.body}|${loadout.engine}|${loadout.tyre}`;
+  const key = `${pilot ? 'pilot' : loadout.char}|${loadout.body}|${loadout.engine}|${loadout.tyre}`;
   let found = store.get(key);
   if (found) {
     store.delete(key); // 移到最後面，代表最近用過
@@ -332,7 +673,7 @@ function geometriesFor(THREE, loadout, low) {
   calipers(detail, loadout.tyre);
   detail.kind = 'fabric';
   detail.xf = seated(THREE);
-  CHARS[loadout.char](detail);
+  if (!pilot) CHARS[loadout.char](detail); // 有 Blender 人偶就不拼舊造型
   found = detail.build();
   store.set(key, found);
   while (store.size > CACHE_LIMIT[kind]) {
@@ -594,7 +935,8 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   const low = quality === 'low';
   const clean = cleanLoadout(loadout);
   const car = BODIES[clean.body];
-  const detailGeo = geometriesFor(THREE, clean, low);
+  const pilotGeo = pilotGeometry(THREE, clean.char, low);
+  const detailGeo = geometriesFor(THREE, clean, low, !!pilotGeo);
   // 火焰對準排氣口：中央排氣一道、左右排氣各一道（成對的尾管取中間）
   const tips = car.exhaust.tips;
   const zs = car.exhaust.center ? [0] : [-1, 1].map((s) => {
@@ -624,6 +966,9 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
     : new THREE.InstancedMesh(forgedGeometry(THREE, quality, `tyre-${clean.tyre}`), metalMaterial(THREE, 0x1c1c1f), 4);
   wheels.name = 'kart-wheels';
   body.add(paintMesh, detailMesh, wheels);
+  // 人偶：一個蒙皮網格（幾何各車共用），頭、手、道具、尾巴、眼睛是骨頭，放在 userData.pilot
+  const pilot = pilotGeo ? pilotMesh(THREE, pilotGeo, solid) : null;
+  if (pilot) body.add(pilot.mesh);
   // 精細版：一體鍛造的輪圈（四輪共用、跟著輪胎轉）和鑄鐵鑄鋁引擎
   let rims = null;
   if (!low) {
@@ -668,7 +1013,7 @@ export function buildKart(THREE, { color = '#ffffff', loadout, quality = 'high',
   root.add(shield);
 
   root.userData = {
-    THREE, shadow, body, flame, shield, paint, wheels, rims, tyre: clean.tyre, spin: 0, steer: 0, height: 34,
+    THREE, shadow, body, flame, shield, paint, wheels, rims, pilot, tyre: clean.tyre, spin: 0, steer: 0, height: 34,
     exhaust: tips.map(([x, y, z]) => ({ x, y, z })),
   };
   placeWheels(root);

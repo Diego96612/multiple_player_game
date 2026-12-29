@@ -359,6 +359,10 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         #include <colorspace_fragment>
         // 地平線附近換成霧色：uHaze 和場景的霧用同一個值（直接畫到畫布時是色調映射後的 sRGB，走 HDR 時是線性色）
         gl_FragColor.rgb = mix( uHaze, gl_FragColor.rgb, smoothstep( 0.0, 0.17, dir.y ) );
+        // 極輕微的抖動（約半個色階的三角分佈雜訊），把漸層的色階斷層打散
+        float dn = fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+        float dn2 = fract( sin( dot( gl_FragCoord.xy + 17.0, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+        gl_FragColor.rgb += ( dn + dn2 - 1.0 ) / 255.0;
       }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 20), mat);
