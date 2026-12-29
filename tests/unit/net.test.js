@@ -27,12 +27,13 @@ test('快照編碼再解碼，位置、角度、狀態都還原得回來', () =>
   race.boxes[1].active = false;
   a.z = 33.33;
   a.hop = 12.5;
-  Object.assign(a, { slipTime: 1, waveTime: 0.2, pull: { id: 2, time: 1 } });
-  Object.assign(b, { cloakTime: 1, stormTime: 1 });
-  c.pilotTime = 1;
+  Object.assign(a, { waveTime: 0.2, magnetTime: 3.456 });
   race.coins[3].active = false;
-  race.traps.push({ x: 100.123, y: 200.456, owner: 1, age: 0 }, { kind: 'frost', x: 5, y: 6, z: 7, owner: 1, age: 0 });
-  race.orbs.push({ x: 300, y: 400, angle: 0, owner: 1, target: null, age: 0 }, { kind: 'comet', x: 1, y: 2, z: 3 });
+  race.coins[5].active = false;
+  race.coins[5].fly = { id: 1, x: 12.34, y: 56.78, z: 9.1 };
+  race.traps.push({ kind: 'banana', x: 100.123, y: 200.456, owner: 1, age: 0 }, { kind: 'banana', x: 5, y: 6, z: 7, owner: 1, age: 0 });
+  race.orbs.push({ kind: 'turtle', x: 300, y: 400, angle: 0, owner: 1, age: 0 }, { kind: 'turtle', x: 1, y: 2, z: 3 });
+  b.spinTime = 0.5;
 
   const msg = encodeSnapshot(race);
   assert.equal(msg.kind, 'snap');
@@ -54,15 +55,24 @@ test('快照編碼再解碼，位置、角度、狀態都還原得回來', () =>
   assert.equal(view.boxes.length, race.boxes.length);
   assert.equal(view.boxes[1].active, false);
   assert.equal(view.boxes[0].active, true);
-  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5, z: 0, kind: 'gum' }, { x: 5, y: 6, z: 7, kind: 'frost' }]);
-  assert.deepEqual(view.orbs, [{ x: 300, y: 400, z: 0, kind: 'orb' }, { x: 1, y: 2, z: 3, kind: 'comet' }]);
+  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5, z: 0, kind: 'banana' }, { x: 5, y: 6, z: 7, kind: 'banana' }]);
+  assert.deepEqual(view.orbs, [{ x: 300, y: 400, z: 0, kind: 'turtle' }, { x: 1, y: 2, z: 3, kind: 'turtle' }]);
+  // 磁力繩：飛行中的晶片位置，還有剩餘時間
+  assert.deepEqual(view.flyCoins, [{ x: 12.3, y: 56.8, z: 9, to: 1 }]);
+  assert.equal(view.coins[5].active, false);
+  assert.equal(view.karts[0].magnet, true);
+  assert.equal(view.karts[0].magnetTime, 3.5);
+  assert.equal(view.karts[1].magnet, false);
+  assert.equal(view.karts[1].stun, true);
   // 手機解出來的特效要跟主畫面自己畫的一樣
   const own = viewFromRace(race);
-  for (const key of ['slip', 'wave', 'cloak', 'pilot', 'storm', 'pull', 'shield', 'boost', 'finished']) {
+  for (const key of ['wave', 'stun', 'magnet', 'shield', 'boost', 'finished']) {
     assert.deepEqual(view.karts.map((k) => k[key]), own.karts.map((k) => k[key]), key);
   }
   assert.deepEqual(view.coins.map((v) => v.active), race.coins.map((v) => v.active));
-  assert.deepEqual(view.boxes.map((v) => v.twin), race.boxes.map((v) => v.twin));
+  assert.equal(own.flyCoins.length, 1);
+  assert.deepEqual(view.flyCoins.map((c) => c.to), own.flyCoins.map((c) => c.to));
+  assert.ok(Math.abs(view.karts[0].magnetTime - own.karts[0].magnetTime) < 0.05);
   assert.equal(view.phase, 'race');
 });
 

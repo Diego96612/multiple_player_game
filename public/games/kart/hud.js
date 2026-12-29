@@ -2,7 +2,7 @@
 import { WORLD } from './tracks.js';
 import { standings, getKart } from './engine.js';
 import { ITEMS, ITEM_IDS } from './items.js';
-import { PAL, drawIcon, label, labelWidth, pixelate, pxPanel, pxText, pxTextWidth } from '../../pixel.js';
+import { PAL, drawArt, drawIcon, preloadArt, label, labelWidth, pixelate, pxPanel, pxText, pxTextWidth } from '../../pixel.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clip = (name, max = 8) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
@@ -153,6 +153,7 @@ function lamps(ctx, cx, y, size, lit, go) {
 }
 
 function drawCell(ctx, race, cell, k, rank, total, time) {
+  preloadArt([...ITEM_IDS, 'coin']);
   const unit = Math.min(cell.w, cell.h * 1.6);
   const d = clamp(Math.round(unit / 200), 2, 6); // 點陣字一格
   const S = d * 4 + 6; // 中文字高
@@ -183,11 +184,12 @@ function drawCell(ctx, race, cell, k, rank, total, time) {
   const full = k.coins >= race.cfg.coinMax;
   const coinW = ico + 3 * b + pxTextWidth(String(k.coins), d);
   pxPanel(ctx, coinX, top, coinW + 4 * b, plateH, { dot: b, fill: PAL.navy, hi: full ? PAL.yellow : PAL.steel });
-  drawIcon(ctx, 'coin', coinX + 2 * b, top + (plateH - ico) / 2, ico, Math.floor(time * 6));
+  drawArt(ctx, 'coin', coinX + 2 * b, top + (plateH - ico) / 2, ico, 'coin', Math.floor(time * 6));
   num(ctx, String(k.coins), coinX + 2 * b + ico + b, top + plateH / 2, d, full ? PAL.yellow : PAL.white);
 
   const boxY = top + plateH + 2 * b;
-  const box = ico + 4 * b;
+  const slot = Math.max(32, Math.round((ico * 1.75) / 8) * 8); // 道具圖放大，分割畫面最小格也要看得清楚
+  const box = slot + 4 * b;
   const rolling = !k.item && k.rolling;
   const shown = k.item ?? (rolling ? ITEM_IDS[beat % ITEM_IDS.length] : null);
   if (shown) {
@@ -199,16 +201,7 @@ function drawCell(ctx, race, cell, k, rank, total, time) {
       hi: rolling ? PAL.violet : '#fff0a8',
       lo: PAL.ink,
     });
-    drawIcon(ctx, ITEMS[shown].icon, left + 2 * b, boxY + 2 * b + (rolling && flash ? -b : 0), ico, beat >> 1);
-    if (k.item && k.count > 1) num(ctx, `×${k.count}`, left + box - 2 * b, boxY + box - 2 * b, Math.max(2, Math.round(d / 2)), PAL.yellow, 'right', 'bottom');
-  }
-  // 備用道具放在右邊的小框
-  const spare = k.spare ? ITEMS[k.spare].icon : k.item && k.rolling ? 'question' : '';
-  if (spare) {
-    const si = Math.max(16, ico - 16);
-    const sb = si + 4 * b;
-    pxPanel(ctx, left + box + 2 * b, boxY + box - sb, sb, sb, { dot: b, fill: PAL.navy, hi: PAL.steel });
-    drawIcon(ctx, spare, left + box + 4 * b, boxY + box - sb + 2 * b, si);
+    drawArt(ctx, shown, left + 2 * b, boxY + 2 * b + (rolling && flash ? -b : 0), slot, ITEMS[shown].icon, beat >> 1);
   }
 
   // 右上：圈數；跑最後一圈時外框閃爍

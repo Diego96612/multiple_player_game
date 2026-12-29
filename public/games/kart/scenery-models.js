@@ -3,7 +3,7 @@
 import { parseForged } from './forged.js';
 
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
-export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront']);
+export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items']);
 
 let meshes = null;
 let pending = null;
@@ -25,17 +25,39 @@ async function fetchScene(name) {
   return unpack(await res.arrayBuffer());
 }
 
-export function loadSceneryModels() {
-  pending ??= Promise.allSettled(SCENES.map(fetchScene)).then((list) => {
-    meshes = Object.assign({}, ...list.map((r) => r.value));
-    for (const r of list) {
-      if (r.status === 'rejected') {
-        console.warn(r.reason.message);
-        pending = null;
-      }
+/** 每個檔案各自記住下載的 Promise；成功的併進 meshes，失敗的下次呼叫會重新下載 */
+const loading = new Map();
+const failed = new Map();
+
+function loadScenes(names) {
+  return Promise.all(names.map((name) => {
+    if (!loading.has(name)) {
+      loading.set(name, fetchScene(name).then((list) => {
+        meshes = Object.assign(meshes ?? {}, list);
+        failed.delete(name);
+      }, (err) => {
+        console.warn(err.message);
+        failed.set(name, err.message);
+        loading.delete(name);
+      }));
     }
-  });
-  return pending;
+    return loading.get(name);
+  }));
+}
+
+export function loadSceneryModels() {
+  return loadScenes(SCENES);
+}
+
+/** 只下載道具模型（models/items.bin）：手機不畫場景模型，只要這一個檔 */
+export function loadItemModels() {
+  return loadScenes(['items']);
+}
+
+/** 道具模型有沒有載到；沒載到時回傳失敗原因 */
+export function itemModelsError() {
+  if (meshes && Object.keys(meshes).some((k) => k.startsWith('item-'))) return null;
+  return failed.get('items') ?? '道具模型還沒下載';
 }
 
 if (typeof window === 'undefined' && typeof process !== 'undefined' && process.versions?.node) await loadSceneryModels();

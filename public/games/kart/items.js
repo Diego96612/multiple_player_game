@@ -1,38 +1,46 @@
-// 道具清單：名稱、圖示（pixel-icons.js 裡的像素圖示名稱）、說明、可以用幾次、拿到的機率
-// global：影響全場，抽到後要隔一段時間才會再出現
+// 道具清單：名稱、圖示（pixel-icons.js 裡的像素圖示名稱）、說明、拿到的機率
 // weight = [前段班, 中段班, 後段班]，落後越多越容易拿到追趕用的道具
+// desc 裡的 {名稱} 會換成 CONFIG 的數字（見 describe），這樣改數值時說明不會對不上
 export const ITEMS = {
-  rocket: { name: '渦輪火箭', icon: 'rocket', desc: '瞬間衝刺一小段', weight: [6, 16, 12] },
-  triple: { name: '三連火箭', icon: 'triple', desc: '可以衝刺三次', count: 3, weight: [0, 6, 16] },
-  gum: { name: '泡泡糖陷阱', icon: 'gum', desc: '丟在車後，踩到的人會打轉', weight: [26, 12, 2] },
-  frost: { name: '冰霜地塊', icon: 'frost', desc: '在車後結冰，壓過去會打滑', weight: [22, 10, 2] },
-  marbles: { name: '彈力珠', icon: 'marbles', desc: '往前直射，碰到路邊會反彈，有三顆', count: 3, weight: [12, 14, 6] },
-  disc: { name: '迴旋飛盤', icon: 'disc', desc: '飛出去再飛回來，沿路都會打到人', weight: [8, 12, 6] },
-  shield: { name: '護盾泡泡', icon: 'shield', desc: '擋下一次攻擊', weight: [26, 10, 5] },
-  orb: { name: '追蹤電球', icon: 'orb', desc: '沿著賽道追前一名', weight: [5, 16, 10] },
-  drum: { name: '震波鼓', icon: 'drum', desc: '震飛身邊最近的 3 台車', weight: [5, 10, 8] },
-  spring: { name: '彈簧鞋', icon: 'spring', desc: '原地跳起來，躲開攻擊還能做特技', weight: [12, 8, 4] },
-  magnet: { name: '磁力繩', icon: 'magnet', desc: '把自己拉向前一名，對方會被拖慢', weight: [0, 12, 12] },
-  comet: { name: '彗星追兵', icon: 'comet', desc: '一路追到第一名才爆炸', global: true, weight: [0, 3, 8] },
-  cloak: { name: '極光斗篷', icon: 'cloak', desc: '一段時間無敵又加速，撞到誰誰就打轉', weight: [0, 3, 14] },
-  pilot: { name: '自動領航機', icon: 'pilot', desc: '帶著你高速自動前進', weight: [0, 0, 12] },
-  storm: { name: '雷雨雲', icon: 'storm', desc: '前面所有人都被淋得變慢', global: true, weight: [0, 1, 6] },
+  rocket: { name: '渦輪火箭', icon: 'rocket', desc: '立刻往前衝刺一小段', weight: [4, 16, 30] },
+  magnet: { name: '磁力繩', icon: 'magnet', desc: '{magnetTime} 秒內，附近的能量晶片會自己飛過來', weight: [8, 18, 22] },
+  turtle: { name: '烏龜殼', icon: 'turtle', desc: '一次丟 {turtleCount} 顆，碰到路邊會彈開，打中的人暈眩 {spinTime} 秒', weight: [6, 20, 30] },
+  drum: { name: '震波鼓', icon: 'drum', desc: '{drumBodies} 台車身長內的車全部暈眩 {spinTime} 秒', weight: [14, 16, 10] },
+  banana: { name: '香蕉皮', icon: 'banana', desc: '丟在車後面，踩到的人暈眩 {spinTime} 秒', weight: [34, 15, 4] },
+  shield: { name: '護盾泡泡', icon: 'shield', desc: '{shieldTime} 秒內不會被打到，道具直接穿過去', weight: [34, 15, 4] },
 };
+
+/** 說明頁底下兩條規則：能量晶片和暈眩 */
+export const RULES = {
+  coin: { name: '能量晶片', icon: 'coin', desc: '每片多 {coinPct}% 極速，最多 {coinMax} 片，被打中掉 {coinLoss} 片' },
+  stun: { name: '暈眩', icon: 'question', desc: '{spinTime} 秒不能操控，車子打轉、速度大降' },
+};
+
+/** 把說明裡的 {名稱} 換成 cfg（也就是引擎的 CONFIG）裡的數字 */
+export function describe(text, cfg) {
+  const derived = { ...cfg, coinPct: Math.round(cfg.coinSpeed * 10000) / 100 };
+  return text.replace(/\{(\w+)\}/g, (_, key) => String(derived[key] ?? `{${key}}`));
+}
 
 export const ITEM_IDS = Object.keys(ITEMS);
 
-/**
- * 依照名次抽道具
- * @param {Set<string>} [blocked] 現在不能抽到的（影響全場的道具要隔一段時間才會再出現）
- */
-export function pickItem(placeIndex, total, rng, blocked = new Set()) {
+/** 依照名次抽道具 */
+export function pickItem(placeIndex, total, rng) {
   const frac = total <= 1 ? 0.5 : placeIndex / (total - 1);
   const zone = frac < 0.3 ? 0 : frac > 0.7 ? 2 : 1;
-  const pool = ITEM_IDS.filter((id) => !blocked.has(id));
-  let r = rng() * pool.reduce((s, id) => s + ITEMS[id].weight[zone], 0);
-  for (const id of pool) {
+  let r = rng() * ITEM_IDS.reduce((s, id) => s + ITEMS[id].weight[zone], 0);
+  for (const id of ITEM_IDS) {
     r -= ITEMS[id].weight[zone];
     if (r < 0) return id;
   }
-  return pool[0];
+  return ITEM_IDS[0];
+}
+
+/** 說明頁用：六種道具（含圖片路徑與已換好數字的說明），再加上晶片與暈眩兩條規則 */
+export function itemCards(cfg) {
+  const make = (id, it) => ({ id, name: it.name, icon: it.icon, art: `/games/kart/item-art/${id}.png`, desc: describe(it.desc, cfg) });
+  return {
+    items: ITEM_IDS.map((id) => make(id, ITEMS[id])),
+    rules: Object.entries(RULES).map(([id, it]) => make(id, it)),
+  };
 }

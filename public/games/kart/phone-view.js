@@ -4,6 +4,7 @@ import { makeBoxes, makeCoins, angleDiff } from './engine.js';
 import { decodeSnapshot } from './net.js';
 import { loadForged } from './forged.js';
 import { loadPhotoTextures } from './photo-materials.js';
+import { loadItemModels } from './scenery-models.js';
 import {
   cameraFor, createKartScene, createChaseCamera, createResolutionTuner, setupRenderer, updateChaseCamera,
 } from './scene3d.js';
@@ -45,6 +46,7 @@ export async function createPhoneView({ canvas, trackId, players, myId, cc = 150
   const THREE = await import('/vendor/three/three.module.js');
   await loadForged('low'); // 鑄造的車身模型（失敗會丟出清楚的錯誤，呼叫端退回純手把）
   await loadPhotoTextures('low'); // 照片材質（手機用 512，載不到就用程式貼圖）
+  await loadItemModels(); // 只下載道具模型 items.bin，不載場景模型；載不到時道具改畫平面圖示
   const track = getTrack(trackId);
   const boxes = makeBoxes(track);
   const coins = makeCoins(track);

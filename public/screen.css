@@ -282,6 +282,39 @@ select, input {
   z-index: 10;
 }
 
+/* 道具說明：六張卡片（三欄兩列）加一排規則，整頁不用捲動；給坐在電視前的人看，字要大 */
+.step-items { overflow: hidden; gap: calc(var(--dot) * 3); justify-content: flex-start; }
+.step-items > h1 { font-size: clamp(24px, 4.4vh, 48px); }
+.item-list { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: calc(var(--dot) * 4); padding: calc(var(--dot) * 2); }
+.item-list article, .rule-list p {
+  --bw: 3;
+  --frame: var(--nine-card);
+  box-sizing: border-box;
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dot) * 3);
+  padding: calc(var(--dot) * 1) calc(var(--dot) * 3);
+  border: calc(var(--dot) * 3) solid var(--steel);
+  border-image: var(--frame) 3 fill / calc(var(--dot) * 3) stretch;
+  color: var(--mist);
+  overflow: hidden;
+}
+.item-art { flex: none; display: grid; place-items: center; height: 100%; aspect-ratio: 1; }
+.item-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.item-art .ico { --s: min(100%, 17vh); width: var(--s); height: var(--s); }
+.item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.item-list strong { color: var(--yellow); font-size: max(26px, 3.6vh); line-height: 1.1; }
+.item-list small { font-size: max(22px, 2.9vh); line-height: 1.25; color: var(--white); }
+.rule-list { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--dot) * 4); padding: 0 calc(var(--dot) * 2); }
+.rule-list p { padding-block: calc(var(--dot) * 1); }
+.rule-list .item-art { height: max(44px, 6vh); }
+.rule-list .item-art .ico { --s: max(40px, 5.5vh); }
+.rule-list strong { color: var(--yellow); font-size: max(22px, 3vh); }
+.rule-list small { font-size: max(20px, 2.6vh); color: var(--white); }
+
 /* 矮螢幕（筆電 1366×768、電視 1280×720）：縮小間距，下一步按鈕不用捲動就看得到 */
 @media (max-height: 800px) {
   .lobby { gap: calc(var(--dot) * 3); padding-top: calc(var(--dot) * 4); }

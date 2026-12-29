@@ -7,6 +7,8 @@ import { CLASSES, cleanClass, cleanLoadout } from './games/kart/loadout.js';
 import { applyGear } from './gear.js';
 import { createGearScreen } from './gear-screen.js';
 import { STEPS, STEP_NAMES, allReady, moveStep } from './flow.js';
+import { itemCards } from './games/kart/items.js';
+import { CONFIG } from './games/kart/engine.js';
 import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
 import { installTheme, pixelate, setIcon } from './pixel.js';
@@ -117,6 +119,7 @@ function buildTrackButtons() {
     btn.addEventListener('click', () => updateSettings({ cc }));
     $('ccList').append(btn);
   }
+  buildItemCards();
   for (const step of STEPS) {
     const li = document.createElement('li');
     li.dataset.step = step;
@@ -130,6 +133,43 @@ function buildTrackButtons() {
     o.textContent = i === 0 ? '不加' : `${i} 台`;
     bots.append(o);
   }
+}
+
+/** 道具說明頁：內容全部從 ITEMS 和 CONFIG 產生；圖載不到就改用像素圖示 */
+function buildItemCards() {
+  const { items, rules } = itemCards(CONFIG);
+  const art = (c) => {
+    const box = document.createElement('span');
+    box.className = 'item-art';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('error', () => {
+      const ico = document.createElement('i');
+      ico.className = 'ico';
+      setIcon(ico, c.icon);
+      img.replaceWith(ico);
+      box.classList.add('fallback');
+    });
+    img.src = c.art;
+    box.append(img);
+    return box;
+  };
+  const card = (c, tag) => {
+    const el = document.createElement(tag);
+    el.dataset.item = c.id;
+    const name = document.createElement('strong');
+    name.textContent = c.name;
+    const desc = document.createElement('small');
+    desc.textContent = c.desc;
+    const text = document.createElement('span');
+    text.className = 'item-text';
+    text.append(name, desc);
+    el.append(art(c), text);
+    return el;
+  };
+  $('itemList').replaceChildren(...items.map((c) => card(c, 'article')));
+  $('ruleList').replaceChildren(...rules.map((c) => card(c, 'p')));
 }
 
 /** 縮圖畫起來很花時間：一張一張畫，中間讓出主執行緒，才不會擋住連線和操作 */
@@ -264,7 +304,7 @@ function renderLobby() {
   $('nextBtn').hidden = last;
   $('startBtn').hidden = !last;
   $('startBtn').disabled = players.length + state.settings.bots === 0;
-  $('lateJoin').hidden = at === 0 || last;
+  $('lateJoin').hidden = at === 0 || last || state.step === 'items';
   $('stepHint').textContent = last ? `${state.ready.size} / ${players.length} 人準備好了，全部好了就自動開賽` : captain ? `隊長 ${captain} 用手機選，也可以直接點這裡` : '';
   renderGear(players);
   broadcastLobby();

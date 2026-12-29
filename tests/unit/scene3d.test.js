@@ -33,8 +33,8 @@ test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
   race.karts[1].spinAngle = 2;
   race.karts[1].connected = false;
   race.boxes[0].active = false;
-  race.traps.push({ x: 50, y: 60 });
-  race.orbs.push({ x: 70, y: 80 });
+  race.traps.push({ kind: 'banana', x: 50, y: 60 });
+  race.orbs.push({ kind: 'turtle', x: 70, y: 80 });
   world.update(viewFromRace(race), 1.5);
 
   const mesh = world.karts.get(1);
@@ -47,23 +47,27 @@ test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
   assert.ok(Math.abs(m2.userData.body.rotation.y + 2) < 1e-9);
   assert.equal(m2.userData.paint.opacity, 0.45);
 
-  const traps = world.scene.children.filter((c) => c.name === 'trap-gum' && c.visible && c.position.x === 50);
-  assert.equal(traps.length, 1);
-  assert.equal(traps[0].position.z, 60);
+  // 香蕉皮平放在路面（InstancedMesh），位置對
+  const { banana, boxes, turtle } = world.itemLayers;
+  assert.equal(banana.count(), 1);
+  const at = banana.at(0);
+  assert.equal(at.x, 50);
+  assert.equal(at.z, 60);
+  assert.ok(Math.abs(at.y - surfaceHeight(track, 50, 60)) < 1, '香蕉皮要貼著路面');
+  assert.equal(turtle.count(), 1);
 
-  // 道具箱數量對、被吃掉的看不到
-  const boxGroup = world.scene.children.find((c) => c.isGroup && c.children.length === race.boxes.length);
-  assert.ok(boxGroup);
-  assert.equal(boxGroup.children[0].visible, false);
-  assert.equal(boxGroup.children[1].visible, true);
+  // 道具箱：被吃掉的不畫，其餘都畫
+  assert.equal(boxes.count(), race.boxes.length - 1);
+  assert.ok(boxes.group.visible);
 
-  // 陷阱消失後物件會隱藏、不會一直增加
+  // 陷阱消失後就不畫，也不會一直增加
   race.traps.length = 0;
   race.orbs.length = 0;
   k.drifting = 0;
   world.update(viewFromRace(race), 2);
-  const visibleTraps = world.scene.children.filter((c) => c.isMesh && c.visible && c.position.x === 50 && c.position.z === 60);
-  assert.equal(visibleTraps.length, 0);
+  assert.equal(banana.count(), 0);
+  assert.equal(banana.group.visible, false);
+  assert.equal(turtle.count(), 0);
 });
 
 test('找不到的車 id 不會出錯', () => {
@@ -83,26 +87,27 @@ test('每種道具和特效都畫得出來，結束後會收起來', () => {
     world.scene.traverse((o) => o.name && o.visible && seen.add(o.name));
     return seen;
   };
-  const [a, b, c, d, e, f] = race.karts;
-  for (const kind of ['gum', 'frost']) race.traps.push({ kind, x: 50, y: 60, z: 0 });
-  for (const kind of ['orb', 'marble', 'disc', 'comet']) race.orbs.push({ kind, x: 70, y: 80, z: 0 });
+  const [a, b, c, , , f] = race.karts;
+  race.traps.push({ kind: 'banana', x: 50, y: 60, z: 0 });
+  race.orbs.push({ kind: 'turtle', x: 70, y: 80, z: 0 });
+  race.coins[0].active = false;
+  race.coins[0].fly = { id: 2, x: 90, y: 100, z: 0 };
   a.waveTime = 0.4;
-  b.pull = { id: 1, time: 1 };
-  c.stormTime = 1;
-  d.pilotTime = 1;
-  e.cloakTime = 1;
+  b.magnetTime = 2;
+  c.shieldTime = 1;
   f.hop = 40;
   for (let i = 0; i < 20; i++) world.update(viewFromRace(race), i / 60);
   const on = shown();
-  const all = ['trap-gum', 'trap-frost', 'fly-orb', 'fly-marble', 'fly-disc', 'fly-comet', 'wave', 'rope', 'cloud', 'drone'];
+  const all = ['trap-banana', 'fly-turtle', 'fly-coin', 'wave'];
   for (const name of [...all, 'coins']) assert.ok(on.has(name), `沒畫出 ${name}`);
-  assert.equal(world.karts.get(5).userData.shield.visible, true, '極光');
+  assert.equal(world.karts.get(3).userData.shield.visible, true, '護盾');
 
   race.traps = [];
   race.orbs = [];
-  Object.assign(a, { waveTime: 0 });
-  b.pull = null;
-  c.stormTime = d.pilotTime = e.cloakTime = 0;
+  race.coins[0].fly = null;
+  Object.assign(a, { waveTime: 0, magnetTime: 0 });
+  b.magnetTime = 0;
+  c.shieldTime = 0;
   f.hop = 0;
   for (let i = 0; i < 40; i++) world.update(viewFromRace(race), 1 + i / 60);
   const off = shown();
@@ -274,4 +279,127 @@ test('解析度上限：高畫質至少超取樣 1.5 倍，中低畫質不超過
   assert.equal(maxPixelRatio('low', 2), 1.5);
   assert.equal(maxPixelRatio('high', 0), 1.5, '拿不到 devicePixelRatio 時當作 1');
   assert.equal(maxPixelRatio('mid', undefined), 1);
+});
+
+test('道具都用 Blender 的 items.bin：高畫質用精細版、低畫質用 -low，數量多也只用固定幾個 InstancedMesh', async () => {
+  const { sceneryKit } = await import('../../public/games/kart/scenery-models.js');
+  const track = TRACKS[0];
+  const race = createRace({ track, players: P(2), seed: 1 });
+  for (let i = 0; i < 30; i++) {
+    race.traps.push({ kind: 'banana', x: 40 + i * 30, y: 60 });
+    race.orbs.push({ kind: 'turtle', x: 40 + i * 30, y: 90 });
+  }
+  for (const [quality, suffix] of [['high', ''], ['mid', ''], ['low', '-low']]) {
+    const world = createKartScene(THREE, { track, players: P(2), quality });
+    assert.equal(world.itemsMissing, false);
+    world.update(viewFromRace(race), 1);
+    const geos = (name) => new Set(Object.values(sceneryKit(THREE, name).geometries()));
+    const used = (group) => group.children.map((m) => m.geometry);
+    const { boxes, coins, banana, turtle } = world.itemLayers;
+    for (const [layer, part] of [[coins, 'coin'], [banana, 'banana'], [turtle, 'turtle']]) {
+      for (const g of used(layer.group)) assert.ok(geos(`item-${part}${suffix}`).has(g), `${quality} 的 ${part} 用錯模型`);
+      assert.ok(layer.group.children.every((m) => m.isInstancedMesh));
+    }
+    const boxGeos = new Set([...geos(`item-box${suffix}`), ...geos(`item-box-trim${suffix}`)]);
+    for (const g of used(boxes.group)) assert.ok(boxGeos.has(g), `${quality} 的道具箱用錯模型`);
+    assert.equal(banana.count(), 30);
+    assert.equal(turtle.count(), 30);
+    // 30 個香蕉皮、30 顆龜殼的繪圖呼叫數和 1 個一樣（每個材質鍵一個）
+    assert.equal(banana.group.children.length, Object.keys(sceneryKit(THREE, `item-banana${suffix}`).geometries()).length);
+    // 道具箱的玻璃：高透明、不寫深度、畫在問號後面
+    const glass = boxes.group.children.find((m) => m.material.transparent);
+    assert.ok(glass && glass.material.opacity >= 0.18 && glass.material.opacity <= 0.28);
+    assert.equal(glass.material.depthWrite, false);
+    assert.ok(glass.renderOrder > 0);
+  }
+});
+
+test('items.bin 載不到時比賽照常：道具改畫平面圖示，不會丟錯', () => {
+  const track = TRACKS[0];
+  const race = createRace({ track, players: P(2), seed: 1 });
+  race.phase = 'race';
+  race.traps.push({ kind: 'banana', x: 50, y: 60 });
+  race.orbs.push({ kind: 'turtle', x: 70, y: 80 });
+  const [a, b] = race.karts;
+  a.magnetTime = 2;
+  a.waveTime = 0.4;
+  b.shieldTime = 2;
+  b.spinTime = 1;
+  b.spinAngle = 1;
+  const error = console.error;
+  const said = [];
+  console.error = (m) => said.push(m);
+  try {
+    const world = createKartScene(THREE, { track, players: P(2), quality: 'low', items: null });
+    world.used(1, 'rocket');
+    for (let i = 0; i < 5; i++) world.update(viewFromRace(race), i / 60);
+    assert.equal(world.itemsMissing, true);
+    assert.equal(world.itemLayers.banana.count(), 1);
+    assert.ok(world.itemLayers.boxes.group.children.every((o) => o.isPoints), '改用點精靈，不是程式拼的形狀');
+    assert.equal(world.karts.get(2).userData.shield.visible, true, '護盾泡泡照樣有');
+  } finally {
+    console.error = error;
+  }
+  assert.ok(said.some((m) => String(m).includes('items.bin')), '要寫清楚是道具模型沒載到');
+});
+
+test('用道具時角色手邊出現道具模型：火箭噴到衝刺結束、磁力繩整段都在、鼓配震波、護盾泡泡最後 0.7 秒閃、暈眩繞星星', () => {
+  const track = TRACKS[0];
+  const race = createRace({ track, players: P(3), seed: 1 });
+  race.phase = 'race';
+  const world = createKartScene(THREE, { track, players: P(3), quality: 'high' });
+  const [a, b, c] = race.karts;
+  const held = (id, name) => {
+    let found = null;
+    world.karts.get(id).traverse((o) => { if (o.name === name) found = o; });
+    return found;
+  };
+  // 火箭：主畫面收到用道具事件，加速期間一直在
+  a.boostTime = 1;
+  world.used(1, 'rocket');
+  b.magnetTime = CONFIG.magnetTime;
+  c.waveTime = CONFIG.waveTime;
+  world.update(viewFromRace(race), 10);
+  assert.equal(held(1, 'held-rocket').visible, true);
+  assert.equal(held(2, 'held-magnet').visible, true);
+  assert.equal(held(3, 'held-drum').visible, true);
+  assert.ok(held(3, 'held-drumsticks'), '鼓棒是獨立的零件');
+  // 震波圈最後的半徑等於震波鼓真正的範圍
+  world.update(viewFromRace(race), 10 + CONFIG.waveTime);
+  const ring = [];
+  world.scene.traverse((o) => o.name === 'wave' && o.visible && ring.push(o));
+  assert.equal(ring.length, 1);
+  assert.ok(Math.abs(ring[0].scale.x - CONFIG.drumRange) < 1e-6, `震波圈半徑 ${ring[0].scale.x}`);
+  // 磁力繩期間都在；衝刺結束火箭就收起來
+  a.boostTime = 0;
+  c.waveTime = 0;
+  world.update(viewFromRace(race), 12);
+  world.update(viewFromRace(race), 12.5);
+  assert.equal(held(1, 'held-rocket').visible, false);
+  assert.equal(held(2, 'held-magnet').visible, true);
+  assert.equal(held(3, 'held-drum').visible, false);
+  b.magnetTime = 0;
+  // 護盾：剛開時泡泡瓶冒出來，最後 0.7 秒閃爍
+  a.shieldTime = CONFIG.shieldTime;
+  world.update(viewFromRace(race), 20);
+  world.update(viewFromRace(race), 20.3);
+  assert.equal(held(1, 'held-shield').visible, true);
+  assert.equal(held(2, 'held-magnet').visible, false);
+  const shield = world.karts.get(1).userData.shield;
+  const blink = new Set();
+  for (let t = 20 + CONFIG.shieldTime - 0.6; t < 20 + CONFIG.shieldTime; t += 0.05) {
+    world.update(viewFromRace(race), t);
+    blink.add(shield.visible);
+  }
+  assert.deepEqual([...blink].sort(), [false, true], '最後 0.7 秒要閃');
+  world.update(viewFromRace(race), 21);
+  assert.equal(held(1, 'held-shield').visible, false, '泡泡瓶只出現一下');
+  // 暈眩：頭上繞五顆星星，結束就收
+  b.spinTime = 1;
+  b.spinAngle = 0.5;
+  world.update(viewFromRace(race), 30);
+  assert.equal(world.itemLayers.stars.count(), 5);
+  b.spinTime = 0;
+  world.update(viewFromRace(race), 31);
+  assert.equal(world.itemLayers.stars.count(), 0);
 });

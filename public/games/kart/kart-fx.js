@@ -15,7 +15,6 @@ const FAST = 235; // 超過這個速度才有空氣流線與捲起的細塵（�
 /** 甩尾三個階段的顏色：剛開始、小加速、大加速 */
 export const DRIFT_COLORS = [[0xffffff, 0xffe9a8], [0x3dc8ff, 0x8ff2ff], [0xff8a1a, 0xff4fd0]];
 const FIRE = [0xfff6c8, 0xffc23a, 0xff7a1a, 0xff3d2e];
-const RAINBOW = [0x5dffb0, 0x59c8ff, 0xa57bff, 0xff7be0, 0xffe66b];
 /** 噴射強弱：迷你加速、香菇類大加速、加速帶、300cc */
 export const BOOST_POWER = { mini: 0.65, big: 1.15 };
 
@@ -354,10 +353,6 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
       burst(14, (a) => spark({ at: spot(0, 3, 0), vel: [Math.cos(a) * 90 + c * speed * 0.6, rnd(60, 130), Math.sin(a) * 90 + s * speed * 0.6], color: any([0xffe66b, car.hex]), size: 1.8, life: 0.5, grav: 260, bounce: 0.4, stretch: 0.05, floor }));
     }
 
-    if (k.cloak || k.pilot) {
-      stream(car, 'magic', 60, dt, () => spark({ at: spot(rnd(-20, 16), rnd(2, 32), rnd(-18, 18)), vel: push(rnd(-50, -10), rnd(10, 45), rnd(-20, 20), 0.5), color: k.cloak ? any(RAINBOW) : any([0x7af0ff, 0xffffff]), size: rnd(1.5, 3), grow: 0.3, life: rnd(0.4, 0.8) }));
-    }
-
     const spin = !!k.spinAngle;
     if (spin && !car.spin) burst(26, (a) => spark({ at: spot(0, 14, 0), vel: [Math.cos(a) * 110, rnd(40, 130), Math.sin(a) * 110], color: any([0xffe66b, 0xffffff, 0xff7a5a]), size: 2.6, life: 0.65, grav: 240, bounce: 0.4, stretch: 0.04, floor }));
     if (spin) stream(car, 'dizzy', 22, dt, () => puff({ at: spot(rnd(-14, 14), 3, rnd(-14, 14)), vel: push(0, rnd(10, 30), 0, 0.4), color: 0xeeeef4, end: 0xd6d8e0, size: 4, grow: 14, life: 0.9, alpha: 0.4, floor }));
@@ -365,7 +360,7 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
   }
 
   function drawTrail(car, k, pos, dt) {
-    const want = k.connected !== false && (k.boost || k.drift > 0 || k.hop > 14 || k.cloak || k.pilot) ? 1 : 0;
+    const want = k.connected !== false && (k.boost || k.drift > 0 || k.hop > 14) ? 1 : 0;
     car.power += (want - car.power) * Math.min(1, dt * (want ? 14 : 5));
     const c = Math.cos(k.angle);
     const s = Math.sin(k.angle);
@@ -382,8 +377,6 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
 
     if (k.boost) tint.setHex(0xff9a2e);
     else if (k.drift > 0) tint.setHex(DRIFT_COLORS[k.drift][0]);
-    else if (k.cloak) tint.setHSL((performance.now() / 1400) % 1, 0.9, 0.6);
-    else if (k.pilot) tint.setHex(0x7af0ff);
     else tint.copy(car.paint);
     [-1, 1].forEach((side, which) => {
       const start = (car.slot * 2 + which) * perStrip;
@@ -401,14 +394,13 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
   }
 
   function drawGlow(car, k, pos, time, dt) {
-    const strong = k.boost || k.drift > 0 || k.cloak || k.pilot;
+    const strong = k.boost || k.drift > 0;
     car.glow += ((strong ? 1 : 0.34) - car.glow) * 0.15;
     // 噴口的亮光往後映在地上；熄火時慢慢縮回來
     const want = k.boost ? BOOST_POWER[k.boostKind] ?? 1 : 0;
     car.burn += (want - car.burn) * Math.min(1, dt * (want > car.burn ? 12 : 5));
     if (k.boost) tint.setHex(0xff8a2a);
     else if (k.drift > 0) tint.setHex(DRIFT_COLORS[k.drift][0]);
-    else if (k.cloak) tint.setHSL((time * 0.7) % 1, 0.9, 0.55);
     else tint.copy(car.paint);
     tint.multiplyScalar(car.glow * (strong ? 0.85 + Math.sin(time * 26) * 0.15 : 1) * (1 + car.burn * 0.5) * (k.connected === false ? 0 : 1));
     glow.setColorAt(car.slot, tint);

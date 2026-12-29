@@ -1,10 +1,14 @@
 // 《旋風卡丁》遊戲邏輯：純函式風格，瀏覽器跟 Node 測試共用
 import { RAMP, WORLD, nearestOnTrack } from './tracks.js';
 import { barriers, rideHeight, roadHeight } from './terrain.js';
-import { ITEMS, pickItem } from './items.js';
+import { pickItem } from './items.js';
 import { classConfig, tuneOf } from './loadout.js';
 
 export { ITEMS, pickItem } from './items.js';
+
+// 車身長與震波鼓範圍（幾台車身長）；兩個數字都在這裡改，drumRange 由它們算出來
+const BODY_LENGTH = 56;
+const DRUM_BODIES = 5;
 
 export const CONFIG = {
   laps: 3,
@@ -30,18 +34,15 @@ export const CONFIG = {
   boostSmall: 0.55,
   boostBig: 1.1,
   boostFactor: 1.38,
-  spinTime: 1.1,
+  spinTime: 2, // 暈眩時間
   boxRadius: 13,
   boxRespawn: 3,
   itemRollTime: 0.9,
   rocketTime: 1.7,
-  shieldTime: 8,
-  orbSpeed: 520,
-  orbTurn: 4.5,
-  orbLife: 5,
+  shieldTime: 3, // 護盾固定 3 秒，不受角色或配備影響
   trapRadius: 13,
   trapLife: 30,
-  finishGrace: 30,
+  finishGrace: 60,
   maxRaceTime: 900,
   trackWindow: 12,
   layerGap: 32, // 高度差超過這個值就算在不同層，碰不到彼此
@@ -58,32 +59,20 @@ export const CONFIG = {
   airFall: 0.45, // 空中下墜時的重力倍率（跳台的飛行手感）
   airTurn: 0.7, // 空中轉向的倍率
   // 道具
-  slipTime: 1.8,
-  slipGrip: 0.22, // 打滑時抓地力剩多少
-  drumRange: 210,
-  drumTargets: 3,
-  springLift: 1.34, // 彈簧鞋是跳台的幾倍力道
+  bodyLength: BODY_LENGTH, // 一台車的車身長
+  drumBodies: DRUM_BODIES, // 震波鼓：幾台車身長內的車會暈眩
+  drumRange: BODY_LENGTH * DRUM_BODIES, // 同上換成距離
+  turtleCount: 3, // 烏龜殼一次丟幾顆
   waveTime: 0.5, // 震波畫面持續多久
-  magnetTime: 2.2,
-  magnetRange: 700,
-  marbleSpeed: 1.75, // 以下三種是極速的幾倍
-  marbleLife: 4,
-  discSpeed: 1.9,
-  discOut: 0.75, // 飛出去多久後開始往回飛
-  discLife: 3,
-  cometSpeed: 2.6,
-  cometLife: 16,
-  cometBlast: 48,
-  cloakTime: 6.5,
-  cloakSpeed: 1.16,
-  pilotTime: 3.6,
-  pilotSpeed: 1.42,
-  pilotTurn: 5.5, // 自動前進時轉得比人快，急彎才不會衝出去
-  stormTime: 3.5,
-  stormSlow: 0.72,
-  globalCooldown: 25, // 雷雨雲、彗星用過之後，隔多久才會再抽到
+  magnetTime: 5,
+  magnetRange: 260,
+  magnetSpeed: 520, // 被吸的晶片比車子多快（再加上車速，才追得上）
+  turtleSpeed: 1.75, // 烏龜殼是極速的幾倍
+  turtleSpread: (12 * Math.PI) / 180, // 左右兩顆偏幾度
+  turtleTilt: (60 * Math.PI) / 180, // 龜殼和賽道切線最多差幾度，才不會倒退
+  turtlePast: 150, // 追過第一名多遠才消失
   maxTraps: 40,
-  maxOrbs: 24,
+  maxOrbs: 300, // 同時在場的龜殼上限，只是保險，正常不會碰到
   coinMax: 8,
   coinSpeed: 0.0075, // 每片晶片增加多少極速
   coinLoss: 3, // 被打中掉幾片
@@ -164,17 +153,10 @@ function makeKart(p, slot, cfg) {
     spinTime: 0,
     spinAngle: 0,
     shieldTime: 0,
-    slipTime: 0,
     waveTime: 0,
-    cloakTime: 0, // 無敵
-    pilotTime: 0, // 自動前進
-    stormTime: 0, // 被雨淋
+    magnetTime: 0, // 磁力繩剩下幾秒
     coins: 0,
-    pull: null, // 磁力繩：{ id, time }
-    item: null,
-    count: 0, // 目前的道具還能用幾次
-    spare: null, // 備用的第二個道具
-    rollQueue: 0, // 雙道具箱：抽完一個再抽一個
+    item: null, // 一次只拿一個道具
     rolling: 0,
     seg: slot.seg,
     t: 0,
@@ -196,11 +178,9 @@ export function makeBoxes(track) {
     const i = Math.floor(f * track.n) % track.n;
     const p = track.pts[i];
     const count = 5;
-    // 最靠邊的那一格是連在一起的雙道具箱，左右輪流
-    const twin = track.boxes.indexOf(f) % 2 ? 0 : count - 1;
     for (let c = 0; c < count; c++) {
       const off = (c - (count - 1) / 2) * (track.width / (count + 0.5));
-      boxes.push({ x: p.x + p.nx * off, y: p.y + p.ny * off, z: p.z, twin: c === twin, active: true, respawn: 0 });
+      boxes.push({ x: p.x + p.nx * off, y: p.y + p.ny * off, z: p.z, active: true, respawn: 0 });
     }
   }
   return boxes;
@@ -241,7 +221,6 @@ export function createRace({ track, players, laps, cc = 150, seed = Date.now() &
     karts,
     boxes: makeBoxes(track),
     coins: makeCoins(track),
-    cooldown: {}, // 影響全場的道具何時才能再出現
     traps: [],
     orbs: [],
     phase: 'countdown',
@@ -293,19 +272,13 @@ export function standings(race) {
   });
 }
 
+/** 被打中就暈眩；護盾期間完全不受影響，暈眩中再被打不會重新計時，也不再掉晶片 */
 function hitKart(race, k, events, cause) {
-  if (k.finished || k.cloakTime > 0 || k.pilotTime > 0) return false;
-  if (k.shieldTime > 0) {
-    k.shieldTime = 0;
-    events.push({ type: 'block', id: k.id, cause });
-    return false;
-  }
-  if (k.spinTime > 0) return false;
+  if (k.finished || k.shieldTime > 0 || k.spinTime > 0) return false;
   k.spinTime = race.cfg.spinTime;
   k.drifting = 0;
   k.driftTime = 0;
   k.boostTime = 0;
-  k.pull = null;
   k.coins = Math.max(0, k.coins - race.cfg.coinLoss);
   k.speed *= 0.3;
   events.push({ type: 'hit', id: k.id, cause });
@@ -325,21 +298,26 @@ function dropBehind(race, k, kind) {
   if (race.traps.length > race.cfg.maxTraps) race.traps.shift(); // 太多就收掉最舊的
 }
 
-/** 從車頭射出去的東西 */
-function launch(race, k, kind, extra = {}) {
-  race.orbs.push({
-    kind,
-    x: k.x + Math.cos(k.angle) * 22,
-    y: k.y + Math.sin(k.angle) * 22,
-    z: k.z,
-    seg: k.seg,
-    angle: k.angle,
-    owner: k.id,
-    target: null,
-    age: 0,
-    ...extra,
-  });
-  if (race.orbs.length > race.cfg.maxOrbs) race.orbs.shift();
+/** 烏龜殼：朝前扇形丟三顆（中間一顆，左右各偏 turtleSpread） */
+function throwTurtles(race, k) {
+  const { turtleSpread, turtleCount, maxOrbs } = race.cfg;
+  for (let i = 0; i < turtleCount; i++) {
+    const off = (i - (turtleCount - 1) / 2) * turtleSpread; // 左右對稱扇形
+    if (race.orbs.length >= maxOrbs) return;
+    race.orbs.push({
+      kind: 'turtle',
+      x: k.x + Math.cos(k.angle) * 22,
+      y: k.y + Math.sin(k.angle) * 22,
+      z: k.z,
+      seg: k.seg,
+      angle: k.angle + off,
+      owner: k.id,
+      age: 0,
+      progress: k.progress, // 沿賽道累計走了多遠（單位是賽道點）
+      t: k.t,
+      start: k.progress + k.t,
+    });
+  }
 }
 
 function dash(race, k) {
@@ -349,87 +327,29 @@ function dash(race, k) {
 
 const USE = {
   rocket: dash,
-  triple: dash,
-  marbles: (race, k) => launch(race, k, 'marble'),
-  disc: (race, k) => launch(race, k, 'disc', { hits: [] }),
-  comet(race, k) {
-    const leader = standings(race).find((o) => !o.finished);
-    // 自己就是第一名的話沒有人可以追，換成小加速
-    if (!leader || leader === k) k.boostTime = Math.max(k.boostTime, k.cfg.boostBig);
-    else launch(race, k, 'comet', { target: leader.id });
-  },
-  cloak(race, k) {
-    k.cloakTime = race.cfg.cloakTime;
-    k.spinTime = 0;
-    k.slipTime = 0;
-    k.stormTime = 0;
-  },
-  pilot(race, k) {
-    k.pilotTime = race.cfg.pilotTime;
-    k.spinTime = 0;
-    k.slipTime = 0;
-    k.stormTime = 0;
-    k.drifting = 0;
-    k.driftTime = 0;
-  },
-  storm(race, k, events) {
-    for (const o of standings(race)) {
-      if (o === k) break; // 只影響排在前面的人
-      if (o.finished || o.cloakTime > 0 || o.pilotTime > 0) continue;
-      if (o.shieldTime > 0) {
-        o.shieldTime = 0;
-        events.push({ type: 'block', id: o.id, cause: 'storm' });
-        continue;
-      }
-      o.stormTime = race.cfg.stormTime;
-      events.push({ type: 'storm', id: o.id });
-    }
-  },
+  turtle: (race, k) => throwTurtles(race, k),
   shield(race, k) {
     k.shieldTime = k.cfg.shieldTime;
   },
-  gum: (race, k) => dropBehind(race, k, 'gum'),
-  frost: (race, k) => dropBehind(race, k, 'frost'),
-  orb: (race, k) => launch(race, k, 'orb', { target: rivalAhead(race, k)?.id ?? null }),
+  banana: (race, k) => dropBehind(race, k, 'banana'),
   drum(race, k, events) {
-    const { drumRange, drumTargets, waveTime } = race.cfg;
+    const { drumRange, waveTime } = race.cfg;
     k.waveTime = waveTime;
-    race.karts
-      .filter((o) => o !== k && !o.finished && !apart(race, k, o))
-      .map((o) => [Math.hypot(o.x - k.x, o.y - k.y), o])
-      .filter(([d]) => d < drumRange)
-      .sort((a, b) => a[0] - b[0])
-      .slice(0, drumTargets)
-      .forEach(([, o]) => hitKart(race, o, events, 'drum'));
-  },
-  spring(race, k) {
-    k.hop = 0.1;
-    k.vz = race.cfg.jumpLift * race.cfg.springLift;
-    k.trick = false;
-    k.drifting = 0;
-    k.driftTime = 0;
+    for (const o of race.karts) {
+      if (o === k || o.finished || apart(race, k, o)) continue;
+      if (Math.hypot(o.x - k.x, o.y - k.y) < drumRange) hitKart(race, o, events, 'drum');
+    }
   },
   magnet(race, k) {
-    const rival = rivalAhead(race, k);
-    const near = rival && Math.hypot(rival.x - k.x, rival.y - k.y) < race.cfg.magnetRange;
-    // 前面沒人可以拉的話，就當成小加速
-    if (near) k.pull = { id: rival.id, time: race.cfg.magnetTime };
-    else k.boostTime = Math.max(k.boostTime, race.cfg.boostBig);
+    k.magnetTime = race.cfg.magnetTime;
   },
 };
 
 export function useItem(race, id, events = []) {
   const k = getKart(race, id);
-  if (!k || !k.item || race.phase !== 'race' || k.finished) return events;
+  if (!k || !k.item || race.phase !== 'race' || k.finished || k.spinTime > 0) return events; // 暈眩中不能用道具，道具留在手上
   const item = k.item;
-  if (item === 'spring' && k.hop > 0) return events; // 已經在空中，留著等落地再用
-  if (k.count > 1) k.count--;
-  else {
-    // 用完了，備用的遞補上來
-    k.item = k.spare;
-    k.count = k.item ? (ITEMS[k.item].count ?? 1) : 0;
-    k.spare = null;
-  }
+  k.item = null;
   USE[item](race, k, events);
   events.push({ type: 'use', id: k.id, item });
   return events;
@@ -446,7 +366,7 @@ function respawn(race, k, events) {
   if (back > n / 2) back -= n;
   if (back < -n / 2) back += n;
   k.progress += back;
-  Object.assign(k, { x: p.x, y: p.y, z: p.z, angle: p.angle, moveAngle: p.angle, speed: 0, hop: 0, vz: 0, seg: k.lastGood.seg, pull: null });
+  Object.assign(k, { x: p.x, y: p.y, z: p.z, angle: p.angle, moveAngle: p.angle, speed: 0, hop: 0, vz: 0, seg: k.lastGood.seg });
   events.push({ type: 'respawn', id: k.id });
 }
 
@@ -529,8 +449,7 @@ function updateProgress(race, k, events) {
       k.place = race.finishCount;
       k.lap = cfg.laps;
       k.drifting = 0;
-      k.pull = null;
-      k.boostTime = k.cloakTime = k.pilotTime = 0; // 衝過終點就收掉效果，不會再往前衝或撞人
+      k.boostTime = k.magnetTime = 0; // 衝過終點就收掉效果，不會再往前衝
       if (race.firstFinishAt === null) race.firstFinishAt = race.time;
       events.push({ type: 'finish', id: k.id, place: k.place, time: race.time });
     } else {
@@ -543,8 +462,7 @@ function updateProgress(race, k, events) {
 
 function driveKart(race, k, dt, events) {
   const { cfg } = k;
-  const inp = k.finished ? { steer: 0, gas: false, brake: false, drift: false } : k.pilotTime > 0 ? autoSteer(race, k) : k.input;
-  const tough = k.cloakTime > 0 || k.pilotTime > 0;
+  const inp = k.finished || k.spinTime > 0 ? { steer: 0, gas: false, brake: false, drift: false } : k.input; // 暈眩時不能操控
 
   // 按鈕只有「按」跟「沒按」，讓方向盤漸進打過去才不會一點就甩很大
   const back = inp.steer === 0 || inp.steer * k.wheel < 0;
@@ -579,11 +497,11 @@ function driveKart(race, k, dt, events) {
     k.spinAngle = 0;
     const boosting = k.boostTime > 0;
     // 極速：晶片加成、道具效果、草地、加速
-    const lift = k.pilotTime > 0 ? cfg.pilotSpeed : (boosting ? cfg.boostFactor : 1) * (k.cloakTime > 0 ? cfg.cloakSpeed : 1);
-    const drag = (k.offroad && !boosting && !tough ? cfg.offroadFactor : 1) * (k.stormTime > 0 ? cfg.stormSlow : 1);
+    const lift = boosting ? cfg.boostFactor : 1;
+    const drag = k.offroad && !boosting ? cfg.offroadFactor : 1;
     const maxS = cfg.maxSpeed * (1 + k.coins * cfg.coinSpeed) * lift * drag;
 
-    if (boosting || k.pilotTime > 0) {
+    if (boosting) {
       k.speed = Math.min(maxS, k.speed + cfg.accel * 3 * dt);
     } else if (inp.gas && !inp.brake) {
       if (k.speed < maxS) k.speed = Math.min(maxS, k.speed + cfg.accel * dt);
@@ -616,8 +534,7 @@ function driveKart(race, k, dt, events) {
 
     const speedFactor = clamp(Math.abs(k.speed) / 110, 0, 1) * Math.sign(k.speed || 1);
     let turn;
-    if (k.pilotTime > 0) turn = inp.steer * cfg.pilotTurn;
-    else if (k.drifting) {
+    if (k.drifting) {
       if (!k.offroad) k.driftTime += dt * cfg.driftCharge;
       const eff = k.drifting * (0.75 + 0.45 * k.wheel * k.drifting);
       turn = eff * cfg.driftTurnRate;
@@ -628,25 +545,12 @@ function driveKart(race, k, dt, events) {
     k.angle += turn * speedFactor * (k.hop > 0 ? cfg.airTurn : 1) * dt;
   }
 
-  // 磁力繩：越拉越近，對方稍微變慢，追到就放開
-  if (k.pull) {
-    const rival = getKart(race, k.pull.id);
-    k.pull.time -= dt;
-    const gap = rival ? Math.hypot(rival.x - k.x, rival.y - k.y) : 0;
-    if (!rival || rival.finished || k.pull.time <= 0 || gap < 45 || k.spinTime > 0) k.pull = null;
-    else {
-      k.boostTime = Math.max(k.boostTime, 0.12);
-      if (rival.shieldTime <= 0 && rival.cloakTime <= 0 && rival.pilotTime <= 0) rival.speed = Math.min(rival.speed, rival.cfg.maxSpeed * 0.88);
-    }
-  }
-
   if (k.boostTime > 0) k.boostTime = Math.max(0, k.boostTime - dt);
   if (k.shieldTime > 0) k.shieldTime = Math.max(0, k.shieldTime - dt);
-  for (const key of ['waveTime', 'cloakTime', 'pilotTime', 'stormTime']) if (k[key] > 0) k[key] = Math.max(0, k[key] - dt);
-  if (k.slipTime > 0) k.slipTime = Math.max(0, k.slipTime - dt);
+  for (const key of ['waveTime', 'magnetTime']) if (k[key] > 0) k[key] = Math.max(0, k[key] - dt);
 
   // 車頭方向與實際移動方向之間有「抓地力」，甩尾時會滑
-  const grip = (k.drifting ? cfg.gripDrift : cfg.gripNormal) * (k.slipTime > 0 ? cfg.slipGrip : 1);
+  const grip = k.drifting ? cfg.gripDrift : cfg.gripNormal;
   k.moveAngle += angleDiff(k.moveAngle, k.angle) * Math.min(1, grip * dt);
   k.x += Math.cos(k.moveAngle) * k.speed * dt;
   k.y += Math.sin(k.moveAngle) * k.speed * dt;
@@ -663,19 +567,8 @@ function driveKart(race, k, dt, events) {
     if (k.rolling <= 0) {
       k.rolling = 0;
       const order = standings(race);
-      const blocked = new Set(Object.keys(race.cooldown).filter((id) => race.cooldown[id] > race.time));
-      const item = pickItem(order.indexOf(k), order.length, race.rng, blocked);
-      // 抽到當下就開始冷卻，才不會同時有好幾個人握著
-      if (ITEMS[item].global) race.cooldown[item] = race.time + race.cfg.globalCooldown;
-      if (!k.item) {
-        k.item = item;
-        k.count = ITEMS[item].count ?? 1;
-      } else k.spare = item;
-      events.push({ type: 'item', id: k.id, item });
-      if (k.rollQueue > 0) {
-        k.rollQueue--;
-        if (!k.spare) k.rolling = race.cfg.itemRollTime * 0.6;
-      }
+      k.item = pickItem(order.indexOf(k), order.length, race.rng);
+      events.push({ type: 'item', id: k.id, item: k.item });
     }
   }
 }
@@ -702,7 +595,7 @@ function closest(a, b, reach) {
   return best;
 }
 
-function collideKarts(race, events) {
+function collideKarts(race) {
   const r2 = race.cfg.kartRadius * 2;
   const reach = race.cfg.kartReach;
   const far = (r2 + reach * 2) ** 2;
@@ -715,9 +608,6 @@ function collideKarts(race, events) {
       const { dx, dy, d2 } = closest(a, b, reach);
       if (d2 >= r2 * r2) continue;
       const d = Math.sqrt(d2) || 0.01;
-      // 無敵的車撞到誰，誰就打轉
-      const strong = [a, b].map((k) => k.cloakTime > 0 || k.pilotTime > 0);
-      if (strong[0] !== strong[1]) hitKart(race, strong[0] ? b : a, events, 'ram');
       // 重的車推開輕的車，掉速也比較少
       const share = b.cfg.mass / (a.cfg.mass + b.cfg.mass);
       const push = r2 - d;
@@ -742,60 +632,86 @@ function updateBoxes(race, dt, events) {
       continue;
     }
     for (const k of race.karts) {
-      if (k.finished) continue;
+      // 手上有道具或正在抽的時候，經過道具箱不會再抽，箱子也留給別人
+      if (k.finished || k.item || k.rolling) continue;
       const rr = cfg.kartRadius + cfg.boxRadius;
       if ((k.x - box.x) ** 2 + (k.y - box.y) ** 2 < rr * rr && !apart(race, k, box)) {
         box.active = false;
         box.respawn = cfg.boxRespawn;
-        if (!k.spare && !k.rolling) {
-          k.rolling = cfg.itemRollTime;
-          k.rollQueue = box.twin && !k.item ? 1 : 0;
-          events.push({ type: 'roll', id: k.id });
-        }
+        k.rolling = cfg.itemRollTime;
+        events.push({ type: 'roll', id: k.id });
         break;
       }
     }
   }
 }
 
+/** 能量晶片：一般碰到就收；開著磁力繩時，範圍內（同一層）的晶片會飛向車子再被吸收 */
 function updateCoins(race, dt, events) {
   const { cfg } = race;
   const rr = (cfg.kartRadius + cfg.coinRadius) ** 2;
   for (const coin of race.coins) {
+    if (coin.fly) {
+      const k = getKart(race, coin.fly.id);
+      if (!k || k.finished) {
+        coin.fly = null; // 車子已經不在了，晶片掉回原位等重生
+        coin.respawn = 1;
+        continue;
+      }
+      const f = coin.fly;
+      const dx = k.x - f.x;
+      const dy = k.y - f.y;
+      const d = Math.hypot(dx, dy);
+      const step = (cfg.magnetSpeed + Math.abs(k.speed)) * dt;
+      f.z += ((k.z ?? 0) - f.z) * Math.min(1, dt * 8);
+      if (d <= step + cfg.kartRadius) {
+        coin.fly = null;
+        coin.respawn = cfg.coinRespawn; // 照原本規則在原位重生
+        k.coins = Math.min(cfg.coinMax, k.coins + 1);
+        events.push({ type: 'coin', id: k.id, coins: k.coins });
+      } else {
+        f.x += (dx / d) * step;
+        f.y += (dy / d) * step;
+      }
+      continue;
+    }
     if (!coin.active) {
       coin.respawn -= dt;
       if (coin.respawn <= 0) coin.active = true;
       continue;
     }
     for (const k of race.karts) {
-      if (k.finished || (k.x - coin.x) ** 2 + (k.y - coin.y) ** 2 > rr || apart(race, k, coin)) continue;
-      coin.active = false;
-      coin.respawn = cfg.coinRespawn;
-      k.coins = Math.min(cfg.coinMax, k.coins + 1);
-      events.push({ type: 'coin', id: k.id, coins: k.coins });
-      break;
+      if (k.finished || apart(race, k, coin)) continue;
+      const d2 = (k.x - coin.x) ** 2 + (k.y - coin.y) ** 2;
+      if (d2 <= rr) {
+        coin.active = false;
+        coin.respawn = cfg.coinRespawn;
+        k.coins = Math.min(cfg.coinMax, k.coins + 1);
+        events.push({ type: 'coin', id: k.id, coins: k.coins });
+        break;
+      }
+      if (k.magnetTime > 0 && k.coins < cfg.coinMax && d2 <= cfg.magnetRange ** 2) {
+        coin.active = false;
+        coin.respawn = cfg.coinRespawn;
+        coin.fly = { id: k.id, x: coin.x, y: coin.y, z: coin.z ?? 0 };
+        break;
+      }
     }
   }
 }
 
+/** 香蕉皮：踩到的人暈眩，香蕉皮消失；護盾直接穿過去，香蕉皮留在原地 */
 function updateTraps(race, dt, events) {
   const { cfg } = race;
+  const rr = cfg.kartRadius + cfg.trapRadius;
   race.traps = race.traps.filter((tr) => {
-    const rr = cfg.kartRadius + cfg.trapRadius * (tr.kind === 'frost' ? 2.2 : 1);
     tr.age += dt;
     if (tr.age > cfg.trapLife) return false;
     for (const k of race.karts) {
+      if (k.finished || k.shieldTime > 0) continue;
       if (k.id === tr.owner && tr.age < 0.6) continue;
       if ((k.x - tr.x) ** 2 + (k.y - tr.y) ** 2 < rr * rr && k.hop < 8 && !apart(race, k, tr)) {
-        if (tr.kind === 'frost') {
-          // 冰塊留在地上，誰壓過去誰打滑
-          if (!k.finished && k.shieldTime <= 0 && k.cloakTime <= 0 && k.pilotTime <= 0 && k.slipTime < race.cfg.slipTime - 0.5) {
-            k.slipTime = race.cfg.slipTime;
-            events.push({ type: 'slip', id: k.id });
-          }
-          continue;
-        }
-        hitKart(race, k, events, 'gum');
+        hitKart(race, k, events, tr.kind);
         return false;
       }
     }
@@ -803,102 +719,112 @@ function updateTraps(race, dt, events) {
   });
 }
 
-/** 沿著賽道飛，靠近目標才直接追過去（追蹤電球、彗星） */
-function chase(race, o, near, range) {
-  const target = o.target != null ? getKart(race, o.target) : null;
-  if (target && !target.finished && Math.hypot(target.x - o.x, target.y - o.y) < range && Math.abs(target.z - (o.z ?? 0)) < 60) return target;
-  return race.track.pts[(near.seg + 9) % race.track.n];
+/**
+ * 烏龜殼往前飛一步：直線前進，碰到路邊就用賽道切線反射；
+ * 和切線的夾角限制在 turtleTilt 內，所以不會倒退或卡住。
+ * 回傳 false 代表該消失：追過第一名 turtlePast 單位後，丟的人自己是第一名則繞完一整圈
+ */
+function flyTurtle(race, o, dt) {
+  const { cfg, track } = race;
+  const near = nearestOnTrack(track, o.x, o.y, o.seg ?? 0, 14);
+  let delta = near.seg - o.seg;
+  if (delta > track.n / 2) delta -= track.n;
+  if (delta < -track.n / 2) delta += track.n;
+  o.seg = near.seg;
+  o.t = near.t;
+  o.progress += delta;
+  const p = track.pts[near.seg];
+  const half = track.width / 2;
+  const side = Math.sign((o.x - near.x) * p.nx + (o.y - near.y) * p.ny) || 1;
+  const outward = Math.sin(angleDiff(p.angle, o.angle)) * side;
+  if (near.dist > half && outward > 0) o.angle = 2 * p.angle - o.angle; // 反射
+  const d = angleDiff(p.angle, o.angle);
+  o.angle = p.angle + clamp(d, -cfg.turtleTilt, cfg.turtleTilt);
+  const speed = cfg.maxSpeed * cfg.turtleSpeed;
+  o.x += Math.cos(o.angle) * speed * dt;
+  o.y += Math.sin(o.angle) * speed * dt;
+  // 保險：絕不飛出路邊，拉回邊線上
+  const again = nearestOnTrack(track, o.x, o.y, o.seg, 14);
+  const edge = half + 10;
+  if (again.dist > edge) {
+    const q = track.pts[again.seg];
+    const sd = Math.sign((o.x - again.x) * q.nx + (o.y - again.y) * q.ny) || 1;
+    o.x = again.x + q.nx * sd * edge;
+    o.y = again.y + q.ny * sd * edge;
+  }
+  o.z = roadHeight(track, again.seg, again.t);
+
+  const pos = o.progress + o.t;
+  const lead = standings(race).find((k) => !k.finished);
+  if (!lead) return false;
+  if (lead.id === o.owner) return pos - o.start < track.n; // 丟的人是第一名：繞一整圈
+  return pos < lead.progress + lead.t + cfg.turtlePast / track.spacing;
 }
 
-/** 每種飛行道具怎麼前進；回傳 false 代表消失 */
-const FLY = {
-  orb(race, o, near) {
-    o.want = chase(race, o, near, 320);
-    return { speed: race.cfg.orbSpeed, turn: race.cfg.orbTurn, life: race.cfg.orbLife };
-  },
-  comet(race, o, near) {
-    const leader = standings(race).find((k) => !k.finished);
-    if (!leader || leader.id === o.owner) return null; // 發射的人自己變成第一名，彗星就消失
-    o.target = leader.id; // 中途換人領先就改追新的第一名
-    o.want = chase(race, o, near, 260);
-    const { cometSpeed, cometLife, maxSpeed, orbTurn } = race.cfg;
-    return { speed: maxSpeed * cometSpeed, turn: orbTurn * 2.4, life: cometLife };
-  },
-  marble(race, o, near) {
-    const { marbleSpeed, marbleLife, maxSpeed } = race.cfg;
-    const p = race.track.pts[near.seg];
-    const side = Math.sign((o.x - near.x) * p.nx + (o.y - near.y) * p.ny);
-    const outward = Math.sin(angleDiff(p.angle, o.angle)) * side;
-    // 碰到路邊就反彈
-    if (near.dist > race.track.width / 2 && outward > 0) o.angle = 2 * p.angle - o.angle;
-    return { speed: maxSpeed * marbleSpeed, turn: 0, life: marbleLife };
-  },
-  disc(race, o, near) {
-    const { discSpeed, discOut, discLife, maxSpeed } = race.cfg;
-    const owner = getKart(race, o.owner);
-    const back = o.age > discOut && owner;
-    if (back && Math.hypot(owner.x - o.x, owner.y - o.y) < 24) return null;
-    o.want = back ? owner : race.track.pts[(near.seg + 9) % race.track.n];
-    return { speed: maxSpeed * discSpeed, turn: back ? 30 : 4.5, life: discLife };
-  },
-};
-
 function updateOrbs(race, dt, events) {
-  const { cfg, track } = race;
+  const { cfg } = race;
   race.orbs = race.orbs.filter((o) => {
-    const kind = o.kind ?? 'orb';
     o.age += dt;
-    const near = nearestOnTrack(track, o.x, o.y, o.seg ?? 0, o.seg == null ? -1 : 14);
-    o.seg = near.seg;
-    o.want = null;
-    const fly = FLY[kind](race, o, near);
-    if (!fly || o.age > fly.life) return false;
-    o.z = near.dist < track.width ? roadHeight(track, near.seg, near.t) : (o.z ?? 0);
-    if (o.want) o.angle += clamp(angleDiff(o.angle, Math.atan2(o.want.y - o.y, o.want.x - o.x)), -fly.turn * dt, fly.turn * dt);
-    o.x += Math.cos(o.angle) * fly.speed * dt;
-    o.y += Math.sin(o.angle) * fly.speed * dt;
-    if (o.x < 0 || o.y < 0 || o.x > WORLD.w || o.y > WORLD.h) return false;
+    if (!flyTurtle(race, o, dt)) return false;
     const rr = cfg.kartRadius + 9;
     for (const k of race.karts) {
-      if (k.finished || (k.id === o.owner && (o.age < 0.5 || kind === 'disc'))) continue;
-      // 彗星只對第一名爆炸，不會打到路上的人
-      if (kind === 'comet' && k.id !== o.target) continue;
+      if (k.finished || k.id === o.owner || k.shieldTime > 0) continue; // 護盾沒有碰撞體，龜殼直接穿過
       if ((k.x - o.x) ** 2 + (k.y - o.y) ** 2 > rr * rr || apart(race, k, o)) continue;
-      if (kind === 'disc') {
-        if (!o.hits.includes(k.id)) {
-          o.hits.push(k.id);
-          hitKart(race, k, events, kind);
-        }
-        continue;
-      }
-      if (kind === 'comet') {
-        for (const v of race.karts) if (Math.hypot(v.x - o.x, v.y - o.y) < cfg.cometBlast && !apart(race, v, o)) hitKart(race, v, events, kind);
-        events.push({ type: 'blast', id: k.id });
-      } else hitKart(race, k, events, kind);
-      return false;
+      hitKart(race, k, events, 'turtle');
+      return false; // 每顆打中一個人就消失
     }
     return true;
   });
 }
 
-/** 朝前方的賽道點開；自動領航機用 */
-function autoSteer(race, k) {
-  const p = race.track.pts[(k.seg + Math.round(5 + Math.abs(k.speed) / 45)) % race.track.n];
-  return { steer: clamp(angleDiff(k.angle, Math.atan2(p.y - k.y, p.x - k.x)) * 3.5, -1, 1), gas: true, brake: false, drift: false };
+/** 電腦玩家覺得現在該不該用手上的道具 */
+function botWants(race, k) {
+  const { cfg } = race;
+  const near = (o, r) => !o.finished && o !== k && !apart(race, k, o) && Math.hypot(o.x - k.x, o.y - k.y) < r;
+  switch (k.item) {
+    case 'turtle':
+      return !!rivalAhead(race, k); // 前面有人才丟
+    case 'drum':
+      return race.karts.some((o) => near(o, cfg.drumRange * 0.85));
+    case 'magnet':
+      return k.coins < cfg.coinMax - 1 && race.coins.filter((c) => c.active && !apart(race, k, c) && Math.hypot(c.x - k.x, c.y - k.y) < cfg.magnetRange * 0.9).length >= 2;
+    case 'banana': {
+      // 後面有車緊跟著才丟
+      const back = (o) => near(o, 320) && Math.cos(Math.atan2(o.y - k.y, o.x - k.x) - k.angle) < -0.3;
+      return race.karts.some(back);
+    }
+    case 'shield':
+      return race.orbs.some((o) => o.owner !== k.id && Math.hypot(o.x - k.x, o.y - k.y) < 260 && !apart(race, k, o))
+        || race.traps.some((t) => Math.hypot(t.x - k.x, t.y - k.y) < 120 && !apart(race, k, t));
+    default:
+      return true; // 渦輪火箭隨時可以衝
+  }
 }
 
-/** 電腦玩家：看前方賽道點轉向，偶爾甩尾、隨機用道具 */
+/** 電腦玩家：看前方賽道點轉向，偶爾甩尾、看情況用道具 */
 export function botThink(race, k) {
   const { track } = race;
   if (!k.botBrain) {
-    k.botBrain = { lane: (race.rng() - 0.5) * track.width * 0.5, itemDelay: 1 + race.rng() * 2, skill: 0.85 + race.rng() * 0.15 };
+    k.botBrain = { lane: (race.rng() - 0.5) * track.width * 0.5, itemDelay: 1 + race.rng() * 2, hold: 0, skill: 0.85 + race.rng() * 0.15 };
   }
   const brain = k.botBrain;
   const ahead = Math.round(5 + Math.abs(k.speed) / 45);
   const p = track.pts[(k.seg + ahead) % track.n];
   const tx = p.x + p.nx * brain.lane;
   const ty = p.y + p.ny * brain.lane;
-  const want = Math.atan2(ty - k.y, tx - k.x);
+  let want = Math.atan2(ty - k.y, tx - k.x);
+  // 前方正前面有香蕉皮就往旁邊閃
+  for (const tr of race.traps) {
+    if (apart(race, k, tr)) continue;
+    const dx = tr.x - k.x;
+    const dy = tr.y - k.y;
+    const along = dx * Math.cos(want) + dy * Math.sin(want);
+    const across = -dx * Math.sin(want) + dy * Math.cos(want);
+    if (along > 0 && along < 150 && Math.abs(across) < 28) {
+      want += (across > 0 ? -1 : 1) * Math.min(0.5, 60 / Math.max(along, 30));
+      break;
+    }
+  }
   const diff = angleDiff(k.angle, want);
   const steer = clamp(diff * 2.4, -1, 1);
   const sharp = Math.abs(diff) > 0.45;
@@ -916,13 +842,18 @@ export function botThink(race, k) {
     input.steer = -steer;
   }
   k.input = input;
-  if (k.item) {
+  if (k.item && k.spinTime <= 0) {
+    brain.hold += 1 / 60;
     brain.itemDelay -= 1 / 60;
     if (brain.itemDelay <= 0) {
-      brain.itemDelay = 1 + race.rng() * 3;
-      return true;
+      brain.itemDelay = 0.5 + race.rng() * 1.5;
+      // 條件沒到就先留著，抱太久（12 秒）才放掉
+      if (brain.hold > 12 || botWants(race, k)) {
+        brain.hold = 0;
+        return true;
+      }
     }
-  }
+  } else brain.hold = 0;
   return false;
 }
 
@@ -957,7 +888,7 @@ export function step(race, dt = 1 / 60) {
   for (const k of race.karts) {
     driveKart(race, k, dt, events);
   }
-  collideKarts(race, events);
+  collideKarts(race);
   for (const k of race.karts) updateProgress(race, k, events);
   updateBoxes(race, dt, events);
   updateCoins(race, dt, events);

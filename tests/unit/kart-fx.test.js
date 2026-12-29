@@ -21,7 +21,7 @@ const setup = (count = 1, quality = 'high') => {
 };
 
 test('平穩行駛沒有粒子；甩尾、加速、壓草地、飛起來、被打到都有，結束後會消失', () => {
-  for (const state of [{ drift: 0 }, { drift: 2 }, { boost: true }, { offroad: true }, { hop: 30 }, { spinAngle: 2 }, { cloak: true }, { speed: 80 }, { speed: 300 }, { boost: true, boostKind: 'mini' }, { draft: 1, speed: 260 }]) {
+  for (const state of [{ drift: 0 }, { drift: 2 }, { boost: true }, { offroad: true }, { hop: 30 }, { spinAngle: 2 }, { speed: 80 }, { speed: 300 }, { boost: true, boostKind: 'mini' }, { draft: 1, speed: 260 }]) {
     const { run } = setup();
     assert.equal(run({}, 0.3), 0);
     assert.ok(run(state, 0.5) > 3, JSON.stringify(state));
@@ -51,7 +51,7 @@ test('光帶只在加速、甩尾蓄力、飛行時亮起', () => {
 
 test('50 台車同時放特效，手機的粒子不超過上限，座標都是正常數字', () => {
   const { fx, run, part } = setup(50, 'low');
-  run({ drift: 2, boost: true, cloak: true }, 2);
+  run({ drift: 2, boost: true }, 2);
   assert.ok(fx.count > 40 && fx.count <= LIMITS.low, `${fx.count}`);
   const [smoke, sparks] = [part('fx-smoke').geometry, part('fx-particles').geometry];
   assert.equal(smoke.instanceCount + sparks.instanceCount, fx.count);

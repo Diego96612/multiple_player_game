@@ -1,5 +1,6 @@
 // 手機手把：掃 QR Code 進來，按鈕狀態即時送到主畫面
-import { ITEMS } from './games/kart/items.js';
+import { ITEMS, ITEM_IDS, itemCards } from './games/kart/items.js';
+import { CONFIG } from './games/kart/engine.js';
 import { createPhoneView } from './games/kart/phone-view.js';
 import { STEP_NAMES } from './flow.js';
 import { CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, cleanClass, cleanLoadout, effectText, optionsOf } from './games/kart/loadout.js';
@@ -293,7 +294,32 @@ function setupRemote() {
 // ---------- 大廳 ----------
 const sendStep = (dir) => sendRaw({ t: 'step', dir, from: state.lobby?.step });
 
-const LEADER_TITLES = { join: '人都到齊了嗎？', speed: '選速度', track: '選地圖' };
+const LEADER_TITLES = { join: '人都到齊了嗎？', speed: '選速度', track: '選地圖', items: '認識道具' };
+
+/** 道具說明（可捲動）：圖、名稱、短說明，內容和主畫面同一來源；圖載不到就用像素圖示 */
+function buildItemRef() {
+  const box = $('itemRef');
+  if (box.childElementCount) return;
+  const { items, rules } = itemCards(CONFIG);
+  for (const c of [...items, ...rules]) {
+    const row = el('div', 'ref-row');
+    row.dataset.item = c.id;
+    const art = el('span', 'ref-art');
+    const img = new Image();
+    img.alt = '';
+    img.addEventListener('error', () => {
+      const ico = el('i', 'ico');
+      setIcon(ico, c.icon);
+      img.replaceWith(ico);
+    });
+    img.src = c.art;
+    art.append(img);
+    const text = el('span', 'ref-text');
+    text.append(el('strong', '', c.name), el('small', '', c.desc));
+    row.append(art, text);
+    box.append(row);
+  }
+}
 
 function renderLobby(data) {
   const { step, leader, ready, settings } = data;
@@ -309,7 +335,7 @@ function renderLobby(data) {
   show('lobby');
   const cc = cleanClass(settings.cc);
   const track = data.tracks.find((t) => t.id === settings.trackId);
-  $('stepTitle').textContent = step === 'gear' ? '準備好了' : leader ? LEADER_TITLES[step] : step === 'join' ? '已加入！' : `隊長正在選${STEP_NAMES[step]}…`;
+  $('stepTitle').textContent = step === 'gear' ? '準備好了' : leader ? LEADER_TITLES[step] : step === 'join' ? '已加入！' : step === 'items' ? '隊長正在講解道具…' : `隊長正在選${STEP_NAMES[step]}…`;
   $('lobbyText').textContent = step === 'gear'
     ? `${data.readyCount} / ${data.count} 人準備好了`
     : `目前 ${data.count} 位玩家${!leader && step === 'join' ? '，等待隊長開始…' : ''}`;
@@ -318,7 +344,9 @@ function renderLobby(data) {
   $('gearSummary').hidden = $('editGear').hidden = step !== 'gear';
   $('leaderPanel').hidden = !leader;
   // 隊長選東西時把其他文字收起來，小手機不用捲動就按得到「下一步」
-  const choosing = leader && (step === 'speed' || step === 'track');
+  const choosing = step === 'items' || (leader && (step === 'speed' || step === 'track'));
+  buildItemRef();
+  $('itemRef').hidden = step !== 'items';
   $('lobbyView').classList.toggle('choosing', choosing);
   $('lobbyText').hidden = $('choiceText').hidden = $('padTip').hidden = choosing;
   for (const el of document.querySelectorAll('[data-panel]')) el.hidden = el.dataset.panel !== step;
@@ -459,6 +487,55 @@ function setupPad() {
   }, 1000);
 }
 
+// 道具格用 item-art 的圖（先全部載好）；載不到才退回像素圖示。抽道具時用同一批圖輪播
+const art = new Map(); // 圖檔名 -> 'wait' | 'ok' | 'fail'
+function preloadArt() {
+  for (const id of [...ITEM_IDS, 'coin', 'box']) {
+    const im = new Image();
+    art.set(id, 'wait');
+    im.onload = () => art.set(id, im.naturalWidth > 0 ? 'ok' : 'fail');
+    im.onerror = () => art.set(id, 'fail');
+    im.src = `/games/kart/item-art/${id}.png`;
+  }
+}
+preloadArt();
+let rollTimer = 0;
+function paintItemSlot(id, icon) {
+  const img = $('itemArt');
+  const ok = id && art.get(id) === 'ok';
+  img.hidden = !ok;
+  $('itemIcon').hidden = !!ok;
+  if (ok) {
+    const url = `/games/kart/item-art/${id}.png`;
+    if (!img.src.endsWith(url)) img.src = url;
+  }
+  setIcon($('itemIcon'), icon); // 圖也先設好，圖片載不到或換掉時才接得上
+}
+function showItemSlot(item, rolling) {
+  const known = item && Object.hasOwn(ITEMS, item);
+  if (rolling && !known) {
+    if (!rollTimer) {
+      let n = 0;
+      rollTimer = setInterval(() => {
+        const id = ITEM_IDS[n++ % ITEM_IDS.length];
+        paintItemSlot(id, ITEMS[id].icon);
+      }, 90);
+    }
+    return;
+  }
+  clearInterval(rollTimer);
+  rollTimer = 0;
+  if (known) paintItemSlot(item, ITEMS[item].icon);
+  else paintItemSlot('', '');
+}
+function showCoinArt() {
+  const ok = art.get('coin') === 'ok';
+  const img = $('coinArt');
+  if (ok && !img.src) img.src = '/games/kart/item-art/coin.png';
+  img.hidden = !ok;
+  $('coinIco').hidden = ok;
+}
+
 function renderRace(d) {
   if (state.view !== 'pad') show('pad');
   if (d.finished) {
@@ -471,14 +548,10 @@ function renderRace(d) {
   itemBtn.classList.toggle('ready', !!d.item);
   itemBtn.classList.toggle('rolling', !!d.rolling);
   const iconOf = (id) => (id && Object.hasOwn(ITEMS, id) ? ITEMS[id].icon : '');
-  setIcon($('itemIcon'), iconOf(d.item) || (d.rolling ? 'question' : ''));
+  showItemSlot(d.item, !!d.rolling);
+  showCoinArt();
   $('itemName').textContent = d.item ? d.itemName : d.rolling ? '抽道具中…' : '道具';
-  // 備用道具（右下角）、目前道具剩幾次（右上角）、收集到的能量晶片
-  setIcon($('itemSpare'), iconOf(d.spare));
-  $('itemSpare').hidden = !iconOf(d.spare);
-  $('itemSpare').title = d.spare ? d.spareName || '' : '';
-  $('itemCount').textContent = d.count > 1 ? `×${d.count}` : '';
-  $('itemCount').hidden = !(d.count > 1);
+  // 收集到的能量晶片
   $('coinText').textContent = String(d.coins || 0);
   const drift = $('driftBtn');
   drift.classList.remove('lv0', 'lv1', 'lv2');

@@ -152,7 +152,7 @@ export function classConfig(cc, base) {
   if (!r) return {};
   const times = (keys, k) => Object.fromEntries(keys.map((key) => [key, base[key] * k]));
   return {
-    ...times(['maxSpeed', 'driftMinSpeed', 'jumpSpeed', 'coastDecel', 'reverseMax', 'orbSpeed', 'orbTurn', 'jumpLift'], r.speed),
+    ...times(['maxSpeed', 'driftMinSpeed', 'jumpSpeed', 'coastDecel', 'reverseMax', 'jumpLift'], r.speed),
     ...times(['accel', 'brakeDecel'], r.power),
     ...times(['turnRate', 'turnRateFast', 'driftTurnRate'], r.turn),
     ...times(['gripNormal', 'gripDrift'], r.grip),

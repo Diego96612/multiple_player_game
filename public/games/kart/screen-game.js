@@ -177,17 +177,6 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
         case 'coin':
           if (humanIds.has(e.id)) sfx.coin();
           break;
-        case 'storm':
-          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 200 });
-          break;
-        case 'blast':
-          toast(`${nameOf(e.id)} 被彗星追上了！`, '#ffb36b');
-          sfx.drum();
-          break;
-        case 'slip':
-          if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 120 });
-          sfx.slip();
-          break;
         case 'jump':
           sfx.jump();
           break;
@@ -207,17 +196,13 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
           break;
         }
         case 'use':
-          if (e.item === 'orb') toast(`${nameOf(e.id)} 放出追蹤電球`, '#d9b3ff');
-          else if (e.item === 'comet') toast(`${nameOf(e.id)} 放出彗星，第一名小心！`, '#ffb36b');
-          else if (e.item === 'storm') {
-            toast(`${nameOf(e.id)} 召喚雷雨雲`, '#a9c8ff');
-            sfx.storm();
-          } else if (e.item === 'cloak' || e.item === 'pilot') sfx.finish();
+          world?.used(e.id, e.item); // 拿在手上的道具模型（火箭要靠這個，快照裡分不出是火箭還是加速帶）
+          if (e.item === 'turtle') toast(`${nameOf(e.id)} 丟出烏龜殼`, '#7be07b');
+          else if (e.item === 'banana') toast(`${nameOf(e.id)} 丟了香蕉皮`, '#ffd93b');
           else if (e.item === 'drum') {
             toast(`${nameOf(e.id)} 敲響震波鼓`, '#fff09a');
             sfx.drum();
           } else if (e.item === 'magnet') sfx.magnet();
-          else if (e.item === 'spring') sfx.jump();
           break;
         default:
           break;
@@ -238,9 +223,6 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
         laps: race.cfg.laps,
         item: k.item,
         itemName: k.item ? ITEMS[k.item].name : '',
-        count: k.count,
-        spare: k.spare,
-        spareName: k.spare ? ITEMS[k.spare].name : '',
         coins: k.coins,
         rolling: k.rolling > 0,
         drift: k.drifting ? (k.driftTime >= race.cfg.driftLevel2 ? 2 : k.driftTime >= race.cfg.driftLevel1 ? 1 : 0) : -1,

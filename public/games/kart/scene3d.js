@@ -9,7 +9,8 @@ import { fadeNear } from './parts.js';
 import { animateFlame, buildKart, rollWheels } from './kart-models.js';
 import { BOOST_POWER, createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
-import { effectModels, flyingModels, trapModels } from './item-models.js';
+import { itemMesh, itemSet, artUrl } from './item-models.js';
+import { CONFIG } from './engine.js';
 import { hdriKit } from './hdri.js';
 import { useHdriSky } from './sky.js';
 
@@ -20,24 +21,111 @@ export function labelScale(dist) {
   return { x: w, y: w / 4, z: 1 };
 }
 
-function itemBoxTexture(THREE) {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#b9b4ff';
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 12;
-  ctx.strokeRect(6, 6, 116, 116);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 84px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('★', 64, 70);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+
+const TAU_ = Math.PI * 2;
+const BOX_SCALE = 24 / 26.6; // 道具箱邊長約 24（模型外緣 26.6）；碰撞半徑不變
+const TURTLE_SCALE = 1.2; // 烏龜殼放大到直徑約 24，平放在路上才看得清楚
+
+/**
+ * 一種道具的大量複製：每個材質鍵一個 InstancedMesh，數量不夠就加倍重建。
+ * 模型沒載到時改用說明圖的點精靈（一個繪圖呼叫），不退回程式拼的形狀。
+ */
+function itemLayer(THREE, scene, items, parts, name, { art = null, size = 20, shadow = false, dummy }) {
+  const group = new THREE.Group();
+  group.name = name;
+  group.visible = false;
+  scene.add(group);
+  let meshes = [];
+  let cap = 0;
+  let points = null;
+  const list = items ? parts.flatMap((p) => items[p]) : [];
+  function grow(n) {
+    cap = Math.max(8, 2 ** Math.ceil(Math.log2(n)));
+    for (const m of meshes) {
+      group.remove(m);
+      m.dispose();
+    }
+    if (!items) {
+      if (!art) return;
+      if (points) {
+        group.remove(points);
+        points.geometry.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
+      const map = typeof document === 'undefined' ? null : new THREE.TextureLoader().load(artUrl(art));
+      if (map) map.colorSpace = THREE.SRGBColorSpace;
+      points ??= new THREE.Points(geo, new THREE.PointsMaterial({ map, size, sizeAttenuation: true, transparent: true, alphaTest: 0.4, color: map ? 0xffffff : 0xffd23a }));
+      points.geometry = geo;
+      points.frustumCulled = false;
+      group.add(points);
+      return;
+    }
+    meshes = list.map(({ geo, mat }) => {
+      const m = new THREE.InstancedMesh(geo, mat, cap);
+      m.count = 0;
+      m.frustumCulled = false;
+      m.castShadow = shadow && !mat.transparent;
+      m.receiveShadow = !mat.transparent;
+      if (mat.transparent) m.renderOrder = 2;
+      group.add(m);
+      return m;
+    });
+  }
+  return {
+    group,
+    /** fill(物件, 第幾個) 設定 dummy 的位置、角度、大小；回傳 false 代表這個不畫 */
+    set(objs, fill) {
+      if (objs.length > cap) grow(objs.length);
+      let n = 0;
+      const pos = points?.geometry.attributes.position;
+      for (let i = 0; i < objs.length; i++) {
+        if (fill(objs[i], i) === false) continue;
+        if (pos) pos.setXYZ(n, dummy.position.x, dummy.position.y, dummy.position.z);
+        else {
+          dummy.updateMatrix();
+          for (const m of meshes) m.setMatrixAt(n, dummy.matrix);
+        }
+        n++;
+      }
+      for (const m of meshes) {
+        m.count = n;
+        m.instanceMatrix.needsUpdate = true;
+      }
+      if (pos) {
+        points.geometry.setDrawRange(0, n);
+        pos.needsUpdate = true;
+      }
+      group.visible = n > 0;
+      return n;
+    },
+    /** 第 i 個複製品的位置（測試用） */
+    at(i, out = new THREE.Vector3()) {
+      if (points) return out.fromBufferAttribute(points.geometry.attributes.position, i);
+      const m = new THREE.Matrix4();
+      meshes[0].getMatrixAt(i, m);
+      return out.setFromMatrixPosition(m);
+    },
+    count: () => (points ? points.geometry.drawRange.count : meshes[0]?.count ?? 0),
+  };
+}
+
+/** 護盾大泡泡：中間幾乎透明，邊緣亮、帶一點彩虹色，像肥皂泡 */
+function bubbleMaterial(THREE) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { time: { value: 0 }, fade: { value: 1 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+void main() { vec4 p = modelViewMatrix * vec4( position, 1.0 ); vN = normalize( normalMatrix * normal ); vV = normalize( -p.xyz ); gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform float time; uniform float fade; varying vec3 vN; varying vec3 vV;
+void main() {
+  float f = pow( 1.0 - abs( dot( normalize( vN ), normalize( vV ) ) ), 2.0 );
+  vec3 film = 0.6 + 0.4 * cos( 6.2831 * ( vec3( 0.0, 0.33, 0.67 ) + f * 1.4 + time * 0.15 ) );
+  vec3 c = mix( vec3( 0.62, 0.88, 1.0 ), film, 0.55 ) + f * 0.35;
+  gl_FragColor = vec4( c, ( 0.07 + 0.62 * f ) * fade );
+}`,
+  });
 }
 
 /** 把 2D 世界座標換成 3D：x 不變，2D 的 y 變成 3D 的 z */
@@ -195,7 +283,7 @@ export function createResolutionTuner(max, apply, { effects = false } = {}) {
  * @param {Array<{id:number,name:string,color:string}>} o.players 所有車（含電腦）
  * @param {'high'|'mid'|'low'} [o.quality] 見 scenery.js 的 QUALITY
  */
-export function createKartScene(THREE, { track, players, quality = 'high' }) {
+export function createKartScene(THREE, { track, players, quality = 'high', items = itemSet(THREE, quality) }) {
   const scene = new THREE.Scene();
   const map = buildScenery(THREE, track, quality);
   const { mood } = map;
@@ -219,43 +307,41 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   /** 沒有附高度的東西就用地面高度 */
   const heightOf = (o) => o.z ?? groundAt(o.x, o.y);
 
-  // 道具箱
-  const boxGeo = new THREE.BoxGeometry(14, 14, 14);
-  const boxMeshes = [];
-  const boxMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, map: itemBoxTexture(THREE), emissive: 0x8844ff, transparent: true, opacity: 0.8 });
-  fadeNear(boxMat);
-  const boxGroup = new THREE.Group();
-  scene.add(boxGroup);
-
-  // 陷阱、電球用物件池
-  const trapKinds = trapModels(THREE, quality !== 'low');
-  const flyKinds = flyingModels(THREE, quality !== 'low');
-  const fx = effectModels(THREE, quality !== 'low');
-  fadeNear(fx.coin.mat);
-  const traps = { gum: [], frost: [] };
-  const orbs = Object.fromEntries(Object.keys(flyKinds).map((kind) => [kind, []]));
-  const drones = [];
-  const clouds = [];
-  let coinMesh = null;
+  // 道具：道具箱、能量晶片、香蕉皮、烏龜殼、暈眩星星都用 InstancedMesh，一種材質一個繪圖呼叫
   const dummy = new THREE.Object3D();
-  const ringGeo = new THREE.RingGeometry(0.82, 1, 40);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0xfff09a, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+  const tmp = new THREE.Vector3();
+  if (!items) console.error('道具模型（models/items.bin）沒載到：道具改畫成平面圖示，比賽照常進行');
+  const layers = {
+    boxes: itemLayer(THREE, scene, items, ['box-trim', 'box'], 'item-boxes', { art: 'box', size: 26, shadow: true, dummy }),
+    coins: itemLayer(THREE, scene, items, ['coin'], 'coins', { art: 'coin', size: 17, dummy }),
+    flyCoins: itemLayer(THREE, scene, items, ['coin'], 'fly-coin', { art: 'coin', size: 17, dummy }),
+    banana: itemLayer(THREE, scene, items, ['banana'], 'trap-banana', { art: 'banana', size: 26, shadow: true, dummy }),
+    turtle: itemLayer(THREE, scene, items, ['turtle'], 'fly-turtle', { art: 'turtle', size: 26, shadow: true, dummy }),
+    stars: itemLayer(THREE, scene, items, ['star'], 'dizzy-stars', { size: 7, dummy }),
+  };
+  const baseCache = new Map();
+  /** 道具箱、晶片的地面高度只算一次（手機每個快照都是新物件，用座標當鍵） */
+  const baseOf = (o) => {
+    const key = `${o.x}|${o.y}|${o.z ?? ''}`;
+    if (!baseCache.has(key)) baseCache.set(key, heightOf(o));
+    return baseCache.get(key);
+  };
+  // 震波鼓的光圈：每圈自己一份材質，才能各自淡出；半徑最後等於真正的作用範圍 drumRange
+  const ringGeo = new THREE.RingGeometry(0.9, 1, 64);
   const rings = [];
   const waveStart = new Map();
-  const ropeGeo = new THREE.BoxGeometry(1, 1, 1);
-  const ropeMat = new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.8 });
-  const ropes = [];
-  function pool(list, geo, mat, count, setup) {
-    while (list.length < count) {
-      const mesh = new THREE.Mesh(geo, mat);
-      setup?.(mesh);
-      scene.add(mesh);
-      list.push(mesh);
-    }
-    list.forEach((mesh, i) => {
-      mesh.visible = i < count;
-    });
-  }
+  // 磁力繩：晶片被吸過來時，從晶片到磁鐵拉一條淡藍色的光線（全部一個繪圖呼叫）
+  const pullMax = 64;
+  const pullGeo = new THREE.BufferGeometry();
+  pullGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pullMax * 6), 3));
+  const pullLines = new THREE.LineSegments(pullGeo, new THREE.LineBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.65, depthWrite: false }));
+  pullLines.name = 'magnet-pull';
+  pullLines.frustumCulled = false;
+  scene.add(pullLines);
+  const holders = new Map();
+  const usedAt = new Map();
+  const shieldAt = new Map();
+  const bubbleMat = bubbleMaterial(THREE);
 
   // 卡丁車
   for (const p of players) {
@@ -275,6 +361,101 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
   });
   scene.add(kartFx.group);
   const placeOf = (id) => karts.get(id)?.position;
+
+  /** 拿在角色手邊的道具（一台車一份，用到才建）：火箭、磁力繩、震波鼓加鼓棒、泡泡瓶 */
+  function holderOf(mesh, id) {
+    if (holders.has(id)) return holders.get(id);
+    const add = (part, name, at, scale) => {
+      const g = itemMesh(THREE, items[part], name);
+      g.position.set(...at);
+      g.scale.setScalar(scale);
+      g.visible = false;
+      mesh.add(g);
+      return g;
+    };
+    // 火箭綁在車尾上方，鼻錐朝前，噴口朝後噴火
+    const rocket = add('rocket', 'held-rocket', [-27, 22, 0], 0.85);
+    const fire = new THREE.Group();
+    fire.name = 'rocket-fire';
+    for (const [r, l, color] of [[3.4, 16, 0xff7a1a], [2, 10, 0xfff0a0]]) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, l, 12, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      cone.rotation.z = Math.PI / 2;
+      cone.position.x = -13.7 - l / 2;
+      fire.add(cone);
+    }
+    rocket.add(fire);
+    // 磁力繩舉在頭上、開口朝車頭；前面有一圈圈往外擴的吸力波
+    const magnet = add('magnet', 'held-magnet', [13, 25, 0], 0.6);
+    const pulses = [0, 1, 2].map(() => {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(18, 10, 0);
+      magnet.add(ring);
+      return ring;
+    });
+    // 震波鼓在車頭上方，鼓棒另外一組，敲的時候上下擺
+    const drum = add('drum', 'held-drum', [10, 20, 0], 0.72);
+    const sticks = itemMesh(THREE, items.drumsticks, 'held-drumsticks');
+    drum.add(sticks);
+    // 泡泡瓶：開護盾那一下在手邊冒出來
+    const bottle = add('shield', 'held-shield', [4, 26, 13], 0.8);
+    const h = { rocket, fire, magnet, pulses, drum, sticks, bottle };
+    holders.set(id, h);
+    return h;
+  }
+
+  function heldItems(k, mesh, u, time) {
+    // 護盾：車子外罩一個半透明大泡泡，最後 0.7 秒閃爍提示快結束
+    if (u.shield.material !== bubbleMat) {
+      u.shield.material = bubbleMat;
+      u.shield.scale.set(1.3, 0.95, 1.05);
+      u.shield.renderOrder = 3;
+    }
+    if (k.shield && !shieldAt.has(k.id)) shieldAt.set(k.id, time);
+    if (!k.shield) shieldAt.delete(k.id);
+    const shieldAge = k.shield ? time - shieldAt.get(k.id) : 0;
+    const ending = shieldAge > CONFIG.shieldTime - 0.7;
+    u.shield.visible = !!k.shield && (!ending || Math.floor(time * 10) % 2 === 0);
+    bubbleMat.uniforms.time.value = time;
+    if (!items) return;
+    const use = usedAt.get(k.id);
+    if (use && use.at == null) use.at = time;
+    // 火箭：用了之後一直到衝刺結束（剛用的 0.3 秒內快照可能還沒有加速旗標）
+    if (use && (use.item !== 'rocket' || (!k.boost && time - use.at > 0.3))) usedAt.delete(k.id);
+    const rocketOn = usedAt.get(k.id)?.item === 'rocket';
+    const drumOn = !!k.wave;
+    const bottleOn = !!k.shield && shieldAge < 0.9;
+    if (!rocketOn && !k.magnet && !drumOn && !bottleOn && !holders.has(k.id)) return;
+    const h = holderOf(mesh, k.id);
+    h.rocket.visible = rocketOn;
+    if (rocketOn) {
+      h.fire.scale.set(0.8 + Math.sin(time * 47) * 0.2 + Math.sin(time * 29) * 0.1, 1, 1);
+    }
+    h.magnet.visible = !!k.magnet;
+    if (k.magnet) {
+      h.magnet.rotation.z = Math.sin(time * 5) * 0.08;
+      h.pulses.forEach((ring, i) => {
+        const p = (time * 1.6 + i / 3) % 1;
+        ring.position.x = 16 + p * 26;
+        ring.scale.setScalar(4 + p * 14);
+        ring.material.opacity = 0.65 * (1 - p);
+      });
+    }
+    h.drum.visible = drumOn;
+    if (drumOn) {
+      // 一次震波敲兩下：鼓棒抬起、落下
+      const hit = Math.abs(Math.sin(time * 13));
+      h.sticks.position.y = hit * 4;
+      h.sticks.rotation.z = -0.25 + hit * 0.35;
+      h.drum.scale.setScalar(0.72 * (1 + (1 - hit) * 0.05));
+    }
+    h.bottle.visible = bottleOn;
+    if (bottleOn) {
+      const pop = Math.min(1, shieldAge / 0.15) * (shieldAge > 0.7 ? Math.max(0, (0.9 - shieldAge) / 0.2) : 1);
+      h.bottle.scale.setScalar(0.8 * pop);
+      h.bottle.rotation.y = shieldAge * 4;
+    }
+  }
 
   return {
     scene,
@@ -304,6 +485,14 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         if (mesh.userData.label && !mesh.userData.label.userData.off) mesh.userData.label.visible = near;
       }
     },
+    /** 有人用了道具（主畫面由比賽事件呼叫；手機只靠快照，看不到火箭） */
+    used(id, item) {
+      usedAt.set(id, { item, at: null }); // 時間在下一次 update 用場景時間補上
+    },
+    /** 道具模型沒載到時是 true（改畫平面圖示） */
+    itemsMissing: !items,
+    /** 各種道具的複製層（測試與截圖工具用） */
+    itemLayers: layers,
     hideLabel(id) {
       const label = karts.get(id)?.userData.label;
       if (!label) return;
@@ -314,74 +503,47 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
     update(view, time) {
       map.update(time);
       daylight.update(time);
-      if (boxMeshes.length !== view.boxes.length) {
-        boxGroup.clear();
-        boxMeshes.length = 0;
-        for (const b of view.boxes) {
-          const m = new THREE.Mesh(boxGeo, boxMat);
-          m.position.set(b.x, heightOf(b) + 13, b.y);
-          m.userData.base = heightOf(b);
-          if (b.twin) {
-            // 雙道具箱：上下兩個連在一起
-            const top = new THREE.Mesh(boxGeo, boxMat);
-            top.position.y = 17;
-            top.rotation.y = 0.8;
-            m.add(top);
-          }
-          boxGroup.add(m);
-          boxMeshes.push(m);
-        }
-      }
-      boxMat.emissive.setHSL((time * 0.3) % 1, 0.85, 0.22);
-      view.boxes.forEach((b, i) => {
-        const m = boxMeshes[i];
-        m.visible = b.active;
-        m.rotation.set(b.twin ? 0 : time * 1.3, time * 1.7, 0);
-        m.position.y = m.userData.base + 13 + Math.sin(time * 3 + i) * 2;
+      // 道具箱：浮在路面上方慢慢轉，看得到六面的問號；被吃掉的不畫
+      layers.boxes.set(view.boxes, (b, i) => {
+        if (!b.active) return false;
+        dummy.position.set(b.x, baseOf(b) + 17 + Math.sin(time * 2 + i) * 1.5, b.y);
+        dummy.rotation.set(Math.sin(time * 0.7 + i) * 0.16, time * 0.55 + i * 0.9, Math.cos(time * 0.6 + i) * 0.16);
+        dummy.scale.setScalar(BOX_SCALE);
+        return true;
       });
-
-      for (const [kind, { geo, mat }] of Object.entries(trapKinds)) {
-        const list = view.traps.filter((t) => (t.kind ?? 'gum') === kind);
-        pool(traps[kind], geo, mat, list.length, (m) => { m.name = `trap-${kind}`; });
-        list.forEach((t, i) => traps[kind][i].position.set(t.x, heightOf(t), t.y));
-      }
-      for (const [kind, { geo, mat }] of Object.entries(flyKinds)) {
-        const list = view.orbs.filter((o) => (o.kind ?? 'orb') === kind);
-        pool(orbs[kind], geo, mat, list.length, (m) => { m.name = `fly-${kind}`; });
-        list.forEach((o, i) => {
-          orbs[kind][i].position.set(o.x, heightOf(o) + 10 + Math.sin(time * 12 + i) * 2, o.y);
-          const mesh = orbs[kind][i];
-          if (kind === 'comet') {
-            // 頭朝前進方向，尾巴拖在後面
-            const from = mesh.userData.from ?? { x: o.x, y: o.y };
-            if (Math.hypot(o.x - from.x, o.y - from.y) > 1) {
-              mesh.rotation.y = -Math.atan2(o.y - from.y, o.x - from.x);
-              mesh.userData.from = { x: o.x, y: o.y };
-            } else mesh.userData.from = from;
-          } else mesh.rotation.y = time * 14;
-        });
-      }
-
-      const coins = view.coins ?? [];
-      if (coins.length && coinMesh?.count !== coins.length) {
-        coinMesh = new THREE.InstancedMesh(fx.coin.geo, fx.coin.mat, coins.length);
-        coinMesh.name = 'coins';
-        coinMesh.frustumCulled = false;
-        scene.add(coinMesh);
-      }
-      coins.forEach((c, i) => {
-        dummy.position.set(c.x, heightOf(c) + 12 + Math.sin(time * 3 + i) * 1.5, c.y);
-        dummy.rotation.set(0, time * 3 + i * 0.4, 0);
-        dummy.scale.setScalar(c.active ? 1 : 0);
-        dummy.updateMatrix();
-        coinMesh.setMatrixAt(i, dummy.matrix);
+      // 能量晶片：直立旋轉
+      layers.coins.set(view.coins ?? [], (c, i) => {
+        if (!c.active) return false;
+        dummy.position.set(c.x, baseOf(c) + 12 + Math.sin(time * 3 + i) * 1.5, c.y);
+        dummy.rotation.set(0, time * 2.6 + i * 0.4, 0);
+        dummy.scale.setScalar(1);
+        return true;
       });
-      if (coinMesh) coinMesh.instanceMatrix.needsUpdate = true;
+      // 被磁力繩吸過去的晶片：用飛行中的位置畫，轉得比較快
+      const flying = view.flyCoins ?? [];
+      layers.flyCoins.set(flying, (c, i) => {
+        dummy.position.set(c.x, heightOf(c) + 12, c.y);
+        dummy.rotation.set(0, time * 9 + i, 0);
+        dummy.scale.setScalar(0.9);
+        return true;
+      });
+      // 香蕉皮平放在路面，方向依位置固定；烏龜殼平放在路面上一邊轉一邊前進
+      const traps = view.traps.filter((t) => (t.kind ?? 'banana') === 'banana');
+      layers.banana.set(traps, (t) => {
+        dummy.position.set(t.x, heightOf(t) + 0.3, t.y);
+        dummy.rotation.set(0, ((t.x * 12.9898 + t.y * 78.233) % TAU_), 0);
+        dummy.scale.setScalar(1);
+        return true;
+      });
+      const shells = view.orbs.filter((o) => (o.kind ?? 'turtle') === 'turtle');
+      layers.turtle.set(shells, (o, i) => {
+        dummy.position.set(o.x, heightOf(o) + 0.5, o.y);
+        dummy.rotation.set(0, time * 11 + i * 2.1, 0);
+        dummy.scale.setScalar(TURTLE_SCALE);
+        return true;
+      });
 
       const waves = [];
-      const pulls = [];
-      const pilots = [];
-      const rained = [];
       for (const k of view.karts) {
         const mesh = karts.get(k.id);
         if (!mesh) continue;
@@ -408,16 +570,10 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
         const tilt = Math.max(-0.2, Math.min(0.2, swing * (k.drift >= 0 ? 0.075 : 0.05)));
         u.tilt = (u.tilt ?? 0) + (tilt - (u.tilt ?? 0)) * 0.15;
         u.body.rotation.x = k.spinAngle ? 0 : u.tilt;
-        u.shield.visible = !!(k.shield || k.cloak);
-        if (k.cloak) u.shield.material.color.setHSL(0.56 + Math.sin(time * 2.4) * 0.17, 0.9, 0.62); // 極光：綠、藍、紫之間慢慢變
-        else if (u.wasCloak) u.shield.material.color.set(0x78dcff);
-        u.wasCloak = !!k.cloak;
-        if (k.pilot) pilots.push(mesh.position);
-        if (k.storm) rained.push(mesh.position);
+        heldItems(k, mesh, u, time);
         // 四輪滾動、前輪轉向：有方向盤角度就用，手機快照沒有就用轉向速度推估
         rollWheels(mesh, k.speed || 0, k.wheel ?? swing * 0.4, time);
         if (k.wave) waves.push([mesh, k.id]);
-        if (k.pull != null && karts.has(k.pull)) pulls.push([mesh.position, karts.get(k.pull).position]);
         u.paint.transparent = !k.connected;
         u.paint.opacity = k.connected ? 1 : 0.45;
       }
@@ -425,34 +581,52 @@ export function createKartScene(THREE, { track, players, quality = 'high' }) {
       kartFx.setLight(daylight.mood);
       kartFx.update(view.karts, placeOf, time);
 
-      // 震波：從車子往外擴散的光圈
+      // 暈眩：頭上繞一圈星星（不跟著車身打轉）
+      const dizzy = view.karts.filter((k) => (k.stun || k.spinAngle) && karts.has(k.id));
+      const starList = dizzy.flatMap((k) => [0, 1, 2, 3, 4].map((j) => [k, j]));
+      layers.stars.set(starList, ([k, j]) => {
+        const at = karts.get(k.id).position;
+        const a = time * 4.2 + (j / 5) * Math.PI * 2;
+        dummy.position.set(at.x + Math.cos(a) * 12, at.y + 42 + Math.sin(a * 2 + j) * 1.6, at.z + Math.sin(a) * 12);
+        dummy.rotation.set(0, -a, Math.sin(time * 6 + j) * 0.4);
+        dummy.scale.setScalar(1.1);
+        return true;
+      });
+      // 磁力繩的光線：飛行中的晶片 → 吸它的那台車的磁鐵
+      const pos = pullGeo.attributes.position;
+      let pulls = 0;
+      for (const c of flying) {
+        const h = holders.get(c.to);
+        if (pulls >= pullMax || !h?.magnet.visible) continue;
+        h.magnet.getWorldPosition(tmp);
+        pos.setXYZ(pulls * 2, c.x, heightOf(c) + 12, c.y);
+        pos.setXYZ(pulls * 2 + 1, tmp.x, tmp.y, tmp.z);
+        pulls++;
+      }
+      pullGeo.setDrawRange(0, pulls * 2);
+      pos.needsUpdate = true;
+      pullLines.visible = pulls > 0;
+      pullLines.material.opacity = 0.45 + Math.sin(time * 18) * 0.2;
+
+      // 震波：從車子往外擴散的光圈，最後的半徑就是震波鼓真正打得到的範圍
       const seen = new Set(waves.map(([, id]) => id));
       for (const id of waveStart.keys()) if (!seen.has(id)) waveStart.delete(id);
-      pool(rings, ringGeo, ringMat, waves.length, (m) => {
-        m.rotation.x = -Math.PI / 2;
-        m.name = 'wave';
-      });
-      waves.forEach(([mesh, id], i) => {
+      while (rings.length < waves.length) {
+        const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfff09a, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.name = 'wave';
+        scene.add(ring);
+        rings.push(ring);
+      }
+      rings.forEach((ring, i) => {
+        ring.visible = i < waves.length;
+        if (!ring.visible) return;
+        const [mesh, id] = waves[i];
         if (!waveStart.has(id)) waveStart.set(id, time);
-        rings[i].position.copy(mesh.position).y += 6;
-        rings[i].scale.setScalar(20 + Math.min(1, (time - waveStart.get(id)) / 0.45) * 190);
-      });
-      const above = (list, model, spots, lift, spin) => {
-        pool(list, model.geo, model.mat, spots.length, (m) => { m.name = model.name; });
-        spots.forEach((at, i) => {
-          list[i].position.copy(at).y += lift + Math.sin(time * 5 + i) * 1.5;
-          list[i].rotation.y = time * spin;
-        });
-      };
-      above(drones, fx.drone, pilots, 56, 6);
-      above(clouds, fx.cloud, rained, 58, 0.4);
-      // 磁力繩：兩台車之間的光束
-      pool(ropes, ropeGeo, ropeMat, pulls.length, (m) => { m.name = 'rope'; });
-      pulls.forEach(([a, b], i) => {
-        const rope = ropes[i];
-        rope.position.copy(a).add(b).multiplyScalar(0.5).y += 10;
-        rope.scale.set(1.4 + Math.sin(time * 40) * 0.5, 1.4, a.distanceTo(b));
-        rope.lookAt(b.x, b.y + 10, b.z);
+        const p = Math.min(1, (time - waveStart.get(id)) / (CONFIG.waveTime * 0.9));
+        ring.position.copy(mesh.position).y += 6;
+        ring.scale.setScalar(20 + (1 - (1 - p) * (1 - p)) * (CONFIG.drumRange - 20));
+        ring.material.opacity = 0.85 * (1 - p * 0.75);
       });
     },
     /**

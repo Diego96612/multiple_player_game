@@ -37,6 +37,7 @@
     <h1 id="stepTitle" class="step-title px"></h1>
     <p id="lobbyText" class="lobby-text">等待隊長開始…</p>
     <p id="choiceText" class="tip"></p>
+    <div id="itemRef" class="item-ref" hidden aria-label="道具說明"></div>
     <p id="gearSummary" class="tip" hidden></p>
     <button id="editGear" class="ghost" type="button" hidden><i class="ico still" data-ico="wrench" style="--s:32px"></i>再改一下</button>
     <div id="leaderPanel" class="leader-panel" hidden>
@@ -92,7 +93,7 @@
     <header class="pad-top">
       <span id="rankText" class="rank px">-/-</span>
       <span id="lapText" class="lap px">圈 -/-</span>
-      <span class="coins" aria-label="能量晶片"><i class="ico" data-ico="coin" style="--s:32px"></i><b id="coinText">0</b></span>
+      <span class="coins" aria-label="能量晶片"><img id="coinArt" class="coin-art" alt="" hidden><i id="coinIco" class="ico" data-ico="coin" style="--s:32px"></i><b id="coinText">0</b></span>
       <button id="autoGasBtn" class="toggle" type="button" aria-pressed="true">自動油門：開</button>
     </header>
     <div class="steer">
@@ -100,7 +101,7 @@
       <div class="btn" data-key="right" aria-label="右轉"><i class="ico still" data-ico="arrow"></i></div>
     </div>
     <div class="actions">
-      <div class="btn item" data-key="item" id="itemBtn" aria-label="使用道具"><i id="itemIcon" class="ico" data-ico=""></i><small id="itemName">道具</small><b id="itemCount" class="item-count" hidden></b><i id="itemSpare" class="item-spare ico still" data-ico="" aria-label="備用道具" hidden></i></div>
+      <div class="btn item" data-key="item" id="itemBtn" aria-label="使用道具"><img id="itemArt" class="item-art" alt="" hidden><i id="itemIcon" class="ico" data-ico=""></i><small id="itemName">道具</small></div>
       <div class="btn drift" data-key="drift" id="driftBtn" aria-label="甩尾"><span class="px">甩尾</span></div>
       <div class="btn brake" data-key="brake" aria-label="煞車"><span class="px">煞車</span></div>
       <div class="btn gas" data-key="gas" id="gasBtn" aria-label="油門" hidden><span class="px">油門</span></div>

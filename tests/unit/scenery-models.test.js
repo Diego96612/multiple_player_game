@@ -616,3 +616,65 @@ test('霓虹高架：離賽道近的大樓用 Blender 外牆細部，遠的用�
   for (const name of ['balconies-3d', 'grilles-3d', 'aircon-3d']) assert.ok(!low.has(name), `手機不該有 ${name}`);
   assert.ok(low.has('balconies'));
 });
+
+test('道具改版的 Blender 模型：六種道具、能量晶片、道具箱都有精細版與手機版，面數在上限內，座標都是有限數', async () => {
+  await loadSceneryModels();
+  const fs = await import('node:fs');
+  // 精細版的面數上限（道具箱是玻璃體加邊框問號合計）；手機版約精細版的四分之一，金幣與龜殼另有硬上限
+  const LIMIT = { rocket: 3500, magnet: 3500, turtle: 3000, drum: 3500, drumsticks: 3500, banana: 1500, shield: 3500, coin: 600, star: 600 };
+  const LOW = { coin: 120, turtle: 400 };
+  const count = (name) => {
+    const kit = sceneryKit(THREE, name);
+    assert.ok(kit, `少了 ${name}`);
+    let triangles = 0;
+    for (const g of Object.values(kit.geometries())) {
+      triangles += g.index.count / 3;
+      assert.ok(g.attributes.position.array.every(Number.isFinite), `${name} 的座標有非有限數`);
+      assert.ok(g.attributes.normal.array.every(Number.isFinite), `${name} 的法線有非有限數`);
+      assert.equal(g.attributes.color.count, g.attributes.position.count);
+    }
+    return triangles;
+  };
+  for (const [part, max] of Object.entries(LIMIT)) {
+    const hi = count(`item-${part}`);
+    const lo = count(`item-${part}-low`);
+    assert.ok(hi > 50 && hi <= max, `item-${part} 面數 ${hi}，上限 ${max}`);
+    assert.ok(lo <= Math.max(hi * 0.3, 80), `item-${part}-low 面數 ${lo}，應約為精細版 ${hi} 的四分之一`);
+    if (LOW[part]) assert.ok(lo <= LOW[part], `item-${part}-low 面數 ${lo}，上限 ${LOW[part]}`);
+  }
+  const box = count('item-box') + count('item-box-trim');
+  assert.ok(box <= 2500, `道具箱合計 ${box}，上限 2500`);
+  assert.ok(count('item-box-low') + count('item-box-trim-low') <= box * 0.3);
+  // 玻璃體獨立一個零件、只有 glass 材質，問號和邊框不混進去
+  assert.deepEqual(Object.keys(sceneryKit(THREE, 'item-box').geometries()), ['glass']);
+  assert.ok(!Object.keys(sceneryKit(THREE, 'item-box-trim').geometries()).includes('glass'));
+  const size = fs.statSync(new URL('../../public/games/kart/models/items.bin', import.meta.url)).size;
+  assert.ok(size <= 1024 * 1024, `items.bin ${size} 位元組，超過 1 MB`);
+});
+
+test('道具模型的大小與原點：金幣直立面朝 ±z、道具箱以中心為原點、其他放在地上', async () => {
+  await loadSceneryModels();
+  const bounds = (name) => {
+    const b = new THREE.Box3();
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      g.computeBoundingBox();
+      b.union(g.boundingBox);
+    }
+    return b;
+  };
+  for (const suffix of ['', '-low']) {
+    const coin = bounds(`item-coin${suffix}`);
+    assert.ok(Math.abs(coin.max.y - 8.5) < 0.6 && Math.abs(coin.min.y + 8.5) < 0.6, `item-coin${suffix} 直徑不對`);
+    assert.ok(coin.max.z < 2 && coin.min.z > -2, `item-coin${suffix} 應該是薄的、面朝 ±z`);
+    const box = bounds(`item-box-trim${suffix}`).union(bounds(`item-box${suffix}`));
+    for (const k of ['x', 'y', 'z']) assert.ok(Math.abs(box.max[k] + box.min[k]) < 0.5 && box.max[k] > 12 && box.max[k] < 14, `道具箱${suffix} 的 ${k} 不對`);
+    for (const part of ['magnet', 'turtle', 'drum', 'banana', 'shield']) {
+      const b = bounds(`item-${part}${suffix}`);
+      assert.ok(Math.abs(b.min.y) < 0.5, `item-${part}${suffix} 的底部應該在 y = 0，現在是 ${b.min.y.toFixed(2)}`);
+    }
+    const turtle = bounds(`item-turtle${suffix}`);
+    assert.ok(Math.abs(turtle.max.x - 10) < 1 && Math.abs(turtle.max.z - 8.5) < 1, `item-turtle${suffix} 大小不對`);
+    const rocket = bounds(`item-rocket${suffix}`);
+    assert.ok(rocket.max.x - rocket.min.x > 24 && rocket.max.x - rocket.min.x < 28, `item-rocket${suffix} 長度不對`);
+  }
+});

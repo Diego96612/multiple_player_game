@@ -124,7 +124,7 @@ test('速度等級：50、150、300', () => {
   assert.equal(fast.turnRateFast, CONFIG.turnRateFast * 1.15);
   assert.equal(fast.gripDrift, CONFIG.gripDrift * 1.3);
   assert.equal(fast.boostFactor, 1.3);
-  assert.equal(fast.orbTurn, CONFIG.orbTurn * 1.3);
+  assert.ok(!('orbTurn' in fast) && !('orbSpeed' in fast), '龜殼速度跟著極速算，不用另外調');
   assert.ok(!('steerIn' in fast) && !('steerOut' in fast));
   for (const v of Object.values(fast)) assert.ok(Number.isFinite(v));
   assert.ok(!('overDecel' in classConfig(300, { ...CONFIG, overDecel: undefined })));

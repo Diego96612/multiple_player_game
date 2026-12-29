@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ICONS, ICON_COLORS } from '../../public/pixel-icons.js';
-import { GLYPHS, iconFrameCount, iconFrames, isPlain, label, pxTextWidth, pixelate } from '../../public/pixel.js';
+import { GLYPHS, artReady, drawArt, iconFrameCount, iconFrames, isPlain, label, pxTextWidth, pixelate } from '../../public/pixel.js';
 import { ITEMS } from '../../public/games/kart/items.js';
 
 test('每個圖示都是 16×16，字母都在調色盤裡', () => {
@@ -57,4 +57,71 @@ test('Node 裡沒有畫布時，繪圖函式安靜略過', () => {
   const ctx = new Proxy({}, { get: () => () => {} });
   assert.doesNotThrow(() => label(ctx, '第 1 名', 0, 0, 20, '#fff'));
   assert.equal(pixelate({ width: 10, height: 10 }, 4, 4), null);
+});
+
+test('道具圖片：先載好才畫，縮小時逐次減半，載不到退回像素圖示，同一張圖不重複建立', async () => {
+  const made = [];
+  const loaded = new Map();
+  class FakeImage {
+    constructor() {
+      made.push(this);
+    }
+
+    set src(v) {
+      this._src = v;
+      this.naturalWidth = v.includes('missing') ? 0 : 512;
+      queueMicrotask(() => (v.includes('missing') ? this.onerror?.() : this.onload?.()));
+      loaded.set(v, this);
+    }
+
+    get src() {
+      return this._src;
+    }
+  }
+  const canvases = [];
+  globalThis.Image = FakeImage;
+  globalThis.document = {
+    createElement: () => {
+      const c = { width: 0, height: 0, getContext: () => ({ drawImage() {}, fillRect() {}, set fillStyle(v) {}, set imageSmoothingEnabled(v) {}, set imageSmoothingQuality(v) {} }) };
+      canvases.push(c);
+      return c;
+    },
+  };
+  try {
+    const calls = [];
+    const ctx = {
+      save() {}, restore() {},
+      drawImage: (...a) => calls.push(['image', ...a]),
+      fillRect: (...a) => calls.push(['rect', ...a]),
+      set imageSmoothingEnabled(v) { calls.push(['smooth', v]); },
+      set imageSmoothingQuality(v) {},
+      set fillStyle(v) {},
+    };
+    drawArt(ctx, 'turtle', 0, 0, 48, 'turtle'); // 還沒載好：退回像素圖示
+    assert.ok(calls.some((c) => c[0] === 'image' || c[0] === 'rect'), '載入前先畫像素圖示');
+    assert.equal(artReady('turtle'), false);
+    await Promise.resolve();
+    assert.equal(artReady('turtle'), true);
+    assert.match(loaded.keys().next().value, /\/games\/kart\/item-art\/turtle\.png$/);
+    calls.length = 0;
+    drawArt(ctx, 'turtle', 10, 20, 48, 'turtle');
+    const draw = calls.find((c) => c[0] === 'image');
+    assert.deepEqual(draw.slice(2), [10, 20, 48, 48]);
+    assert.ok(calls.some((c) => c[0] === 'smooth' && c[1] === true), '縮小要平滑，不可以套 pixelated');
+    assert.ok(canvases.length >= 3, '512 縮到 48 要逐次減半：256、128、64');
+    const before = canvases.length;
+    for (let i = 0; i < 5; i++) drawArt(ctx, 'turtle', 0, 0, 48, 'turtle');
+    assert.equal(canvases.length, before, '每幀不重建');
+    assert.equal(made.filter((m) => m._src.includes('turtle')).length, 1, '同一張圖只載一次');
+    // 載不到：一直退回像素圖示
+    drawArt(ctx, 'missing', 0, 0, 32, 'coin');
+    await Promise.resolve();
+    assert.equal(artReady('missing'), false);
+    calls.length = 0;
+    drawArt(ctx, 'missing', 0, 0, 32, 'coin');
+    assert.ok(!calls.some((c) => c[0] === 'image' && c[1] === made.find((m) => m._src.includes('missing'))));
+  } finally {
+    delete globalThis.Image;
+    delete globalThis.document;
+  }
 });

@@ -1,7 +1,7 @@
 // 主畫面繪圖：全部用 Canvas 畫，沒有外部圖檔
 import { WORLD } from './tracks.js';
 import { ITEMS, standings } from './engine.js';
-import { drawIcon } from '../../pixel.js';
+import { drawArt, preloadArt } from '../../pixel.js';
 import {
   groundColor, groundDistance, groundHeight, lerp, safeOffset, smooth, trackInfo, treePositions, waterDepth, barriers,
 } from './terrain.js';
@@ -361,15 +361,9 @@ function drawKart(ctx, k, time) {
   ctx.fillRect(0, -3, 3, 6);
   ctx.restore();
 
-  if (k.stormTime > 0) {
-    ctx.font = '44px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🌧️', k.x, k.y);
-  }
-  if (k.shieldTime > 0 || k.cloakTime > 0 || k.pilotTime > 0) {
+  if (k.shieldTime > 0) {
     ctx.save();
-    const hue = k.shieldTime > 0 ? 195 : 200 + Math.sin(time * 2.4) * 60;
+    const hue = 195;
     ctx.strokeStyle = `hsla(${hue}, 100%, 72%, 0.9)`;
     ctx.fillStyle = `hsla(${hue}, 100%, 72%, 0.2)`;
     ctx.lineWidth = 2;
@@ -430,14 +424,13 @@ function drawBox(ctx, b, time) {
   ctx.restore();
 }
 
-const ORB_LOOK = { orb: ['#d9b3ff', '#b46bff', 11], marble: ['#5b8bff', '#9a5bff', 11], disc: ['#ffb02e', '#ff5a3c', 13], comet: ['#ffd166', '#ff3d3d', 18] };
-
 /**
  * 每一幀的繪製
  * @param {CanvasRenderingContext2D} ctx
  */
 export function drawFrame(ctx, race, trackLayer, view, time, toasts = []) {
   const { w, h } = view;
+  preloadArt([...Object.keys(ITEMS), 'box']);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#0d0f1a';
   ctx.fillRect(0, 0, w, h);
@@ -463,48 +456,41 @@ export function drawFrame(ctx, race, trackLayer, view, time, toasts = []) {
   }
   for (const b of race.boxes) drawBox(ctx, b, time);
   for (const tr of race.traps) {
-    if (tr.kind === 'frost') {
-      ctx.fillStyle = 'rgba(170,235,255,0.85)';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(tr.x, tr.y, 28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      continue;
-    }
-    ctx.fillStyle = '#ff6fcf';
-    ctx.strokeStyle = '#b8338f';
+    // 香蕉皮：黃色月牙
+    ctx.fillStyle = '#ffd93b';
+    ctx.strokeStyle = '#9a7a10';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(tr.x, tr.y, 12, 0, Math.PI * 2);
+    ctx.ellipse(tr.x, tr.y, 12, 5, 0.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.beginPath();
-    ctx.arc(tr.x - 4, tr.y - 4, 4, 0, Math.PI * 2);
-    ctx.fill();
   }
   for (const o of race.orbs) {
+    // 烏龜殼：綠色圓殼
     ctx.save();
-    const [fill, glow, size] = ORB_LOOK[o.kind ?? 'orb'];
-    ctx.shadowColor = glow;
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = fill;
+    ctx.shadowColor = '#7be07b';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#5fae4a';
     ctx.beginPath();
-    ctx.arc(o.x, o.y, size, 0, Math.PI * 2);
+    ctx.arc(o.x, o.y, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+  // 被磁力繩吸過去的晶片
+  for (const c of race.coins) {
+    if (!c.fly) continue;
+    ctx.fillStyle = '#35f0c0';
+    ctx.beginPath();
+    ctx.arc(c.fly.x, c.fly.y, 6, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.lineWidth = 7;
   for (const k of race.karts) {
-    const rival = k.pull && race.karts.find((o) => o.id === k.pull.id);
-    if (rival) {
-      ctx.strokeStyle = 'rgba(255,90,90,0.8)';
+    if (k.magnetTime > 0) {
+      ctx.strokeStyle = 'rgba(255,90,90,0.5)';
       ctx.beginPath();
-      ctx.moveTo(k.x, k.y);
-      ctx.lineTo(rival.x, rival.y);
+      ctx.arc(k.x, k.y, race.cfg.magnetRange, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (k.waveTime > 0) {
@@ -588,7 +574,7 @@ function drawStandings(ctx, order, race, x, w, h) {
     ctx.fillStyle = '#9aa3c7';
     const status = k.finished ? '完賽' : `${k.lap}/${race.cfg.laps}`;
     ctx.fillText(status, x + w - 16, y + rowH / 2);
-    const item = k.item ? ITEMS[k.item].icon : k.rolling ? 'question' : '';
-    if (item) drawIcon(ctx, item, x + w - 16 - ctx.measureText(status).width - 24, y + rowH / 2 - 8, 16);
+    const item = k.item ?? (k.rolling ? 'box' : '');
+    if (item) drawArt(ctx, item, x + w - 16 - ctx.measureText(status).width - 28, y + rowH / 2 - 10, 20, item === 'box' ? 'question' : ITEMS[item].icon);
   });
 }

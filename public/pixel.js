@@ -133,6 +133,73 @@ export function drawIcon(ctx, name, x, y, size = 32, frame = 0) {
   if (img) blit(ctx, img, x, y, size, size);
 }
 
+// ---------- 道具圖片（item-art/<id>.png）----------
+// 比賽中的道具格、晶片計數都用這批圖；先載好，載不到就退回像素圖示。縮小時逐次減半，邊緣才平滑
+export const ART_DIR = '/games/kart/item-art/';
+const art = new Map();
+
+/** 開始載入一張圖（只載一次）；Node 測試裡沒有 Image，回傳 null */
+export function loadArt(name) {
+  if (typeof Image === 'undefined') return null;
+  let a = art.get(name);
+  if (!a) {
+    a = { img: new Image(), ok: false, failed: false };
+    a.img.onload = () => {
+      a.ok = a.img.naturalWidth > 0;
+      a.failed = !a.ok;
+    };
+    a.img.onerror = () => {
+      a.failed = true;
+    };
+    a.img.src = `${ART_DIR}${name}.png`;
+    art.set(name, a);
+  }
+  return a;
+}
+
+export const preloadArt = (names) => names.forEach(loadArt);
+
+/** 圖已經載好、可以直接畫了嗎 */
+export const artReady = (name) => !!loadArt(name)?.ok;
+
+function artAt(a, name, size) {
+  return cached(`art|${name}|${size}`, () => {
+    let src = a.img;
+    let w = a.img.naturalWidth;
+    while (w / 2 >= size) {
+      const c = makeCanvas(w / 2, w / 2);
+      if (!c) break;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(src, 0, 0, c.width, c.height);
+      src = c;
+      w = c.width;
+    }
+    return src;
+  });
+}
+
+/**
+ * 畫道具圖片，大小是畫面上的邊長；圖還沒載好或載不到，就畫 fallback 這個像素圖示
+ * @param {string} name 圖檔名（不含 .png），例如 turtle、coin、box
+ * @param {string} [fallback] 退回用的像素圖示名稱
+ */
+export function drawArt(ctx, name, x, y, size, fallback, frame = 0) {
+  const a = loadArt(name);
+  if (!a?.ok) {
+    if (fallback) drawIcon(ctx, fallback, x, y, size, frame);
+    return;
+  }
+  const px = Math.max(1, Math.round(size));
+  const src = artAt(a, name, px);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, x, y, size, size);
+  ctx.restore();
+}
+
 /** 所有動畫格橫排成一張圖（網頁用 CSS steps 播放） */
 export function iconStripURL(name) {
   const frames = iconFrames(name);

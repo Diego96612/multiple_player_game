@@ -2,9 +2,9 @@
 import { makeBoxes, makeCoins } from './engine.js';
 
 /** 地上陷阱的種類，快照裡只傳編號 */
-const TRAPS = ['gum', 'frost'];
+const TRAPS = ['banana'];
 /** 飛行道具的種類 */
-const ORBS = ['orb', 'marble', 'disc', 'comet'];
+const ORBS = ['turtle'];
 
 const bitsOf = (list) => list.map((o) => (o.active ? '1' : '0')).join('');
 
@@ -20,6 +20,9 @@ function driftLevel(k, cfg) {
 
 /** 噴射的強弱（只影響畫面）：剩下的時間越長越猛，快結束時縮小 */
 const boostKind = (k, cfg) => (k.boostTime > cfg.boostSmall ? 'big' : 'mini');
+
+/** 正被磁力繩吸過去的晶片（飛行中的位置） */
+const flyCoinsOf = (coins) => coins.filter((c) => c.fly).map((c) => ({ x: c.fly.x, y: c.fly.y, z: c.fly.z, to: c.fly.id }));
 
 /** 把比賽狀態轉成 3D 繪圖用的統一格式（主畫面直接用） */
 export function viewFromRace(race) {
@@ -40,18 +43,17 @@ export function viewFromRace(race) {
       shield: k.shieldTime > 0,
       finished: k.finished,
       connected: k.connected || k.bot,
-      slip: k.slipTime > 0,
       wave: k.waveTime > 0,
       offroad: k.offroad,
-      cloak: k.cloakTime > 0,
-      pilot: k.pilotTime > 0,
-      storm: k.stormTime > 0,
-      pull: k.pull?.id ?? null,
+      stun: k.spinTime > 0,
+      magnet: k.magnetTime > 0,
+      magnetTime: k.magnetTime,
       drift: driftLevel(k, race.cfg),
       spinAngle: k.spinTime > 0 ? k.spinAngle : 0,
     })),
     boxes: race.boxes,
     coins: race.coins,
+    flyCoins: flyCoinsOf(race.coins),
     traps: race.traps,
     orbs: race.orbs,
   };
@@ -70,17 +72,15 @@ export function encodeSnapshot(race) {
         (k.finished ? 4 : 0) |
         (k.connected || k.bot ? 8 : 0) |
         ((driftLevel(k, race.cfg) + 1) << 4) |
-        (k.slipTime > 0 ? 64 : 0) |
         (k.waveTime > 0 ? 128 : 0) |
-        (k.cloakTime > 0 ? 256 : 0) |
-        (k.pilotTime > 0 ? 512 : 0) |
-        (k.stormTime > 0 ? 1024 : 0) |
+        (k.spinTime > 0 ? 256 : 0) |
         (k.offroad ? 2048 : 0) |
         (boostKind(k, race.cfg) === 'big' ? 4096 : 0);
-      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), ...(k.pull ? [k.pull.id] : [])];
+      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), r1(k.magnetTime)];
     }),
     b: bitsOf(race.boxes),
     c: bitsOf(race.coins),
+    cf: flyCoinsOf(race.coins).map((c) => [r1(c.x), r1(c.y), Math.round(c.z || 0), c.to]),
     tr: race.traps.map((t) => [r1(t.x), r1(t.y), Math.round(t.z || 0), Math.max(0, TRAPS.indexOf(t.kind))]),
     o: race.orbs.map((o) => [r1(o.x), r1(o.y), Math.round(o.z || 0), Math.max(0, ORBS.indexOf(o.kind))]),
   };
@@ -100,27 +100,26 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     shield: !!(a[6] & 2),
     finished: !!(a[6] & 4),
     connected: !!(a[6] & 8),
-    slip: !!(a[6] & 64),
     wave: !!(a[6] & 128),
-    cloak: !!(a[6] & 256),
-    pilot: !!(a[6] & 512),
-    storm: !!(a[6] & 1024),
+    stun: !!(a[6] & 256),
     offroad: !!(a[6] & 2048),
-    pull: a[10] ?? null,
+    magnet: (a[10] || 0) > 0,
+    magnetTime: a[10] || 0,
     drift: ((a[6] >> 4) & 3) - 1,
     spinAngle: a[7] || 0,
     z: a[8] || 0,
     hop: a[9] || 0,
   }));
-  const restore = (cache, bits = '') => cache.map((b, i) => ({ x: b.x, y: b.y, z: b.z, twin: b.twin, active: bits[i] !== '0' }));
+  const restore = (cache, bits = '') => cache.map((b, i) => ({ x: b.x, y: b.y, z: b.z, active: bits[i] !== '0' }));
   return {
     time: msg.t,
     phase: msg.ph,
     karts,
     boxes: restore(boxCache, msg.b),
     coins: restore(coinCache, msg.c),
-    traps: (msg.tr || []).map(([x, y, z, kind]) => ({ x, y, z, kind: TRAPS[kind] ?? 'gum' })),
-    orbs: (msg.o || []).map(([x, y, z, kind]) => ({ x, y, z, kind: ORBS[kind] ?? 'orb' })),
+    flyCoins: (msg.cf || []).map(([x, y, z, to]) => ({ x, y, z, to })),
+    traps: (msg.tr || []).map(([x, y, z, kind]) => ({ x, y, z, kind: TRAPS[kind] ?? 'banana' })),
+    orbs: (msg.o || []).map(([x, y, z, kind]) => ({ x, y, z, kind: ORBS[kind] ?? 'turtle' })),
   };
 }
 
