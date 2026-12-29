@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-models.js';
+import { loadPilotModels, loadSceneryModels, pilotModelsError, sceneryKit } from '../../public/games/kart/scenery-models.js';
 import { AD_TEXT, GATE_TEXT, LONG, UPRIGHT, signChars } from '../../public/games/kart/sign-text.js';
 import { STROKES } from '../../public/games/kart/strokes-data.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
@@ -676,5 +676,114 @@ test('道具模型的大小與原點：金幣直立面朝 ±z、道具箱以中�
     assert.ok(Math.abs(turtle.max.x - 10) < 1 && Math.abs(turtle.max.z - 8.5) < 1, `item-turtle${suffix} 大小不對`);
     const rocket = bounds(`item-rocket${suffix}`);
     assert.ok(rocket.max.x - rocket.min.x > 24 && rocket.max.x - rocket.min.x < 28, `item-rocket${suffix} 長度不對`);
+  }
+});
+
+// 孫悟空（models/pilots.bin，tools/blender/pilots.py）：座標和 kart-models.js 的 sitter 一樣（臉朝 +x、頭心約 y=21）
+// 樞紐點照 pilots.py 檔頭的零件表；零件存成組裝好的位置，做動畫時繞這些點轉
+const PILOT_PIVOTS = {
+  body: [-4.2, 9.0, 0],
+  head: [-3.1, 16.6, 0],
+  'arm-l': [-3.7, 16.0, -4.3],
+  'arm-r': [-3.7, 16.0, 4.3],
+  tail: [-7.2, 9.6, 0],
+  staff: [-9.4, 18.0, 0.25],
+  eyes: [2.8, 21.2, 0],
+  'eyes-dizzy': [2.8, 21.2, 0],
+};
+const PILOT_KEYS = ['skin', 'fur', 'cloth', 'lacquer', 'gold', 'eye', 'glow'];
+
+function pilotPart(name) {
+  const kit = sceneryKit(THREE, name);
+  assert.ok(kit, `少了 ${name}`);
+  const box = new THREE.Box3();
+  const pts = [];
+  let triangles = 0;
+  for (const [key, g] of Object.entries(kit.geometries())) {
+    assert.ok(PILOT_KEYS.includes(key), `${name} 有不認得的材質鍵 ${key}`);
+    assert.ok(g.attributes.position.array.every(Number.isFinite), `${name} 的座標有非有限數`);
+    assert.ok(g.attributes.normal.array.every(Number.isFinite), `${name} 的法線有非有限數`);
+    assert.equal(g.attributes.color.count, g.attributes.position.count);
+    triangles += g.index.count / 3;
+    g.computeBoundingBox();
+    box.union(g.boundingBox);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) pts.push(new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)));
+  }
+  return { triangles, box, pts, keys: Object.keys(kit.geometries()) };
+}
+
+test('孫悟空：零件齊全（精細版與手機版），可以單獨下載', async () => {
+  await loadPilotModels();
+  assert.equal(pilotModelsError(), null);
+  for (const part of Object.keys(PILOT_PIVOTS)) {
+    for (const suffix of ['', '-low']) pilotPart(`pilot-monkey-${part}${suffix}`);
+  }
+  // 頭有金箍，金箍棒有金箍與紅漆，眼睛有高光
+  assert.ok(pilotPart('pilot-monkey-head').keys.includes('gold'));
+  assert.deepEqual(pilotPart('pilot-monkey-staff').keys.sort(), ['gold', 'lacquer']);
+  assert.ok(pilotPart('pilot-monkey-eyes').keys.includes('glow'));
+});
+
+test('孫悟空：面數在上限內（精細版全身 12,000、手機版 1,200，兩組眼睛都算），檔案 400 KB 以內', async () => {
+  await loadPilotModels();
+  const fs = await import('node:fs');
+  let high = 0;
+  let low = 0;
+  for (const part of Object.keys(PILOT_PIVOTS)) {
+    const hi = pilotPart(`pilot-monkey-${part}`).triangles;
+    const lo = pilotPart(`pilot-monkey-${part}-low`).triangles;
+    assert.ok(hi > 100, `pilot-monkey-${part} 面數太少：${hi}`);
+    assert.ok(lo < hi * 0.4, `pilot-monkey-${part}-low 面數 ${lo}，應明顯少於精細版 ${hi}`);
+    high += hi;
+    low += lo;
+  }
+  assert.ok(high <= 12000, `精細版合計 ${high}，上限 12,000`);
+  assert.ok(low <= 1200, `手機版合計 ${low}，上限 1,200`);
+  const size = fs.statSync(new URL('../../public/games/kart/models/pilots.bin', import.meta.url)).size;
+  assert.ok(size <= 400 * 1024, `pilots.bin ${size} 位元組，超過 400 KB`);
+});
+
+test('孫悟空：樞紐點合理、手握方向盤、尾巴和金箍棒在背後、大小坐得進座艙', async () => {
+  await loadPilotModels();
+  const near = (pts, p) => Math.min(...pts.map((q) => q.distanceTo(p)));
+  for (const suffix of ['', '-low']) {
+    const part = (n) => pilotPart(`pilot-monkey-${n}${suffix}`);
+    const pivot = (n) => new THREE.Vector3(...PILOT_PIVOTS[n]);
+    // 頭：脖子的樞紐在頭的下緣附近，頭心約在 y=21.6，臉朝 +x
+    const head = part('head');
+    assert.ok(Math.abs(head.box.min.y - pivot('head').y) < 1.5, `頭${suffix}的下緣 ${head.box.min.y.toFixed(1)} 離脖子樞紐太遠`);
+    assert.ok(head.box.max.x > 3.5 && head.box.min.x < -9, `頭${suffix}前後範圍不對`);
+    assert.ok(head.box.max.y > 27 && head.box.max.y < 32, `頭${suffix}高度不對：${head.box.max.y.toFixed(1)}`);
+    // 身體：骨盆樞紐在身體裡，坐面不低於座椅（y≈7）太多
+    const body = part('body');
+    assert.ok(body.box.containsPoint(pivot('body')), `骨盆樞紐${suffix}不在身體範圍裡`);
+    assert.ok(body.box.max.z < 7.5 && body.box.min.z > -7.5, `身體${suffix}太寬，座艙放不下`);
+    // 手臂：肩膀樞紐貼著手臂，拳頭包住方向盤上的握點 [3.9, 14.6, ±2.9]
+    for (const [n, s] of [['arm-l', -1], ['arm-r', 1]]) {
+      const arm = part(n);
+      assert.ok(near(arm.pts, pivot(n)) < 2.2, `${n}${suffix} 的肩膀樞紐離手臂太遠`);
+      const grip = new THREE.Vector3(3.9, 14.6, 2.9 * s);
+      assert.ok(arm.box.containsPoint(grip), `${n}${suffix} 的拳頭沒有握在方向盤上`);
+      assert.ok(arm.box.max.z * s > 0 && arm.box.min.z * s > 0, `${n}${suffix} 跑到另一邊去了`);
+    }
+    // 尾巴：根部貼著樞紐，往後翹過椅背（座椅背在 x≈-7、頂端 y≈17）
+    const tail = part('tail');
+    assert.ok(near(tail.pts, pivot('tail')) < 1.5, `尾巴${suffix}的根部離樞紐太遠`);
+    assert.ok(tail.box.max.y > 25 && tail.box.min.x < -11, `尾巴${suffix}沒有從椅背後翹起`);
+    // 金箍棒：斜揹在背後，中點就是樞紐
+    const staff = part('staff');
+    const mid = staff.box.getCenter(new THREE.Vector3());
+    assert.ok(mid.distanceTo(pivot('staff')) < 1, `金箍棒${suffix}的中點不在樞紐`);
+    assert.ok(staff.box.max.x < -7.5, `金箍棒${suffix}應該在背後`);
+    assert.ok(staff.box.max.y - staff.box.min.y > 20, `金箍棒${suffix}太短`);
+    // 眼睛：兩隻左右對稱、在臉的正面，睜眼和暈眩眼在同一個位置
+    for (const n of ['eyes', 'eyes-dizzy']) {
+      const eyes = part(n);
+      const c = eyes.box.getCenter(new THREE.Vector3());
+      assert.ok(Math.abs(c.z) < 0.3, `${n}${suffix} 左右不對稱`);
+      assert.ok(c.distanceTo(pivot(n)) < 1.2, `${n}${suffix} 的中心 (${c.x.toFixed(1)}, ${c.y.toFixed(1)}) 離樞紐太遠`);
+      assert.ok(eyes.box.min.x > 1.5, `${n}${suffix} 應該在臉的正面`);
+    }
   }
 });

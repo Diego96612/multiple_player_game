@@ -1,0 +1,1301 @@
+"""西遊記師徒四人的 Q 版賽車手：這一版先做孫悟空，打包成 models/pilots.bin。
+
+座標系：和 kart-models.js 的 sitter（座艙縮放前的角色座標）一樣，臉朝 +x、y 向上、+z 是角色的右手邊。
+遊戲端要坐進車裡時，套用 kart-models.js 的 seated()（先平移 (3, -13, 0)、縮 0.78 倍、再平移 (-2.6, 11.1, 0)）。
+每個零件都存成「組裝好的位置」，不是各自歸零；做動畫時把零件放進一個群組，群組放在樞紐點，
+網格往回平移樞紐點的負值，再轉群組即可。
+
+做法：頭、臉、耳、毛、身體、手臂、尾巴都是「隱函數雕塑」：橢球、錐管、彎曲的毛束用平滑聯集融在一起，
+平滑減去做出嘴縫、耳窩與衣褶，再用 surface nets 取等值面、投影回曲面、用 Blender 的減面收到面數上限，
+法線直接取隱函數的梯度（三角形怎麼排，明暗都平滑）。
+眼睛、眉毛、嘴線、衣領、腰帶、虎紋都是貼著曲面射線投影出來的貼片（有厚度，邊緣埋進底下），顏色交界是銳利的。
+金箍與金箍棒是沿曲面或軸線掃掠的金屬件。
+
+零件（名稱｜面數：精細／手機｜樞紐點｜朝向與預設姿勢）：
+- pilot-monkey-body 軀幹、交領、紅腰帶與結、虎皮裙、綁腿與靴子（手機版沒有腿）｜3,248／284｜(-4.2, 9.0, 0) 骨盆中心｜坐姿，大腿朝 +x 前伸
+- pilot-monkey-head 頭、桃心臉、招風耳、毛流、金箍、眉毛、嘴線｜4,294／388｜(-3.1, 16.6, 0) 脖子根部｜正臉朝 +x；轉頭繞 y、點頭繞 z、歪頭繞 x
+- pilot-monkey-arm-l 左手（-z 側）：短袖與紅袖口、毛茸前臂、握拳｜848／52｜(-3.7, 16.0, -4.3) 肩膀｜預設握方向盤，拳心在 (3.9, 14.6, -2.9)
+- pilot-monkey-arm-r 右手（+z 側），和左手鏡射｜847／52｜(-3.7, 16.0, 4.3)｜同上，拳心在 (3.9, 14.6, 2.9)
+- pilot-monkey-tail 尾巴｜400／36｜(-7.2, 9.6, 0) 尾根｜往後穿過椅背，再往上翹、尾端往 +z 捲成問號
+- pilot-monkey-staff 金箍棒（紅身、兩端金箍有刻紋）｜512／60｜(-9.4, 18.0, 0.25) 棒身中點｜斜揹在背後，下端在左（-z）、上端在右（+z）
+- pilot-monkey-eyes 睜眼：眼白、金色虹膜、瞳孔、高光、上眼瞼｜616／132｜(2.8, 21.2, 0) 兩眼中間｜跟著頭動；眨眼時沿 y 壓扁
+- pilot-monkey-eyes-dizzy 暈眩：螺旋眼｜776／184｜同上｜和 -eyes 二選一顯示
+合計（兩組眼睛都算）：精細版 11,541、手機版 1,188。
+每個零件都有手機版（名稱加 -low），輪廓和顏色一樣，段數少、少了高光、刻紋與毛片這類小零件；
+手機版的頭是經緯球沿半徑投影到隱函數表面（減面減到一兩百面時輪廓會被拉成尖角）。
+
+材質鍵（遊戲端照鍵給質感，顏色在頂點色）：skin 皮膚（粗糙 0.55）、fur 毛（0.8）、cloth 布（0.85）、
+lacquer 紅漆（0.35）、gold 金屬（粗糙 0.3、金屬 0.9）、eye 眼睛（0.15、亮面）、glow 高光（不受光）。
+"""
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common as c  # noqa: E402
+
+TAU = math.tau
+LOW = False  # 手機版
+
+
+def Q(hi, lo):
+    """精細版用 hi，手機版用 lo。"""
+    return lo if LOW else hi
+
+
+# ================= 共用設定（四個角色共用，下一張工作單沿用） =================
+# 材質鍵：質感由遊戲端決定，這裡只記用途
+MATS = ("skin", "fur", "cloth", "lacquer", "gold", "eye", "glow")
+
+# 坐姿骨架：四個角色的頭、肩、手、骨盆都在同一個位置，方向盤和座椅才對得上
+RIG = {
+    "head": Vector((-2.6, 21.6, 0.0)),  # 頭心
+    "neck": Vector((-3.1, 16.6, 0.0)),  # 頭的樞紐
+    "chest": Vector((-4.0, 13.8, 0.0)),
+    "pelvis": Vector((-4.2, 9.0, 0.0)),  # 身體的樞紐
+    "shoulder": Vector((-3.7, 16.0, 4.3)),  # z 取正負
+    "elbow": Vector((0.1, 13.4, 5.5)),
+    "hand": Vector((3.9, 14.6, 2.9)),  # 握方向盤的拳心
+    "knee": Vector((2.0, 9.2, 2.7)),
+    "ankle": Vector((4.4, 4.7, 2.9)),
+    "tail": Vector((-7.2, 9.6, 0.0)),
+}
+# 頭身比 1：2.5 的 Q 版頭：前後、上下、左右半徑
+HEAD_R = Vector((5.3, 5.6, 5.6))
+
+
+def face_layout(head=None, r=None, **over):
+    """臉部五官的位置，全部由頭心與頭的半徑換算，四個角色的五官比例一致。over 可以個別微調。"""
+    h = Vector(head or RIG["head"])
+    r = Vector(r or HEAD_R)
+    lay = {
+        "eye_y": h.y - 0.08 * r.y,  # 眼睛在頭心略低（Q 版的大眼睛位置）
+        "eye_z": 0.3 * r.z,  # 兩眼中心的間距的一半
+        "eye_ry": 0.28 * r.y,  # 眼睛的半高
+        "eye_rz": 0.215 * r.z,  # 眼睛的半寬
+        "brow_y": h.y + 0.26 * r.y,
+        "mouth_y": h.y - 0.69 * r.y,
+        "nose_y": h.y - 0.4 * r.y,
+        "ear_y": h.y - 0.08 * r.y,
+        "ear_z": 1.14 * r.z,
+        "ear_x": h.x - 0.05 * r.x,
+        "chin_y": h.y - 0.9 * r.y,
+    }
+    lay.update(over)
+    return lay
+
+
+def arm_pose(side, rig=RIG):
+    """手臂的三個關節（肩、肘、拳心），side = +1 右手、-1 左手。"""
+    return [Vector((rig[k].x, rig[k].y, rig[k].z * side)) for k in ("shoulder", "elbow", "hand")]
+
+
+def seat_pose(rig=RIG):
+    """坐姿的腿：骨盆、膝、踝（左右腿 z 取正負）。"""
+    return rig["pelvis"], rig["knee"], rig["ankle"]
+
+
+# ================= 隱函數（距離場）雕塑 =================
+def ellipsoid(cen, rad, rot=None):
+    """橢球；rot 是 3×3 旋轉（本地到世界）。"""
+    cen = np.asarray(cen, float)
+    rad = np.asarray(rad, float)
+    R = None if rot is None else np.asarray(rot, float)
+
+    def f(P):
+        q = P - cen
+        if R is not None:
+            q = q @ R
+        k0 = np.linalg.norm(q / rad, axis=1)
+        k1 = np.linalg.norm(q / (rad * rad), axis=1)
+        return k0 * (k0 - 1) / np.maximum(k1, 1e-9)
+    return f
+
+
+def cone(a, b, ra, rb):
+    """兩端半徑不同的圓錐管（端點是圓的）。"""
+    a = np.asarray(a, float)
+    ba = np.asarray(b, float) - a
+    L2 = max(float(ba @ ba), 1e-9)
+
+    def f(P):
+        pa = P - a
+        h = np.clip(pa @ ba / L2, 0, 1)
+        return np.linalg.norm(pa - h[:, None] * ba, axis=1) - (ra + (rb - ra) * h)
+    return f
+
+
+def chain(pts, radii, flat=None):
+    """沿折線的錐管串（毛束、尾巴）；flat=(法向, 倍率) 把斷面壓扁成扁平的一片。"""
+    pts = [np.asarray(p, float) for p in pts]
+    if flat is not None:
+        n = np.asarray(Vector(flat[0]).normalized(), float)
+        k = flat[1]
+        o = sum(pts) / len(pts)
+        squash = lambda P: P - np.outer((P - o) @ n, n) * (1 - 1 / k)
+        pts = [squash(p[None])[0] for p in pts]
+    segs = [cone(pts[i], pts[i + 1], radii[i], radii[i + 1]) for i in range(len(pts) - 1)]
+
+    def f(P):
+        Q2 = squash(P) if flat is not None else P
+        d = segs[0](Q2)
+        for s in segs[1:]:
+            d = np.minimum(d, s(Q2))
+        return d * (flat[1] if flat is not None else 1)
+    return f
+
+
+def bez(p0, p1, p2, n):
+    """二次貝茲曲線取 n+1 點。"""
+    p0, p1, p2 = Vector(p0), Vector(p1), Vector(p2)
+    return [p0 * (1 - t) ** 2 + p1 * 2 * t * (1 - t) + p2 * t * t for t in (i / n for i in range(n + 1))]
+
+
+def lock(base, tip, r0, bend=(0, 0, 0), flat=None, n=6, belly=0.35):
+    """一撮毛：從根部彎到尖端，最粗的地方在 belly 的位置，尖端收細。"""
+    mid = (Vector(base) + Vector(tip)) / 2 + Vector(bend)
+    pts = bez(base, mid, tip, n)
+    radii = []
+    for i in range(n + 1):
+        t = i / n
+        k = (t / belly) if t < belly else (1 - (t - belly) / (1 - belly)) ** 0.9
+        radii.append(max(0.06, r0 * (0.72 + 0.28 * k if t < belly else k)))
+    return chain(pts, radii, flat)
+
+
+def smin(a, b, k):
+    if k <= 0:
+        return np.minimum(a, b)
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b + (a - b) * h - k * h * (1 - h)
+
+
+def union(fs, k=0.0):
+    def f(P):
+        d = fs[0](P)
+        for g in fs[1:]:
+            d = smin(d, g(P), k)
+        return d
+    return f
+
+
+def blend(base, adds, k):
+    """base 平滑聯集 adds（每個 add 可以給自己的 k：(函數, k)）。"""
+    def f(P):
+        d = base(P)
+        for g in adds:
+            g, kk = g if isinstance(g, tuple) else (g, k)
+            d = smin(d, g(P), kk)
+        return d
+    return f
+
+
+def carve(base, cuts, k):
+    """平滑減去：嘴縫、耳窩、衣褶。"""
+    def f(P):
+        d = base(P)
+        for g in cuts:
+            g, kk = g if isinstance(g, tuple) else (g, k)
+            d = -smin(-d, g(P), kk)
+        return d
+    return f
+
+
+def clip(base, cut, k=0.0):
+    """平滑交集：只留 cut(P) < 0 的部分。"""
+    def f(P):
+        return -smin(-base(P), -cut(P), k)
+    return f
+
+
+def offset(base, d):
+    return lambda P: base(P) - d
+
+
+def at(f, P):
+    return float(f(np.asarray([P], float))[0])
+
+
+def grad(f, P, e=0.02):
+    P = np.asarray(P, float)
+    g = np.zeros_like(P)
+    for a in range(3):
+        dv = np.zeros(3)
+        dv[a] = e
+        g[:, a] = (f(P + dv) - f(P - dv)) / (2 * e)
+    return g
+
+
+def to_surface(f, P, steps=3):
+    """把點沿梯度投影到 f = 0。"""
+    P = np.asarray(P, float).copy()
+    for _ in range(steps):
+        g = grad(f, P)
+        P -= (f(P) / np.maximum((g * g).sum(1), 1e-9))[:, None] * g
+    return P
+
+
+# ================= 等值面 → 網格 =================
+CORNERS = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]])
+EDGES = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
+
+
+def polygonize(f, lo, hi, h, sym=True):
+    """surface nets：每個跨過等值面的格子放一個頂點（邊上交點的平均），每條跨過的格線出一個四邊形。
+    sym 時 z 的取樣對稱於 0，減面時才能保持左右對稱。"""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    if sym:
+        zmax = max(abs(lo[2]), abs(hi[2]))
+        nz = int(math.ceil(zmax / h))
+        lo[2], hi[2] = -nz * h, nz * h
+    n = np.maximum(2, np.ceil((hi - lo) / h).astype(int) + 1)
+    xs, ys, zs = (lo[a] + np.arange(n[a]) * h for a in range(3))
+    F = np.empty(tuple(n), np.float32)
+    YY, ZZ = np.meshgrid(ys, zs, indexing="ij")
+    for i, x in enumerate(xs):
+        P = np.stack([np.full(YY.size, x), YY.ravel(), ZZ.ravel()], 1)
+        F[i] = f(P).reshape(YY.shape)
+    inside = F < 0
+    cs = [inside[dx:n[0] - 1 + dx, dy:n[1] - 1 + dy, dz:n[2] - 1 + dz] for dx, dy, dz in CORNERS]
+    anyin = np.logical_or.reduce(cs)
+    allin = np.logical_and.reduce(cs)
+    active = anyin & ~allin
+    idx = np.argwhere(active)
+    if not len(idx):
+        return np.zeros((0, 3)), []
+    vid = -np.ones(active.shape, np.int64)
+    vid[tuple(idx.T)] = np.arange(len(idx))
+    acc = np.zeros((len(idx), 3))
+    cnt = np.zeros(len(idx))
+    for a, b in EDGES:
+        oa, ob = CORNERS[a], CORNERS[b]
+        fa = F[tuple((idx + oa).T)]
+        fb = F[tuple((idx + ob).T)]
+        m = (fa < 0) != (fb < 0)
+        t = np.where(m, fa / np.where(m, fa - fb, 1), 0)
+        acc[m] += (idx[m] + oa + t[m, None] * (ob - oa))
+        cnt[m] += 1
+    verts = lo + acc / cnt[:, None] * h
+    quads = []
+    for axis in range(3):
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        sl0 = [slice(None)] * 3
+        sl1 = [slice(None)] * 3
+        sl0[axis] = slice(0, n[axis] - 1)
+        sl1[axis] = slice(1, n[axis])
+        cross = inside[tuple(sl0)] != inside[tuple(sl1)]
+        start_in = inside[tuple(sl0)]
+        # 邊的另外兩軸要 >= 1（周圍四個格子都存在）
+        e = np.argwhere(cross)
+        e = e[(e[:, u] >= 1) & (e[:, v] >= 1) & (e[:, u] < n[u] - 1) & (e[:, v] < n[v] - 1)]
+        if not len(e):
+            continue
+        ou = np.zeros(3, int)
+        ov = np.zeros(3, int)
+        ou[u] = 1
+        ov[v] = 1
+        c0 = vid[tuple((e - ou - ov).T)]
+        c1 = vid[tuple((e - ov).T)]
+        c2 = vid[tuple(e.T)]
+        c3 = vid[tuple((e - ou).T)]
+        flip = start_in[tuple(e.T)]
+        for q0, q1, q2, q3, fl in zip(c0, c1, c2, c3, flip):
+            quads.append((q0, q3, q2, q1) if fl else (q0, q1, q2, q3))
+    verts = to_surface(f, verts, 2)
+    return verts, quads
+
+
+def decimate(ob, target):
+    """減到 target 個三角形（用修改器，經過 depsgraph 取結果，不用 bpy.ops）。"""
+    for _ in range(3):  # 粗網格一次減不到目標，最多再減兩次
+        tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+        if tris <= target * 1.04:
+            break
+        mod = ob.modifiers.new("d", "DECIMATE")
+        mod.ratio = target / tris
+        mod.use_collapse_triangulate = True
+        # 不開對稱減面：對稱模式會在中線上留下非流形邊，額頭正中會破一個洞
+        dg = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+        ob.modifiers.clear()
+        old = ob.data
+        ob.data = me
+        bpy.data.meshes.remove(old)
+    return ob
+
+
+def sculpt(f, lo, hi, h, target, sym=True):
+    """隱函數 → 減面後的網格物件。"""
+    verts, quads = polygonize(f, lo, hi, h, sym)
+    me = bpy.data.meshes.new("s")
+    me.from_pydata(verts.tolist(), [], [tuple(int(i) for i in q) for q in quads])
+    me.validate()
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=h * 0.05)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("s", me)
+    bpy.context.scene.collection.objects.link(ob)
+    decimate(ob, target)
+    set_field_normals(ob, f, h)
+    return ob
+
+
+def wrap(f, center, lat, lon, reach=12.0, squash=(1, 1, 1)):
+    """手機版的圓形零件：經緯球的每個頂點從 center 沿半徑投影到隱函數表面，頂點分布均勻，輪廓是圓的。
+    squash 是經緯球本身的比例（扁長的零件讓頂點分布跟著拉）。"""
+    o = np.asarray(center, float)
+    dirs = []
+    for i in range(1, lat):
+        th = math.pi * i / lat
+        for j in range(lon):
+            ph = TAU * j / lon
+            dirs.append((math.sin(th) * math.cos(ph) * squash[0], math.cos(th) * squash[1], math.sin(th) * math.sin(ph) * squash[2]))
+    dirs = [(0, squash[1], 0)] + dirs + [(0, -squash[1], 0)]
+    D = np.asarray(dirs, float)
+    D /= np.linalg.norm(D, axis=1)[:, None]
+    lo_, hi_ = np.zeros(len(D)), np.full(len(D), reach)
+    for _ in range(32):
+        m = (lo_ + hi_) / 2
+        inside = f(o + D * m[:, None]) < 0
+        lo_ = np.where(inside, m, lo_)
+        hi_ = np.where(inside, hi_, m)
+    V = o + D * lo_[:, None]
+    faces = []
+    last = len(V) - 1
+    for j in range(lon):
+        faces.append((0, 1 + j, 1 + (j + 1) % lon))
+    for i in range(lat - 2):
+        a, b = 1 + i * lon, 1 + (i + 1) * lon
+        for j in range(lon):
+            faces.append((a + j, b + j, b + (j + 1) % lon, a + (j + 1) % lon))
+    base = 1 + (lat - 2) * lon
+    for j in range(lon):
+        faces.append((base + j, last, base + (j + 1) % lon))
+    me = bpy.data.meshes.new("w")
+    me.from_pydata(V.tolist(), [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("w", me)
+    bpy.context.scene.collection.objects.link(ob)
+    set_field_normals(ob, f, 0.4)
+    return ob
+
+
+def set_field_normals(ob, f, h):
+    """法線直接用隱函數的梯度：減面後的三角形怎麼排，明暗都一樣平滑。"""
+    me = ob.data
+    for p in me.polygons:
+        p.use_smooth = True  # 平面著色的面不吃自訂法線
+    co = np.array([v.co[:] for v in me.vertices])
+    g = grad(f, co, max(h * 0.5, 0.2))  # 取樣距離放大一點，毛束之間的折線才不會出現明暗刺
+    g /= np.maximum(np.linalg.norm(g, axis=1), 1e-9)[:, None]
+    # 摺線（桃心凹口、裁切面）上梯度不可靠：和網格本身的法線差太多就改用網格法線
+    mn = np.array([v.normal[:] for v in me.vertices])
+    off = (g * mn).sum(1) < 0.45
+    g[off] = mn[off]
+    me.normals_split_custom_set_from_vertices([tuple(x) for x in g])
+
+
+# ================= 網格工具 =================
+def mk(name, verts, faces, hints=None):
+    """自己建網格；hints 是每個頂點的「正面方向」，每個面各自照它翻面（開放的貼片用）。沒給就統一朝外。"""
+    bm = bmesh.new()
+    vs = [bm.verts.new(v) for v in verts]
+    made = []
+    for fi in faces:
+        try:
+            made.append((bm.faces.new([vs[j] for j in fi]), fi))
+        except ValueError:
+            continue
+    bm.normal_update()
+    if hints is None:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    else:
+        for face, fi in made:
+            want = sum((Vector(hints[j]) for j in fi), Vector())
+            if face.normal.dot(want) < 0:
+                face.normal_flip()
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def bvh_of(*obs):
+    verts, tris = [], []
+    for ob in obs:
+        base = len(verts)
+        verts.extend(v.co.copy() for v in ob.data.vertices)
+        tris.extend([base + i for i in p.vertices] for p in ob.data.polygons)
+    return BVHTree.FromPolygons(verts, tris)
+
+
+class Frame:
+    """貼片用的投影框：從 origin 沿 -axis 射向曲面，(u, v) 是垂直 axis 的平面座標（u 往 side、v 往 up）。"""
+
+    def __init__(self, bvh, origin, axis, up, reach=6.0):
+        self.bvh = bvh
+        self.o = Vector(origin)
+        self.a = Vector(axis).normalized()
+        up = Vector(up)
+        self.v = (up - self.a * up.dot(self.a)).normalized()
+        self.u = self.a.cross(self.v)  # 臉朝 +x 時 u 就是 +z
+        self.reach = reach
+
+    def hit(self, u, v):
+        start = self.o + self.a * self.reach + self.u * u + self.v * v
+        p, n, _, _ = self.bvh.ray_cast(start, -self.a, self.reach * 3)
+        if p is None:
+            return self.o + self.u * u + self.v * v, self.a
+        if n.dot(self.a) < 0:
+            n = -n
+        return p, n
+
+
+def decal(key, color, frame, outline, lift, rings=4, seg=24, skirt=0.12):
+    """貼在曲面上的鼓起貼片：outline(角度) 是平面上的半徑向量 (u, v)，lift(s, 角度) 是高出曲面多少（s 0 中心、1 邊緣）。
+    邊緣外再往曲面裡收一圈（skirt），從任何角度看都不會看到縫。"""
+    verts, hints, faces = [], [], []
+    p, n = frame.hit(0, 0)
+    verts.append(p + n * lift(0, 0))
+    hints.append(n)
+    for i in range(1, rings + 1):
+        s = i / rings
+        for j in range(seg):
+            a = j / seg * TAU
+            u, v = outline(a)
+            q, nn = frame.hit(u * s, v * s)
+            verts.append(q + nn * lift(s, a))
+            hints.append(nn)
+    for j in range(seg):
+        u, v = outline(j / seg * TAU)
+        q, nn = frame.hit(u, v)
+        verts.append(q - nn * skirt)
+        hints.append(nn)
+    for j in range(seg):
+        faces.append([0, 1 + j, 1 + (j + 1) % seg])
+    for i in range(rings):
+        b0, b1 = 1 + (i - 1) * seg if i else None, 1 + i * seg
+        if i == 0:
+            continue
+        for j in range(seg):
+            faces.append([b0 + j, b0 + (j + 1) % seg, b1 + (j + 1) % seg, b1 + j])
+    b0, b1 = 1 + (rings - 1) * seg, 1 + rings * seg
+    for j in range(seg):
+        faces.append([b0 + j, b0 + (j + 1) % seg, b1 + (j + 1) % seg, b1 + j])
+    return add(key, color, mk("decal", verts, faces, hints))
+
+
+def strip(key, color, frame, path, width, lift, skirt=0.1, sharp_ends=True):
+    """貼在曲面上的帶狀筆畫（眉毛、嘴線、眼瞼、虎紋、螺旋眼）：path 是平面上的 (u, v) 點，
+    width(t) 是半寬，lift(t) 是厚度；斷面是梯形，兩邊埋進曲面。"""
+    m = len(path)
+    verts, hints, faces = [], [], []
+    for i, (u, v) in enumerate(path):
+        t = i / (m - 1)
+        a = Vector(path[max(i - 1, 0)])
+        b = Vector(path[min(i + 1, m - 1)])
+        d = (b - a).normalized()
+        side = Vector((-d.y, d.x))
+        w = width(t)
+        row = []
+        for k, (sw, sl) in enumerate(((-1.0, -skirt), (-0.65, 1.0), (0.65, 1.0), (1.0, -skirt))):
+            q, n = frame.hit(u + side.x * w * sw, v + side.y * w * sw)
+            h = lift(t) * sl if sl > 0 else sl
+            row.append(len(verts))
+            verts.append(q + n * h)
+            hints.append(n)
+    for i in range(m - 1):
+        for k in range(3):
+            a, b = i * 4 + k, i * 4 + k + 1
+            faces.append([a, b, b + 4, a + 4])
+    faces.append([0, 1, 2, 3])
+    faces.append([(m - 1) * 4 + k for k in range(4)])
+    return add(key, color, mk("strip", verts, faces, hints))
+
+
+def surface_loop(key, color, f, center, axis, ref, radius_hint, section, seg=48, lift=0.0, wobble=None):
+    """繞著軸貼在隱函數曲面上的一圈帶子（金箍、腰帶、袖口）：每個角度從軸往外找曲面，
+    section 是 [(往外, 沿軸)…] 的封閉斷面。wobble(角度) 可以讓帶子沿軸上下起伏。"""
+    ax = Vector(axis).normalized()
+    u = (Vector(ref) - ax * Vector(ref).dot(ax)).normalized()
+    v = ax.cross(u)
+    o = Vector(center)
+    pts = []
+    for j in range(seg):
+        a = j / seg * TAU
+        dirv = u * math.cos(a) + v * math.sin(a)
+        c0 = o + ax * (wobble(a) if wobble else 0)
+        guess = c0 + dirv * radius_hint
+        # 沿徑向二分找曲面
+        lo_, hi_ = 0.0, radius_hint * 2.5
+        for _ in range(30):
+            mid = (lo_ + hi_) / 2
+            if at(f, c0 + dirv * mid) < 0:
+                lo_ = mid
+            else:
+                hi_ = mid
+        pts.append(c0 + dirv * lo_)
+    rings = []
+    for j, p in enumerate(pts):
+        n = Vector(grad(f, [p])[0]).normalized()
+        t = (pts[(j + 1) % seg] - pts[j - 1]).normalized()
+        up = t.cross(n).normalized()
+        if up.dot(ax) < 0:
+            up = -up
+        rings.append([p + n * (lift + a) + up * b for a, b in section])
+    m = len(section)
+    verts = [q for r in rings for q in r]
+    faces = []
+    for j in range(seg):
+        for k in range(m):
+            a0, a1 = j * m + k, j * m + (k + 1) % m
+            b0, b1 = ((j + 1) % seg) * m + k, ((j + 1) % seg) * m + (k + 1) % m
+            faces.append([a0, a1, b1, b0])
+    return add(key, color, mk("loop", verts, faces)), pts
+
+
+def lathe(key, color, prof, origin, axis, seg=16):
+    """旋轉輪廓：prof 是 [(半徑, 沿軸距離)…]。"""
+    d = Vector(axis).normalized()
+    u = d.orthogonal().normalized()
+    v = d.cross(u)
+    o = Vector(origin)
+    rings = [[o + d * hh + (u * math.cos(i / seg * TAU) + v * math.sin(i / seg * TAU)) * max(r, 0.004) for i in range(seg)] for r, hh in prof]
+    return add(key, color, c.loft_rings("l", rings, 0))
+
+
+def tube(key, color, pts, radii, seg=6):
+    """沿折線的圓管，半徑逐點給。"""
+    pts = [Vector(p) for p in pts]
+    rings = []
+    ref = None
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        if ref is None:
+            ref = d.orthogonal().normalized()
+        uu = (ref - d * ref.dot(d)).normalized()
+        ref = uu
+        vv = d.cross(uu)
+        rings.append([p + (uu * math.cos(j / seg * TAU) + vv * math.sin(j / seg * TAU)) * radii[i] for j in range(seg)])
+    return add(key, color, c.loft_rings("tube", rings, 0))
+
+
+# ================= 零件收集與烘焙 =================
+parts = []  # (零件名稱, 材質鍵, 顏色, 物件, 平滑角度)
+_current = [None]
+_smooth = [75.0]
+
+
+def add(key, color, ob, smooth=None):
+    parts.append((_current[0], key, color, ob, smooth if smooth is not None else _smooth[0]))
+    return ob
+
+
+def sculpted(key, color, f, lo, hi, h, target, sym=True):
+    ob = sculpt(f, lo, hi, h, target, sym)
+    return add(key, color, ob, -1)
+
+
+def bake(skip=()):
+    """遮蔽陰影烘進頂點色（整個角色一起算，下巴下、手臂內側才有接觸陰影），依零件與材質鍵合併。"""
+    occ = [p for p in parts if p[0] not in skip]
+    bvh = bvh_of(*[p[3] for p in occ])
+    rnd = np.random.default_rng(7)
+    dirs = []
+    while len(dirs) < 96:
+        d = Vector(rnd.uniform(-1, 1, 3))
+        if 0.1 < d.length <= 1:
+            dirs.append(d.normalized())
+    out = {}
+    for part, key, color, ob, smooth in parts:
+        me = ob.data
+        if smooth >= 0:  # -1 表示已經用隱函數梯度設好法線
+            for p in me.polygons:
+                p.use_smooth = True
+            me.set_sharp_from_angle(angle=math.radians(smooth))
+        me.calc_loop_triangles()
+        normals = me.corner_normals
+        rgb = ((color >> 16) & 255, (color >> 8) & 255, color & 255)
+        flat = key == "glow"
+        slot = out.setdefault(f"{part}|{key}", {"pos": [], "nor": [], "col": [], "index": [], "seen": {}})
+        for tri in me.loop_triangles:
+            for li in tri.loops:
+                vi = me.loops[li].vertex_index
+                co = me.vertices[vi].co
+                n = Vector(normals[li].vector)
+                sk = (ob.name, vi, round(n.x, 2), round(n.y, 2), round(n.z, 2))
+                i = slot["seen"].get(sk)
+                if i is None:
+                    k = 1.0
+                    if not flat:
+                        hit = total = 0
+                        for d in dirs:
+                            if d.dot(n) < 0.2:
+                                continue
+                            total += 1
+                            if bvh.ray_cast(co + n * 0.05, d, 2.6)[0] is not None:
+                                hit += 1
+                            if total >= 20:
+                                break
+                        k = 1 - 0.42 * (hit / max(1, total)) ** 1.2
+                    i = slot["seen"][sk] = len(slot["pos"]) // 3
+                    slot["pos"].extend(round(x, 4) for x in co)
+                    slot["nor"].extend(round(x, 4) for x in n)
+                    slot["col"].extend(int(x * k) for x in rgb)
+                slot["index"].append(i)
+    for v in out.values():
+        del v["seen"]
+    return out
+
+
+def basis_rot(fwd, up):
+    """本地 x 朝 fwd、y 朝 up 的旋轉矩陣（本地到世界）。"""
+    x = Vector(fwd).normalized()
+    y = (Vector(up) - x * Vector(up).dot(x)).normalized()
+    z = x.cross(y)
+    return np.array([[x.x, y.x, z.x], [x.y, y.y, z.y], [x.z, y.z, z.z]])
+
+
+def heart2d(ly, lz, lr, cy, cz, cr_y, k):
+    """桃心形（在 y–z 平面，沿 x 擠出）：上面兩個圓瓣、下面一個橢圓，平滑接起來。"""
+    def f(P):
+        y, z = P[:, 1], np.abs(P[:, 2])
+        lobe = np.hypot(y - ly, z - lz) - lr
+        q = np.stack([(y - cy) / cr_y, z / cz], 1)
+        k0 = np.linalg.norm(q, axis=1)
+        k1 = np.linalg.norm(np.stack([(y - cy) / cr_y ** 2, z / cz ** 2], 1), axis=1)
+        low = k0 * (k0 - 1) / np.maximum(k1, 1e-9)
+        return smin(lobe, low, k)
+    return f
+
+
+def surface_x(f, yz, x_from=20.0, x_to=-1.0):
+    """從 +x 往 -x 找隱函數曲面（臉的正面）在 (y, z) 這條線上的位置。"""
+    y, z = yz
+    a, b = x_from, x_to
+    for _ in range(40):
+        m = (a + b) / 2
+        if at(f, (m, y, z)) < 0:
+            b = m
+        else:
+            a = m
+    return Vector(((a + b) / 2, y, z))
+
+
+# ================= 孫悟空 =================
+class Monkey:
+    FUR = 0xB8692A  # 金褐色的毛
+    FACE = 0xF4D6AE  # 淺色桃心臉
+    EAR_IN = 0xEDB596
+    GOLD = 0xF2BC3C
+    FIRE = 0xEC8E62  # 火眼：上眼眶一抹紅暈
+    BROW = 0x5C3418
+    MOUTH = 0x6E2A20
+    SHIRT = 0xF1BE2E  # 黃色短衫
+    RED = 0xC4302A  # 紅領、腰帶、袖口
+    TIGER = 0xE8952C
+    STRIPE = 0x2B1A12
+    WRAP = 0xD9CBB0  # 綁腿
+    BOOT = 0x2C2521
+    STAFF = 0xB3241E
+
+
+def ray_surface(f, origin, d, far=12.0):
+    """從 origin（在曲面裡面）沿 d 往外找曲面。"""
+    o, d = Vector(origin), Vector(d).normalized()
+    lo_, hi_ = 0.0, far
+    for _ in range(36):
+        m = (lo_ + hi_) / 2
+        if at(f, o + d * m) < 0:
+            lo_ = m
+        else:
+            hi_ = m
+    p = o + d * lo_
+    return p, Vector(grad(f, [p])[0]).normalized()
+
+
+def fur_shingles(cranium, center, rows, flow, length, width, lift, skip=lambda d: False, flat=0.42, n=5):
+    """整顆頭的毛片：一排排像瓦片一樣疊上去，每片從根部順著 flow(方向) 貼著頭皮長出去，尖端微微翹起。
+    rows 是 [(仰角度數, 片數, 方位起點, 方位終點)…]。"""
+    out = []
+    for r_i, (el, count, a0, a1) in enumerate(rows):
+        for k in range(count):
+            az = a0 + (a1 - a0) * (k + 0.5 * (r_i % 2)) / max(1, count - (1 - r_i % 2))
+            e, a = math.radians(el), math.radians(az)
+            d = Vector((math.cos(e) * math.cos(a), math.sin(e), math.cos(e) * math.sin(a)))
+            if skip(d):
+                continue
+            base, nrm = ray_surface(cranium, center, d)
+            fl = Vector(flow(d, nrm))
+            fl = (fl - nrm * fl.dot(nrm)).normalized()
+            tipguess = base + fl * length
+            tip, tn = ray_surface(cranium, center, tipguess - Vector(center))
+            tip = tip + tn * lift
+            mid = (base + tip) / 2 + nrm * lift * 0.55
+            pts = bez(base - nrm * 0.25, mid, tip, n)
+            radii = [max(0.07, width * (0.8 + 0.5 * t if t < 0.3 else 1.25 * (1 - (t - 0.3) / 0.7) ** 0.85)) for t in (i / n for i in range(n + 1))]
+            out.append(chain(pts, radii, ((nrm + tn) / 2, flat)))
+    return out
+
+
+def monkey_fur_sdf():
+    H = RIG["head"]
+    r = HEAD_R
+    cranium = blend(ellipsoid(H, r), [ellipsoid(H + Vector((-0.5, -1.8, 0)), (4.9, 3.9, 5.7)), ellipsoid(H + Vector((-1.2, 0.5, 0)), (4.6, 4.8, 5.4))], 1.4)
+    lay = face_layout()
+    adds = []
+    # 招風耳：扁的橢球斜向前外，中間挖出耳窩，耳緣厚實
+    ears = []
+    for s in (1, -1):
+        n, ec = ear_frame(s)
+        R = basis_rot(n, (0, 1, 0))
+        ear = ellipsoid(ec, (Q(0.95, 1.25), 2.35, 2.05), R)
+        cup = ellipsoid(ec + n * 0.88, (0.75, 1.68, 1.4), R)
+        stem = cone(ec - n * 1.5, ec - n * 0.2, 1.55, 1.15)
+        ears.append(carve(blend(ear, [stem], 0.6), [cup], 0.3))
+    if not LOW:  # 手機版的耳朵另外做（頭是經緯球投影，包不到耳朵）
+        adds.extend((e, 0.7) for e in ears)
+    EARS[:] = ears
+    # 臉的位置不長毛片；耳朵附近也不長
+    def skip(d):
+        if d.x > 0.5 and d.y < 0.62:
+            return True
+        return abs(d.z) > 0.8 and -0.45 < d.y < 0.45 and d.x > -0.55
+    back = lambda d, nrm: Vector((-1.0, -0.75 - 0.5 * max(0.0, -d.x), d.z * 0.45))  # noqa: E731
+    # 手機版不做毛片：減到一兩百面時，毛片只會把頭型拉歪
+    rows = Q([(56, 5, -140, 140), (28, 7, -158, 158), (0, 8, -164, 164), (-26, 7, -158, 158)], [])
+    for f in fur_shingles(cranium, H, rows, back, 4.0, 1.5, 0.55, skip, flat=0.6):
+        adds.append((f, 0.3))
+    # 後頸一排尖尖的毛梢，從頭的下緣露出來
+    for az in Q((-150, -125, -100, 100, 125, 150, 180), (-130, 130, 180)):
+        a = math.radians(az)
+        base, nrm = ray_surface(cranium, H, (math.cos(a) * 0.75, -0.45, math.sin(a) * 0.75))
+        tip = base + Vector((math.cos(a) * 0.9 - 0.4, -2.4, math.sin(a) * 0.9))
+        adds.append((lock(base - nrm * 0.3, tip, 1.15, nrm * 0.3, (nrm, 0.6), Q(5, 3)), 0.3))
+    o = lambda x, y, z: H + Vector((x, y, z))  # noqa: E731
+    # 頭頂三撮大的往後上翹，像火焰：從後面和側面都看得到的剪影
+    for z, ht, w in Q(((0.0, 3.3, 1.45), (1.9, 2.4, 1.2), (-1.9, 2.4, 1.2)), ()):
+        base, nrm = ray_surface(cranium, H, (0.25, 1, z * 0.18))
+        tip = base + Vector((-4.0, ht, z * 0.6))
+        adds.append((lock(base - nrm * 0.3, tip, w * 1.08, (0.5, 0.9, 0), ((0.15, 0.2, 1), 0.66), Q(7, 4)), 0.45))
+    for s in (1, -1):
+        # 鬢角：臉頰兩側往後下掃，貼著臉的外緣
+        for y0, z0, ln, w in Q(((-1.4, 4.4, 3.0, 1.0), (-3.2, 3.4, 2.4, 0.9), (0.4, 4.9, 2.6, 0.95)), ((-1.4, 4.4, 3.0, 1.2),)):
+            base, nrm = ray_surface(cranium, H + Vector((0.8, 0, 0)), (0.55, y0 / 5, s * z0 / 5))
+            tip = base + Vector((-1.6, -ln * 0.75, s * 0.9)) + nrm * 0.9
+            adds.append((lock(base - nrm * 0.25, tip, w * 1.15, nrm * 0.45, (nrm, 0.62), Q(6, 4)), 0.4))
+    fur = blend(cranium, adds, 0.3)
+    # 金箍經過的地方把毛壓下去，金箍才會一圈都看得到
+    ax = np.asarray(BAND_AXIS.normalized(), float)
+    c0 = np.asarray(H + BAND_AT, float)
+    groove = lambda P: np.maximum(np.abs((P - c0) @ ax) - 0.8, 0.08 - cranium(P))  # noqa: E731
+    return cranium, carve(fur, [groove], 0.25)
+
+
+EARS = []  # 手機版另外建的耳朵
+BAND_AT = Vector((0.3, 2.45, 0))  # 金箍所在平面經過的點（相對頭心）
+BAND_AXIS = Vector((-0.34, 1, 0))  # 金箍平面的法向：前高後低
+
+
+def ear_frame(s):
+    """一隻耳朵的朝向（耳窩朝外偏前）與中心。"""
+    lay = face_layout()
+    n = Vector((0.3, 0.1, s)).normalized()
+    return n, Vector((lay["ear_x"], lay["ear_y"], s * (lay["ear_z"] + 0.3)))
+
+
+def monkey_face_raw(cranium):
+    H = RIG["head"]
+    lay = face_layout()
+    # 臉至少比頭殼高 0.22，桃心範圍裡不會被毛蓋過去
+    mask = blend(offset(cranium, 0.22), [ellipsoid(H + Vector((1.15, -1.0, 0)), (4.75, 4.6, 4.85))], 0.8)
+    brows = [ellipsoid((H.x + 4.3, lay["brow_y"] - 0.35, 1.9 * s), (1.2, 0.8, 1.55)) for s in (1, -1)]
+    muzzle = ellipsoid((H.x + 4.55, lay["mouth_y"] + 0.65, 0), (2.55, 2.0, 2.35))
+    lips = [ellipsoid((H.x + 6.1, lay["mouth_y"] + 0.75, 0.85 * s), (1.0, 0.85, 1.05)) for s in (1, -1)]
+    chin = ellipsoid((H.x + 5.2, lay["chin_y"] + 0.65, 0), (1.55, 1.05, 1.65))
+    cheeks = [ellipsoid((H.x + 3.4, lay["mouth_y"] + 1.25, 2.7 * s), (1.7, 1.45, 1.5)) for s in (1, -1)]
+    face = blend(mask, [(muzzle, 0.9), (chin, 0.6)] + [(b, 0.8) for b in brows] + [(l, 0.5) for l in lips] + [(ch, 0.9) for ch in cheeks], 0.9)
+    nose_c = surface_x(face, (lay["nose_y"] + 0.1, 0))
+    nose = ellipsoid(nose_c + Vector((-0.2, 0, 0)), (0.55, 0.48, 0.85))
+    # 只留臉的前半，後面埋在頭殼裡的部分切掉，挖毛時才不會把側面挖穿
+    return clip(blend(face, [nose], 0.4), lambda P: (H.x + 1.6) - P[:, 0], 0.5)
+
+
+def monkey_heart():
+    H = RIG["head"]
+    return heart2d(H.y + 0.35, 2.0, 2.1, H.y - 2.2, 4.05, 3.6, 1.1)
+
+
+def monkey_face_sdf(cranium):
+    lay = face_layout()
+    face = monkey_face_raw(cranium)
+    # 嘴縫：咧嘴笑的弧線，嘴角上揚；先找出嘴吻表面，再往裡埋一半
+    my = lay["mouth_y"]
+    mouth_pts = [surface_x(face, (my + 0.62, -1.75)), surface_x(face, (my + 0.05, -0.9)), surface_x(face, (my - 0.12, 0)), surface_x(face, (my + 0.05, 0.9)), surface_x(face, (my + 0.62, 1.75))]
+    mouth = chain([p + Vector((0.03, 0, 0)) for p in mouth_pts], [0.1, 0.16, 0.18, 0.16, 0.1])
+    nostrils = [ellipsoid(surface_x(face, (lay["nose_y"] - 0.05, 0.33 * s)) + Vector((0.05, 0, 0)), (0.2, 0.16, 0.2)) for s in (1, -1)]
+    face = carve(face, [(mouth, 0.14)] + [(n, 0.12) for n in nostrils], 0.1)
+    return clip(face, monkey_heart(), 0.22)
+
+
+def head_bounds(pad=0.0):
+    H = RIG["head"]
+    return (H.x - 9.0 - pad, H.y - 7.8 - pad, -8.8 - pad), (H.x + 7.4 + pad, H.y + 9.8 + pad, 8.8 + pad)
+
+
+def monkey_head():
+    H = RIG["head"]
+    lay = face_layout()
+    M = Monkey
+    cranium, fur = monkey_fur_sdf()
+    # 臉的位置挖掉毛，桃心的外緣再加一圈毛邊，像毛把臉框起來
+    raw, heart = monkey_face_raw(cranium), monkey_heart()
+    fur = carve(fur, [clip(offset(raw, 0.04), heart)], 0.1)
+    lo, hi = head_bounds()
+    if LOW:
+        fur_ob = add("fur", M.FUR, wrap(fur, H + Vector((-0.6, 0.2, 0)), 8, 11, squash=(1.0, 1.0, 1.05)), -1)
+        for s, ear in zip((1, -1), EARS):
+            n, ec = ear_frame(s)
+            sculpted("fur", M.FUR, ear, ec - Vector((3.2, 3.2, 3.2)), ec + Vector((3.2, 3.2, 3.2)), 0.16, 18)
+    else:
+        fur_ob = sculpted("fur", M.FUR, fur, lo, hi, 0.1, 2200)
+    face = monkey_face_sdf(cranium)
+    face_ob = sculpted("skin", M.FACE, face, (H.x - 2, H.y - 6.4, -5.4), (H.x + 7.4, H.y + 3.6, 5.4), Q(0.075, 0.2), Q(820, 70))
+    # 耳窩裡的淺色皮膚（手機版的耳朵太小，看不到耳窩，不做）
+    for s in (1, -1) if not LOW else ():
+        n, ec = ear_frame(s)
+        R = basis_rot(n, (0, 1, 0))
+        inner = ellipsoid(ec + n * 0.2, (0.45, 1.85, 1.55), R)
+        sculpted("skin", M.EAR_IN, inner, ec - Vector((3, 3, 3)), ec + Vector((3, 3, 3)), Q(0.09, 0.3), Q(70, 12), sym=False)
+    # 金箍：前高後低，貼著頭殼繞一圈；斷面是兩道凸稜夾一道刻線
+    sec = Q([(-0.2, -0.62), (0.42, -0.5), (0.32, -0.12), (0.32, 0.12), (0.42, 0.5), (-0.2, 0.62)],
+            [(-0.2, -0.6), (0.42, 0), (-0.2, 0.6)])
+    band, ring = surface_loop("gold", M.GOLD, offset(cranium, 0.12), H + BAND_AT, BAND_AXIS, (1, 0, 0), 5.0, sec, Q(44, 12))
+    parts[-1] = parts[-1][:4] + (40.0,)
+    if not LOW:
+        # 額前的捲雲：左右兩個往外捲的漩渦，中間一道往上的尖
+        front = ring[0]
+        n0 = Vector(grad(cranium, [front])[0]).normalized()
+        fr = Frame(bvh_of(fur_ob, band), front, n0, (0, 1, 0), 3.0)
+        for s in (1, -1):
+            pts, rad = [], []
+            m = 11
+            for i in range(m + 1):
+                t = i / m
+                a = math.radians(220 - 380 * t)
+                rr = 0.78 - 0.55 * t
+                u, v = 0.62 + math.cos(a) * rr, 0.12 + math.sin(a) * rr
+                p, nn = fr.hit(u * s, v)
+                pts.append(p + nn * 0.12)
+                rad.append(0.2 - 0.08 * t)
+            tube("gold", M.GOLD, pts, rad, 5)
+            parts[-1] = parts[-1][:4] + (40.0,)
+        pts, rad = [], []
+        for i in range(7):
+            t = i / 6
+            p, nn = fr.hit(0, -0.35 + 1.65 * t)
+            pts.append(p + nn * 0.14)
+            rad.append(0.26 * (1 - t) + 0.04)
+        tube("gold", M.GOLD, pts, rad, 5)
+        parts[-1] = parts[-1][:4] + (40.0,)
+    # 眉毛：粗短、往外上挑，貼在臉上（深褐色，有厚度）
+    face_bvh = bvh_of(face_ob)
+    for s in (1, -1):
+        fr = Frame(face_bvh, (H.x + 4.2, lay["brow_y"], s * lay["eye_z"]), (1, 0.05, 0.22 * s), (0, 1, 0), 4.0)
+        path = [(s * u, v) for u, v in ((-0.85, -0.25), (-0.25, 0.0), (0.4, 0.2), (1.0, 0.5), (1.35, 0.95))]
+        strip("fur", M.BROW, fr, catmull2d(path, Q(3, 1)), lambda t: 0.42 * (1 - 0.6 * t ** 1.3) + 0.05, lambda t: 0.26, 0.1)
+    # 嘴線：嘴縫裡一道深色，嘴角上揚
+    if not LOW:
+        fr = Frame(face_bvh, (H.x + 6.0, lay["mouth_y"], 0), (1, 0, 0), (0, 1, 0), 4.0)
+        path = [(u, 0.52 * (abs(u) / 1.5) ** 2 - 0.08) for u in np.linspace(-1.5, 1.5, 9)]
+        strip("skin", M.MOUTH, fr, path, lambda t: 0.09 + 0.05 * math.sin(t * math.pi), lambda t: 0.0, 0.18)
+    # 火眼：眼眶外一圈淡紅
+    for s in (1, -1) if not LOW else ():
+        fr = eye_frame(face_bvh, s)
+        decal("skin", M.FIRE, fr, lambda a: (math.cos(a) * lay["eye_rz"] * 1.3 + 0.12 * s, math.sin(a) * lay["eye_ry"] * 1.1 + 0.28), lambda q, a: 0.025, 1, 18, 0.08)
+    return face_ob, fur_ob
+
+
+def catmull2d(pts, per):
+    out = c_catmull([Vector((u, v, 0)) for u, v in pts], per) if per > 1 else [Vector((u, v, 0)) for u, v in pts]
+    return [(p.x, p.y) for p in out]
+
+
+def c_catmull(pts, per):
+    out = []
+    for i in range(len(pts) - 1):
+        p0, p1, p2 = pts[max(i - 1, 0)], pts[i], pts[i + 1]
+        p3 = pts[min(i + 2, len(pts) - 1)]
+        for k in range(per):
+            t = k / per
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    out.append(pts[-1])
+    return out
+
+
+def eye_frame(face_bvh, s):
+    """一隻眼睛的投影框：眼睛朝前偏外一點。"""
+    lay = face_layout()
+    H = RIG["head"]
+    return Frame(face_bvh, (H.x + 3.5, lay["eye_y"], s * lay["eye_z"]), (1, 0.0, 0.3 * s), (0, 1, 0), 4.0)
+
+
+def monkey_eyes(face_ob, dizzy=False):
+    """睜眼：眼白鼓起、金色虹膜、黑瞳孔、兩個高光、上眼瞼；暈眩是眼白上一道黑色螺旋。"""
+    lay = face_layout()
+    M = Monkey
+    bvh = bvh_of(face_ob)
+    ry, rz = lay["eye_ry"], lay["eye_rz"]
+    dome = lambda s, a=0: 0.06 + 0.3 * (1 - s * s)  # noqa: E731
+    for s in (1, -1):
+        fr = eye_frame(bvh, s)
+        decal("eye", 0xFFFCF2, fr, lambda a: (math.cos(a) * rz, math.sin(a) * ry), dome, Q(3, 1), Q(20, 8), 0.1)
+        # 眼白的高度（平面座標 → 鼓起多少），讓虹膜與瞳孔貼著眼白
+        def on_white(u, v, extra):
+            q = min(1.0, math.hypot(u / rz, v / ry))
+            return dome(q) + extra
+        if dizzy:
+            path, turns, m = [], 2.2, Q(30, 6)
+            for i in range(m + 1):
+                t = i / m
+                a = t * turns * TAU * s
+                rr = 0.08 + 0.9 * t
+                path.append((math.cos(a) * rr * rz * 0.92, math.sin(a) * rr * ry * 0.92))
+            strip_on("eye", 0x1E1410, fr, path, lambda t: 0.09 + 0.05 * t, lambda u, v: on_white(u, v, 0.04))
+        else:
+            cu, cv = 0.0, -0.05
+            ir_u, ir_v = rz * 0.74, ry * 0.7
+            decal_on("eye", 0xD99A12, fr, cu, cv, lambda a: (math.cos(a) * ir_u, math.sin(a) * ir_v), lambda u, v: on_white(u, v, 0.035), Q(2, 1), Q(18, 8))
+            if not LOW:
+                decal_on("eye", 0xFFD24A, fr, cu, cv - 0.18, lambda a: (math.cos(a) * ir_u * 0.66, math.sin(a) * ir_v * 0.5), lambda u, v: on_white(u, v, 0.05), 1, 16)
+            decal_on("eye", 0x1A1210, fr, cu, cv + 0.05, lambda a: (math.cos(a) * ir_u * 0.5, math.sin(a) * ir_v * 0.52), lambda u, v: on_white(u, v, 0.07), 1, Q(14, 6))
+            if not LOW:
+                decal_on("glow", 0xFFFFFF, fr, cu - 0.3, cv + 0.42, lambda a: (math.cos(a) * 0.27, math.sin(a) * 0.3), lambda u, v: on_white(u, v, 0.1), 1, 12)
+                decal_on("glow", 0xFFFFFF, fr, cu + 0.3, cv - 0.36, lambda a: (math.cos(a) * 0.12, math.sin(a) * 0.12), lambda u, v: on_white(u, v, 0.1), 1, 8)
+        # 上眼瞼：沿眼白上緣一道粗黑線，外眼角往上挑
+        m = Q(9, 3)
+        path = []
+        for i in range(m + 1):
+            t = i / m
+            a = math.radians(-10 + 200 * t) if s > 0 else math.radians(190 - 200 * t)
+            path.append((math.cos(a) * rz * 1.02, math.sin(a) * ry * 1.02))
+        flick = (rz * 1.22 * s, ry * 0.35)
+        path = [flick] + path
+        width = lambda t: 0.09 + 0.1 * math.sin(min(1, t * 1.15) * math.pi) ** 0.7  # noqa: E731
+        strip_on("eye", 0x2A1A12, fr, path, width, lambda u, v: on_white(u, v, 0.1) if math.hypot(u / rz, v / ry) < 1 else 0.14)
+
+
+def decal_on(key, color, frame, cu, cv, outline, lift, rings, seg):
+    """疊在另一層上的貼片：lift(u, v) 依平面位置決定高度（貼著眼白的鼓面）。"""
+    verts, hints, faces = [], [], []
+    p, n = frame.hit(cu, cv)
+    verts.append(p + n * lift(cu, cv))
+    hints.append(n)
+    for i in range(1, rings + 1):
+        s = i / rings
+        for j in range(seg):
+            u, v = outline(j / seg * TAU)
+            uu, vv = cu + u * s, cv + v * s
+            q, nn = frame.hit(uu, vv)
+            verts.append(q + nn * lift(uu, vv))
+            hints.append(nn)
+    for j in range(seg):
+        faces.append([0, 1 + j, 1 + (j + 1) % seg])
+    for i in range(1, rings):
+        b0, b1 = 1 + (i - 1) * seg, 1 + i * seg
+        for j in range(seg):
+            faces.append([b0 + j, b0 + (j + 1) % seg, b1 + (j + 1) % seg, b1 + j])
+    return add(key, color, mk("decal", verts, faces, hints))
+
+
+def strip_on(key, color, frame, path, width, lift):
+    """疊在另一層上的帶狀筆畫，lift(u, v) 依平面位置決定高度。"""
+    m = len(path)
+    verts, hints, faces = [], [], []
+    for i, (u, v) in enumerate(path):
+        t = i / (m - 1)
+        a = Vector(path[max(i - 1, 0)])
+        b = Vector(path[min(i + 1, m - 1)])
+        d = (b - a).normalized()
+        side = Vector((-d.y, d.x))
+        w = width(t)
+        for sw, up in ((-1.0, 0.0), (-0.6, 1.0), (0.6, 1.0), (1.0, 0.0)):
+            uu, vv = u + side.x * w * sw, v + side.y * w * sw
+            q, n = frame.hit(uu, vv)
+            verts.append(q + n * (lift(uu, vv) + (0.05 * up - 0.03)))
+            hints.append(n)
+    for i in range(m - 1):
+        for k in range(3):
+            a, b = i * 4 + k, i * 4 + k + 1
+            faces.append([a, b, b + 4, a + 4])
+    faces.append([0, 1, 2, 3])
+    faces.append([(m - 1) * 4 + k for k in range(4)])
+    return add(key, color, mk("strip", verts, faces, hints))
+
+
+# ================= 共用的身體零件（四個角色共用，比例一致） =================
+def torus(center, axis, R, r):
+    """圈環（衣褶、綁腿的凹溝）。"""
+    c0 = np.asarray(center, float)
+    ax = np.asarray(Vector(axis).normalized(), float)
+
+    def f(P):
+        q = P - c0
+        h = q @ ax
+        rad = np.linalg.norm(q - np.outer(h, ax), axis=1)
+        return np.hypot(rad - R, h) - r
+    return f
+
+
+def torso_sdf(rig=RIG, chest=(3.0, 3.3, 3.9), belly=(3.3, 2.6, 3.8), shoulder=(2.0, 1.5, 1.8)):
+    """坐姿軀幹：胸、肚子、兩肩與脖子，融成一塊。"""
+    ch = rig["chest"]
+    sh = rig["shoulder"]
+    parts_ = [ellipsoid(ch + Vector((-0.1, 0.2, 0)), chest), (ellipsoid(ch + Vector((0.2, -2.5, 0)), belly), 1.3),
+              (cone(ch + Vector((0.6, 1.7, 0)), rig["neck"] + Vector((0, 0.9, 0)), 1.7, 1.45), 0.8)]
+    for s in (1, -1):
+        parts_.append((ellipsoid((sh.x - 0.2, sh.y - 0.5, s * (sh.z - 1.1)), shoulder), 1.0))
+    return blend(parts_[0], parts_[1:], 1.0)
+
+
+def hips_sdf(rig=RIG, hips=(3.7, 2.3, 4.2), thigh=(2.45, 2.15)):
+    """骨盆與兩條坐著前伸的大腿。"""
+    pv, kn = rig["pelvis"], rig["knee"]
+    legs = [cone((pv.x + 0.6, pv.y - 0.3, s * 2.25), (kn.x - 0.6, kn.y, s * kn.z * 0.96), thigh[0], thigh[1]) for s in (1, -1)]
+    return blend(ellipsoid(pv, hips), [(l, 1.0) for l in legs], 1.0)
+
+
+def shins_sdf(rig=RIG, r=(1.45, 1.15)):
+    kn, an = rig["knee"], rig["ankle"]
+    return union([blend(cone((kn.x - 1.8, kn.y - 0.2, s * kn.z * 0.92), (kn.x, kn.y, s * kn.z), 1.8, r[0]), [cone((kn.x, kn.y, s * kn.z), (an.x, an.y, s * an.z), r[0], r[1])], 0.6) for s in (1, -1)])
+
+
+def boots_sdf(rig=RIG):
+    an = rig["ankle"]
+    out = []
+    for s in (1, -1):
+        foot = ellipsoid((an.x + 1.0, an.y - 0.75, s * an.z), (1.95, 1.15, 1.35))
+        toe = ellipsoid((an.x + 2.4, an.y - 0.55, s * an.z), (0.9, 0.95, 1.1))
+        shaft = cone((an.x - 0.3, an.y + 0.2, s * an.z), (an.x - 0.7, an.y + 1.8, s * an.z), 1.45, 1.4)
+        out.append(blend(foot, [(toe, 0.5), (shaft, 0.6)], 0.5))
+    return union(out)
+
+
+def arm_points(side, rig=RIG):
+    sh, el, hd = arm_pose(side, rig)
+    wrist = hd + (el - hd).normalized() * 1.15
+    return sh, el, wrist, hd
+
+
+def sleeve_sdf(side, length=0.78, r=(1.55, 1.5), rig=RIG):
+    """短袖：肩頭圓、袖口略收，兩道衣褶；前臂直接伸進袖子裡（挖空袖口在減面後會破成尖刺，不做）。"""
+    sh, el, wr, hd = arm_points(side, rig)
+    d = el - sh
+    end = sh + d * length
+    body = blend(ellipsoid(sh, (1.75, 1.75, 1.75)), [cone(sh, end, r[0], r[1])], 0.6)
+    if LOW:
+        return body, end, d
+    folds = [torus(sh + d * t, d, r[0] + 0.06, 0.08) for t in (0.3, 0.5)]
+    return carve(body, [(f, 0.12) for f in folds], 0.1), end, d
+
+
+def forearm_sdf(side, rig=RIG, r=(1.2, 1.1, 0.95)):
+    sh, el, wr, hd = arm_points(side, rig)
+    return blend(cone(sh + (el - sh) * 0.55, el, r[0], r[1]), [cone(el, wr, r[1], r[2])], 0.5)
+
+
+def fist_sdf(side, rig=RIG, k=1.0):
+    """握著方向盤的拳頭：手掌、四個指節、拇指壓在上面。"""
+    sh, el, wr, hd = arm_points(side, rig)
+    fwd = (hd - wr).normalized()
+    up = Vector((0, 1, 0))
+    inward = Vector((0, 0, -side))
+    R = basis_rot(fwd, up)
+    palm = ellipsoid(hd - fwd * 0.15, (1.15 * k, 1.2 * k, 1.0 * k), R)
+    knuckles = [(ellipsoid(hd + fwd * 0.75 * k + up * (y * k) + inward * 0.1, (0.5 * k, 0.36 * k, 0.5 * k)), 0.25) for y in (-0.72, -0.24, 0.24, 0.72)]
+    thumb = chain([hd + inward * 0.75 * k + up * 0.55 * k - fwd * 0.3, hd + inward * 0.55 * k + up * 0.95 * k + fwd * 0.35 * k, hd + up * 1.0 * k + fwd * 0.8 * k], [0.45 * k, 0.4 * k, 0.33 * k])
+    return blend(palm, knuckles + [(thumb, 0.3)], 0.25)
+
+
+def box_around(pts, pad):
+    P = np.asarray([p[:] for p in pts], float)
+    return P.min(0) - pad, P.max(0) + pad
+
+
+# ================= 孫悟空的身體 =================
+def monkey_body():
+    M = Monkey
+    rig = RIG
+    # 黃色短衫：衣褶從腋下斜向肚子
+    torso = torso_sdf()
+    folds = []
+    for s in (1, -1):
+        folds.append((chain([(-1.6, 13.9, 3.3 * s), (-0.9, 12.6, 2.8 * s), (-0.7, 11.6, 2.0 * s)], [0.1, 0.13, 0.09]), 0.14))
+        folds.append((chain([(-2.4, 12.6, 3.7 * s), (-1.4, 11.4, 3.2 * s)], [0.09, 0.11]), 0.12))
+    shirt = carve(torso, folds, 0.12)
+    torso_ob = sculpted("cloth", M.SHIRT, shirt, (-8.6, 7.5, -6.5), (0.6, 19.0, 6.5), Q(0.09, 0.25), Q(850, 64))
+    bvh = bvh_of(torso_ob)
+    # 交領（右衽）：從左頸斜到右腋下，紅色滾邊；另一側短短一截
+    fr = Frame(bvh, (-4.0, 13.0, 0), (1, 0, 0), (0, 1, 0), 6.0)
+    strip("cloth", M.RED, fr, catmull2d([(-1.5, 3.6), (-0.6, 2.6), (0.6, 1.3), (1.9, 0.0), (3.0, -1.3)], Q(3, 1)), lambda t: 0.42, lambda t: 0.24, 0.12)
+    if not LOW:
+        strip("cloth", M.RED, fr, catmull2d([(1.5, 3.6), (0.9, 2.9), (0.2, 2.2)], 2), lambda t: 0.42 * (1 - 0.5 * t), lambda t: 0.22, 0.12)
+    # 紅腰帶：繞一圈，前面打結垂下兩條帶尾
+    sec = Q([(-0.15, -0.8), (0.3, -0.82), (0.5, -0.55), (0.55, 0), (0.5, 0.55), (0.3, 0.82), (-0.15, 0.8)], [(-0.15, -0.8), (0.5, -0.7), (0.5, 0.7), (-0.15, 0.8)])
+    sec = sec if not LOW else [(-0.15, -0.8), (0.5, 0), (-0.15, 0.8)]
+    surface_loop("cloth", M.RED, torso, (-3.9, 10.5, 0), (0, 1, 0), (1, 0, 0), 4.0, sec, Q(36, 6), wobble=lambda a: 0.25 * math.cos(a))
+    parts[-1] = parts[-1][:4] + (60.0,)
+    knot_at, kn = ray_surface(torso, (-3.9, 10.7, 0), (1, 0, -0.55))
+    knot_at = knot_at + kn * 0.5
+    knot = ellipsoid(knot_at, (0.65, 0.75, 0.8))
+    tails = [chain([knot_at + Vector((0.1, -0.3, dz * 0.3)), knot_at + Vector((0.75, -1.4, dz * 0.6)), knot_at + Vector((1.2, -2.6, dz)), knot_at + Vector((1.45, -3.5, dz * 1.2))], [0.42, 0.38, 0.48, 0.55], ((1, 0.3, 0), 0.35)) for dz in (0.55, -0.7)]
+    lo_, hi_ = box_around([knot_at - Vector((2, 5, 3)), knot_at + Vector((3, 2, 3))], 0)
+    sculpted("cloth", M.RED, blend(knot, [(t, 0.3) for t in tails], 0.3), lo_, hi_, Q(0.07, 0.25), Q(240, 16), sym=False)
+    # 虎皮裙：包住骨盆和大腿，下襬是一片片尖角
+    hips = hips_sdf()
+    skirt = offset(hips, 0.32)
+    top = lambda P: P[:, 1] - 10.9  # noqa: E731
+    hem = lambda P: P[:, 0] - (1.35 + 0.6 * np.abs(np.sin(P[:, 2] * 1.35)))  # noqa: E731
+    side = lambda P: (7.1 + 0.45 * np.abs(np.sin(P[:, 0] * 1.5))) - P[:, 1]  # noqa: E731
+    skirt = clip(clip(clip(skirt, top, 0.2), hem, 0.15), side, 0.15)
+    skirt_ob = sculpted("cloth", M.TIGER, skirt, (-8.6, 6.0, -6.8), (3.6, 11.4, 6.8), Q(0.08, 0.25), Q(620, 48))
+    if True:
+        sb = bvh_of(skirt_ob)
+        n = 0
+        for s in (1, -1):
+            fr = Frame(sb, (-1.2, 9.4, s * 2.4), (0, 1, 0), (1, 0, 0), 5.0)
+            for v0 in Q((0.3, 1.15, 2.0), (1.2,)):
+                path = [(u, v0 + 0.3 * math.sin(u * 1.7 + v0) + (0.2 if abs(u) > 1.0 else 0)) for u in np.linspace(-1.6, 1.6, Q(6, 2))]
+                strip("cloth", M.STRIPE, fr, path, lambda t: 0.06 + 0.24 * math.sin(t * math.pi) ** 0.8, lambda t: 0.09, 0.08)
+                n += 1
+            fr = Frame(sb, (-4.6, 8.6, s * 3.0), (0, 0, s), (0, 1, 0), 5.0)
+            for u0 in Q((-2.2, -0.4, 1.4), (-1.2,)):
+                path = [(u0 * s + 0.3 * math.sin(v * 2.2), v) for v in np.linspace(1.6, -1.4, Q(5, 2))]
+                strip("cloth", M.STRIPE, fr, path, lambda t: 0.05 + 0.22 * math.sin(t * math.pi) ** 0.8, lambda t: 0.09, 0.08)
+    # 綁腿與靴子（藏在車頭裡，手機版不做）
+    if LOW:
+        return
+    shins = shins_sdf()
+    wraps = [(torus(rig["knee"] * Vector((1, 1, s)) + (rig["ankle"] - rig["knee"]) * Vector((1, 1, s)) * t, (rig["ankle"] - rig["knee"]) * Vector((1, 1, s)), 1.4 - 0.3 * t, 0.09), 0.1) for s in (1, -1) for t in (0.3, 0.55)]
+    sculpted("cloth", M.WRAP, carve(shins, wraps, 0.1), (-1.0, 3.0, -5.6), (6.6, 11.5, 5.6), Q(0.1, 0.3), Q(360, 30))
+    sculpted("cloth", M.BOOT, boots_sdf(), (1.5, 1.6, -5.0), (8.4, 7.2, 5.0), Q(0.1, 0.3), Q(200, 24))
+
+
+def monkey_arm(side):
+    M = Monkey
+    sleeve, end, d = sleeve_sdf(side)
+    sh, el, wr, hd = arm_points(side)
+    lo_, hi_ = box_around([sh, el, hd], 2.4)
+    sculpted("cloth", M.SHIRT, sleeve, lo_, hi_, Q(0.08, 0.25), Q(280, 20), sym=False)
+    # 袖口紅邊
+    if not LOW:
+        sec = [(-0.1, -0.34), (0.2, -0.34), (0.28, 0), (0.2, 0.34), (-0.1, 0.34)]
+        surface_loop("cloth", M.RED, sleeve, end - d.normalized() * 0.75, d, (0, 1, 0), 1.6, sec[1:], 16)
+        parts[-1] = parts[-1][:4] + (60.0,)
+    # 毛茸茸的前臂：順著手臂往手腕方向的幾撮毛
+    arm = forearm_sdf(side)
+    locks = []
+    axis = (wr - el).normalized()
+    for i, ang in enumerate((0.3, 2.2, 4.1)):
+        u = axis.orthogonal().normalized()
+        v = axis.cross(u)
+        dirv = u * math.cos(ang) + v * math.sin(ang)
+        base = el + axis * (0.4 + 0.3 * i) + dirv * 0.9
+        tip = wr + dirv * 0.85 + axis * 0.2
+        if not LOW:
+            locks.append((lock(base, tip, 0.55, dirv * 0.35, (dirv, 0.55), 4), 0.25))
+    lo_, hi_ = box_around([el - (el - sh) * 0.5, wr], 2.0)
+    sculpted("fur", M.FUR, blend(arm, locks, 0.25), lo_, hi_, Q(0.08, 0.25), Q(220, 18), sym=False)
+    lo_, hi_ = box_around([hd], 2.6)
+    sculpted("skin", Monkey.FACE, fist_sdf(side), lo_, hi_, Q(0.06, 0.25), Q(220, 16), sym=False)
+
+
+def monkey_tail():
+    pts = [(-7.0, 9.6, 0), (-9.4, 9.1, 0.4), (-11.4, 10.6, 0.8), (-12.2, 14.0, 1.0), (-11.9, 18.5, 0.9), (-11.4, 22.5, 0.7), (-11.8, 25.6, 1.0), (-12.1, 27.6, 2.2), (-12.1, 28.1, 3.9), (-12.0, 27.0, 5.0), (-11.9, 25.6, 4.6)]
+    path = c_catmull([Vector(p) for p in pts], Q(3, 2))
+    n = len(path)
+    radii = [0.95 - 0.3 * (i / (n - 1)) + 0.12 * math.exp(-((i / (n - 1) - 0.93) ** 2) / 0.003) for i in range(n)]
+    tail = chain(path, radii)
+    # 尾巴尖一小撮毛
+    tip, prev = Vector(path[-1]), Vector(path[-3])
+    d = (tip - prev).normalized()
+    tufts = [(lock(tip - d * 0.6, tip + d * 0.9 + Vector(o), 0.55, Vector(o) * 0.3, None, 4), 0.25) for o in ((0, 0.3, 0.2), (0.3, -0.3, 0), (-0.3, 0, -0.2))]
+    lo_, hi_ = box_around(path, 2.0)
+    sculpted("fur", Monkey.FUR, blend(tail, tufts, 0.25), lo_, hi_, Q(0.08, 0.25), Q(400, 36), sym=False)
+
+
+STAFF_A = Vector((-9.6, 6.6, -6.9))  # 金箍棒下端（左腰後）
+STAFF_B = Vector((-9.2, 29.4, 7.4))  # 上端（右肩後）
+
+
+def monkey_staff():
+    M = Monkey
+    d = STAFF_B - STAFF_A
+    L = d.length
+    seg = Q(10, 6)
+    cap = Q([(0.004, -0.02), (0.78, 0), (0.98, 0.12), (1.02, 0.4), (0.9, 0.52), (1.02, 0.64), (1.02, 1.5), (0.9, 1.62), (1.02, 1.74), (1.02, 2.5), (0.92, 2.7), (0.8, 2.85)],
+            [(1.0, 0), (1.0, 2.8)])
+    for end, sgn in ((STAFF_A, 1), (STAFF_B, -1)):
+        lathe("gold", M.GOLD, cap, end, d * sgn, seg)
+        parts[-1] = parts[-1][:4] + (50.0,)
+    lathe("lacquer", M.STAFF, Q([(0.8, 2.7), (0.82, 2.9), (0.82, L - 2.9), (0.8, L - 2.7)], [(0.82, 2.7), (0.82, L - 2.7)]), STAFF_A, d, seg)
+    parts[-1] = parts[-1][:4] + (50.0,)
+
+
+BUILDERS = {"body": monkey_body, "arm-l": lambda: monkey_arm(-1), "arm-r": lambda: monkey_arm(1), "tail": monkey_tail, "staff": monkey_staff}
+
+
+# ================= 組裝與輸出 =================
+def build_monkey():
+    global LOW
+    out = {}
+    for low in (False, True):
+        LOW = low
+        c.reset()
+        parts.clear()
+        suf = "-low" if low else ""
+        _current[0] = f"pilot-monkey-head{suf}"
+        face_ob, _ = monkey_head()
+        _current[0] = f"pilot-monkey-eyes{suf}"
+        monkey_eyes(face_ob)
+        _current[0] = f"pilot-monkey-eyes-dizzy{suf}"
+        monkey_eyes(face_ob, dizzy=True)
+        for name in ("body", "arm-l", "arm-r", "tail", "staff"):
+            fn = BUILDERS.get(name)
+            if fn:
+                _current[0] = f"pilot-monkey-{name}{suf}"
+                fn()
+        baked = bake(skip=(f"pilot-monkey-eyes-dizzy{suf}",))
+        tally = {}
+        for k, v in baked.items():
+            tally[k.split("|")[0]] = tally.get(k.split("|")[0], 0) + len(v["index"]) // 3
+        for k, n in tally.items():
+            print("面數", k, n)
+        if os.environ.get("PILOT_DEBUG"):
+            for part, key, color, ob, _ in parts:
+                print("  ", part, key, hex(color), sum(len(p.vertices) - 2 for p in ob.data.polygons))
+        out.update(baked)
+    LOW = False
+    return out
+
+
+
+
+if __name__ == "__main__":
+    c.save(sys.argv[sys.argv.index("--") + 1], build_monkey())

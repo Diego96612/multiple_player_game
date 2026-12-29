@@ -3,7 +3,7 @@
 import { parseForged } from './forged.js';
 
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
-export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items']);
+export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots']);
 
 let meshes = null;
 let pending = null;
@@ -52,6 +52,17 @@ export function loadSceneryModels() {
 /** 只下載道具模型（models/items.bin）：手機不畫場景模型，只要這一個檔 */
 export function loadItemModels() {
   return loadScenes(['items']);
+}
+
+/** 只下載賽車手模型（models/pilots.bin，tools/blender/pilots.py 產生）：選角畫面與手機只要這一個檔 */
+export function loadPilotModels() {
+  return loadScenes(['pilots']);
+}
+
+/** 賽車手模型有沒有載到；沒載到時回傳失敗原因 */
+export function pilotModelsError() {
+  if (meshes && Object.keys(meshes).some((k) => k.startsWith('pilot-'))) return null;
+  return failed.get('pilots') ?? '賽車手模型還沒下載';
 }
 
 /** 道具模型有沒有載到；沒載到時回傳失敗原因 */
