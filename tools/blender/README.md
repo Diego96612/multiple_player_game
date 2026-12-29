@@ -20,6 +20,8 @@ node tools/blender/preview-scene.js public/games/kart/models/lantern.bin out.png
 node tools/blender/preview-glyphs.js out.png 牙科診所眼鏡   # 招牌字筆畫檢查圖：右邊放同樣大小的對照字，最下面一排縮到 24px 看遠處；GLYPH_CELL=300 放大，不給字就畫全部，缺字會標紅框
 node tools/blender/preview-scene.js out.json out.png sign-u0:100:28:0:0 sign-l0:78:4.5:0:0   # 招牌正面：直式看的高度 28、距離 100 才會整塊入鏡
 node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road",30,34,10]]'   # 遊戲內實景，兼看面數
+node tools/blender/shot-track.js out bay '[["houses:villa1",0,95,0,22,26],["roadview","houses:villa1",0,40,14,22]]'   # 指定房子款式；roadview 是玩家在路上看到的樣子
+node tools/shot-post.mjs out.png bay high 0 0 houses:villa0   # 有後製（最接近玩家看到的），從最近的路面看那一棟
 ```
 
 需要 Blender 5.2 以上。沒有安裝 Blender 的 Linux 主機，可以用 uv 裝官方的 `bpy` 模組（Python 3.13，`uv pip install bpy==5.2.6`），再寫一支轉接腳本當 `BLENDER`：載入出廠設定後，執行 `--python` 指定的檔案。Windows 會自動找 `C:\Program Files\Blender Foundation\`，其他位置用環境變數 `BLENDER` 指定。`preview.js` 預設用 Edge，可用 `BROWSER_CHANNEL` 換。
@@ -37,7 +39,7 @@ node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road"
 4. `strokes.py`：約 220 個字（中文、A–Z、0–9、`·`、`.`）的筆畫（中心線），部件共用（宀、言旁、金旁、飠、足旁、亻、扌……），每個字自己定義，不使用任何字型檔。用到新字要先在這裡補筆畫，否則會報錯說缺哪個字。
 5. `lettering.py`：照 `strokes.py` 的筆畫，在 Blender 裡做成立體筆刷或霓虹燈管。
 6. `signs.py`：五條賽道的大門、龍門架（含橫幅字）、看板架，以及一個字一塊的字牌。海灣是彩色衝浪板、森林是圓木切片、天燈山城是紅燈籠、裂谷是粗木板烙印字、霓虹是圓形燈牌。字牌樣式是自己設計的；大門和架子的外形參考實景照片，照片沒有放進專案。文字內容來自 `public/games/kart/sign-text.js`，尺寸由 `forge.js` 依賽道算出；共用工具在 `scene_common.py`。
-7. `bay.py`：海灣的房子三款、小店、陽傘、碼頭、燈塔、修道院，尺寸對齊 `buildings.js`，遮蔽陰影烘進頂點色，打包成 `models/bay.bin`。
+7. `bay.py`：海灣的白牆屋三款（villa0 拱形門廊＋鑄鐵弧形陽台的兩層四坡頂、villa1 一樓勾縫配木捲簾的三層方樓、villa2 人字頂加彎曲實心外梯）與海邊小店（架高木平台、深色木店面、波浪垂邊條紋布棚）用 `house_kit.py` 重畫，陽傘、碼頭、燈塔、修道院沿用舊做法；佔地範圍、門面方向、主色與輔色對齊舊版。精緻版打包成 `models/bay.bin`，`-low` 版另外打包成 `models/bay-low.bin`。
 8. `lantern.py`：天燈山城的老街房屋三款、寺廟、寶塔、涼亭、石燈籠、燈籠柱，打包成 `models/lantern.bin`。翹角瓦頂 `curved_roof`、燕尾脊 `swallow_ridge`、格子窗 `lattice` 都在這支。
 9. `valley.py`：裂谷峭壁的礦場、營地、吊橋和天然石拱，大多做成可重複擺放的模組，打包成 `models/valley.bin`。石拱只烘陰影，岩層顏色在遊戲端依高度上色，才接得上旁邊的岩壁。
 10. `canyon.py`：裂谷峭壁的岩體，打包成 `models/canyon.bin`。遠景平頂台地四種（頂面水平、側面垂直斷崖、下方緩坡）、沿路重複的崖壁段三種（上半斷崖加垂直裂縫與扶壁、下半四階岩階、崖腳一小段碎石坡）、橘黃岩柱三種。崖壁段沿本地 x 延伸、正面朝 +z，原點在崖腳；分成 rock、ledge、scree 三個材質鍵，遊戲端（`valley-scape.js`）各自貼上照片材質，所以這裡只烘遮蔽、顏色一律是白的。
@@ -62,5 +64,51 @@ node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road"
     - 面數上限：精細版每個角色 14,000、手機版 1,600（兩組眼睛都算），`pilots.bin` 1.5 MB，`scenery-models.test.js` 會檢查；`kart-models.test.js` 另外檢查手機版 1,500，所以實際壓在 1,500 以內。
 
 試做時只建幾個模型：設環境變數 `KART_ONLY=temple,pagoda`，再直接用 Blender 跑那支 `.py`，幾秒就好。
+
+## house_kit（擬真房屋的共用工具）
+
+`house_kit.py` 建在 `common.py` 之上，自己收零件（不經過 `scene_common.parts`），所以舊場景完全不受影響。之後森林、天燈山城、峽谷、霓虹的房子重畫照同一套做：
+
+```python
+import house_kit as hk
+
+def house():
+    v = hk.volume("wall*", 40, 54, 34, (0, 0, 0))   # 量體：轉角磨圓、牆面切細（fine_sides 指定哪幾面）、埋進地下 12
+    f = v.face(0)                                     # 0 正面（+z）、1 右、2 後、3 左
+    hk.window(f, -10, 7, 8, 14, "round", shutter="half", behind="blind")
+    hk.door(f, 0, 0.2, 12, 21, "round", recess=5)     # recess：門廊往牆裡退
+    hk.hip_roof(v, 14)                                # 或量體用 gable=(屋脊高, 沿 x) 建，再 hk.gable_roof(v)
+hk.run({"house": house}, OTHERS)                      # 精緻版 → <場景>.scene.json，-low 版 → <場景>.low.json
+```
+
+- **同一支函式建兩個版本**：`hk.is_low()` 為真時每個工具自動省面（窗變成平的拱邊＋深色玻璃、瓦片只剩屋面板、欄杆剩扶手與兩支柱子），位置、顏色、窗的位置和精緻版一樣。`forge.js --scene=<場景>` 把 `<場景>.low.json` 打包成自己的 `models/<場景>-low.bin`，每張地圖一個檔，五張地圖可以同時做。
+- **陶瓦顏色**：顏色由照片材質決定，頂點色一律用 `TILE_NEUTRAL`（中性淺暖色）加 `TILE_TONES` 逐片色差（偏黃、偏粉、偏灰）；不要再給紅橘色，不然紅色會乘兩次變成飽和的大紅。
+- **抹灰牆的遮蔽**：有 `weather` 的零件預設遮蔽強度 1/3、光線只找 3.5，避免窗框、陽台旁邊烘出一團黑霧；要改用 `emit(..., ao=, ao_range=)`。
+
+### 新地圖怎麼接（以森林 `trees` 為例）
+
+1. 在 `tools/blender/trees.py` 用 `import house_kit as hk` 寫房子，最後 `hk.run(HOUSES, OTHERS)`（OTHERS 是沿用舊流程的模型）。
+2. `KART_ONLY=cabin0 npm run forge -- --scene=trees` 試建一棟（檔裡其他模型會保留），會輸出 `models/trees.bin` 與 `models/trees-low.bin`。
+3. `public/games/kart/scenery-models.js` 的 `HOMES_LOW` 加一行 `trees: 'trees-low'`（鍵是賽道的 `theme.deco`），電腦版和手機就會載這個檔。
+4. `public/games/kart/house-materials.js` 的 `HOUSE_LOOKS` 加 `trees` 一組（用哪幾個照片槽位、tint、風化），在那張地圖的建場景函式開頭呼叫 `installHouseMaterials(ctx, HOUSE_LOOKS.trees)`。
+5. 擺房子時比照 `themes.js` 的 `houseKits()`：離路最近的幾棟用精緻版、其餘用 `<名稱>-low`，棟數 × 面數合計不超過 200 萬面，並在 `tests/unit/house-materials.test.js` 補上這張地圖的檢查。
+- **上限**：精緻版每棟 24,000 面、-low 版 500～900 面（`tests/unit/house-materials.test.js` 會檢查）；設 `HK_PROFILE=1` 會印出每個工具各用了多少面。
+- **材質鍵**：`wall`（抹灰，`*` 主色、`^` 輔色）、`ashlar`（窗台、欄杆、托座等石作）、`roof`（陶瓦）、`timber`（木頭）、`paint`（油漆木作與鐵件）、`iron`（鑄鐵）、`pane`（看得穿的玻璃）、`glaze`（-low 版不透明玻璃）、`room`／`roomlit`（暗的室內／夜裡會亮的室內）、`cloth`（窗簾、布棚，`/double` 雙面）、`leaf`、`bloom`。遊戲端 `public/games/kart/house-materials.js` 依鍵換照片材質，新地圖在 `HOUSE_LOOKS` 加一組。
+- **風化**：抹灰牆的頂點色烘進窗台下的水漬（每個窗台自動登記）、從簷口往下的雨痕、牆腳髒污與色調不均；遮蔽陰影另外用光線投射烘，瓦片用 `ao=0.4` 減弱，不然整片發黑。
+
+函式清單：
+
+| 類別 | 函式 |
+|---|---|
+| 量體與牆 | `volume`、`Volume.face`、`band`（踢腳帶）、`rustication`（水平勾縫）、`cornice`（樓層線腳）、`parapet`（女兒牆）、`chimney`、`colonnette`（成對拱窗的細柱） |
+| 窗與門 | `window`（平滑拱 24 段以上、深窗洞、外框／窗扇／窗櫺三層、洩水窗台與滴水槽、窗後的窗簾／捲簾／暗室內）、`shutters`（斜葉片、鉸鍊、全開／半開／關上）、`door`（雙開格子門、凸起門板、鉸鍊、門把、扇形窗）、`shopfront`（店面櫥窗） |
+| 陽台與樓梯 | `balcony_slab`（懸挑樓板＋石托座或木梁頭）、`corbel`、`iron_railing`（鑄鐵欄杆，可做弧形鼓肚）、`stone_balustrade`（寶瓶柱石欄杆）、`curved_stair`（沿曲線的實心抹灰外梯） |
+| 屋頂 | `hip_roof`、`gable_roof`、`tile_field`（一片片筒瓦、色差與錯位、瓦頭白灰封口）、`ridge`（脊瓦）、`eave_trim`（封簷板、簷口底板、天溝、落水管） |
+| 布與植物 | `awning`（布面下垂、波浪垂邊、條紋吃輔色）、`foliage`（葉簇，不是多面體球）、`climber`（爬藤＋花）、`planter`（陶盆、木桶、棕櫚） |
+| 生活痕跡 | `meter_box`、`ac_unit`、`pipe_run`、`lamp` |
+| 基本形狀 | `cuboid`、`bevel_box`、`outline`、`offset_outline`、`sweep`、`extrude`、`fill`、`lathe`、`tube`、`arc_pts`、`orient`、`merge`、`transform`、`emit` |
+| 建置 | `finish_volumes`、`bake`、`build`、`legacy`（用舊流程建其他模型）、`run` |
+
+試做時只建幾個模型：設環境變數 `KART_ONLY=temple,pagoda`，再直接用 Blender 跑那支 `.py`，幾秒就好。用 `npm run forge -- --scene=bay` 搭配 `KART_ONLY=villa0` 時，模型檔裡其他模型會保留，只換掉這次建的。
 
 材質編號表在 `public/games/kart/forged.js`，顏色對應在 `materials.js`。

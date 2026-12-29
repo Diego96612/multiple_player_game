@@ -17,7 +17,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { BIG_SIZES, SIZES, SOURCE_RES, TEXTURE_SET, sizesFor } from './recipe.js';
+import { BIG_SIZES, SIZES, SOURCE_RES, TEXTURE_LIMIT_MB, TEXTURE_SET, sizesFor } from './recipe.js';
 
 const UA = 'kart-texture-fetch/1.0';
 const API = 'https://api.polyhaven.com';
@@ -25,7 +25,7 @@ const ALLOWED = new Set(['api.polyhaven.com', 'dl.polyhaven.org']);
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const OUT = path.join(ROOT, 'public/games/kart/textures');
 const CACHE = path.join(os.tmpdir(), 'kart-polyhaven-cache');
-const LIMIT = 40 * 1024 * 1024; // 全部圖檔合計上限
+const LIMIT = TEXTURE_LIMIT_MB * 1024 * 1024; // 全部圖檔合計上限（理由寫在 recipe.js）
 
 const args = process.argv.slice(2);
 const only = args.find((a) => a.startsWith('--only='))?.slice(7).split(',').filter(Boolean);
@@ -187,7 +187,7 @@ function sourcesMarkdown(manifest) {
   }
   lines.push('', '## 檔案', '', '| 檔案 | 大小 |', '| --- | --- |');
   for (const [file, size] of manifest.files) lines.push(`| ${file} | ${(size / 1024).toFixed(0)} KB |`);
-  lines.push('', `合計 ${(manifest.files.reduce((s, [, v]) => s + v, 0) / 1024 / 1024).toFixed(2)} MB（上限 40 MB）。`, '');
+  lines.push('', `合計 ${(manifest.files.reduce((s, [, v]) => s + v, 0) / 1024 / 1024).toFixed(2)} MB（上限 ${TEXTURE_LIMIT_MB} MB）。`, '');
   return lines.join('\n');
 }
 
@@ -260,7 +260,7 @@ async function main() {
   writeSources(manifest);
   const total = manifest.files.reduce((s, [, v]) => s + v, 0);
   console.log(`共 ${manifest.files.length} 個圖檔，合計 ${(total / 1024 / 1024).toFixed(2)} MB`);
-  if (total > LIMIT) throw new Error(`圖檔太大：${(total / 1024 / 1024).toFixed(2)} MB，上限 40 MB`);
+  if (total > LIMIT) throw new Error(`圖檔太大：${(total / 1024 / 1024).toFixed(2)} MB，上限 ${TEXTURE_LIMIT_MB} MB`);
 }
 
 await main();

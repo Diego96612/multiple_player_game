@@ -34,7 +34,22 @@ export const TEXTURE_SET = Object.freeze([
   { slot: 'cityasphalt', big: true, zh: '城市柏油', asset: 'clean_asphalt', note: '乾淨的深灰柏油，細顆粒，夜裡濕了會反光' },
   { slot: 'cityconcrete', zh: '橋樑混凝土', asset: 'concrete_panels', note: '一塊塊模板印痕的清水混凝土，用在橋墩與高架結構' },
   { slot: 'citywalk', zh: '人行道鋪面', asset: 'concrete_pavement_02', note: '城市人行道的混凝土鋪面磚，有接縫與磨損' },
+  // 房子重畫（整批一次加好，後面做森林、天燈山城、峽谷、霓虹的人不用再動這份清單）：
+  // 抹灰牆沿用 washstone、陶瓦沿用 rooftile、紅磚沿用 redbrick、毛石牆基沿用 stonewall、原木沿用 bark／pinebark、
+  // 混凝土沿用 cityconcrete，下面五組是現有槽位做不出來的；reserved 是還沒有地圖用到、留給後面的人用的
+  // （用到時把 reserved 拿掉，並在 public/games/kart/house-materials.js 的 HOUSE_LOOKS 加上那張地圖）
+  { slot: 'woodplank', zh: '風化木板', asset: 'brown_planks_03', note: '灰褐色的舊木板，木紋與板縫清楚：海邊小店、森林小木屋板牆、礦場棚子、門窗板' },
+  { slot: 'greytile', reserved: true, zh: '灰瓦', asset: 'grey_roof_tiles', note: '一壟壟的灰色筒瓦，帶點苔：天燈山城老街屋、廟旁民宅' },
+  { slot: 'corrugated', reserved: true, zh: '浪板鐵皮', asset: 'corrugated_iron_02', note: '深灰波浪鐵皮：峽谷礦場棚頂、霓虹頂樓加蓋、天燈山城的鐵皮加蓋' },
+  { slot: 'rustmetal', reserved: true, zh: '生鏽鐵板', asset: 'rusty_metal_02', note: '斑駁鏽蝕的鐵板：礦場機具、鐵門、老鐵窗' },
+  { slot: 'facadetile', reserved: true, zh: '外牆小磁磚', asset: 'concrete_tile_facade', note: '整面的小方磁磚外牆：霓虹與台灣街屋的公寓外牆' },
 ]);
+
+/**
+ * 全部圖檔合計上限（MB）。原本 40 MB；房子重畫加上面五組（實際多 2.8 MB，合計 40.24 MB），已經超過 40 MB，
+ * 依需求方同意的上限提高到 48 MB。電腦與手機都只下載自己那個尺寸（1024 或 512），手機實際只多約 0.9 MB。
+ */
+export const TEXTURE_LIMIT_MB = 48;
 
 /** 輸出尺寸：電腦（高畫質）1024、手機與分割畫面 512 */
 export const SIZES = Object.freeze([1024, 512]);

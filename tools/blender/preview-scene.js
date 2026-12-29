@@ -50,7 +50,9 @@ specs.forEach((spec, i) => {
     const c = new THREE.Color(), col = [];
     for (let j = 0; j < m.col.length; j += 3) { c.setRGB(m.col[j] / 255, m.col[j + 1] / 255, m.col[j + 2] / 255, THREE.SRGBColorSpace); col.push(c.r, c.g, c.b); }
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(m.index);
-    const o = new THREE.Mesh(g, key.startsWith('glow') ? glow : key.endsWith('*') ? tint : mat);
+    let m = key.startsWith('glow') ? glow : key.endsWith('*') ? tint : mat;
+    if (key.includes('/double')) { m = m.clone(); m.side = THREE.DoubleSide; } // 布、葉子是雙面的（遊戲裡也是）
+    const o = new THREE.Mesh(g, m);
     o.castShadow = o.receiveShadow = !key.startsWith('glow'); s.add(o);
   }
   const a = ang * Math.PI / 180, cam = new THREE.PerspectiveCamera(32, cw / ch, 1, 4000);

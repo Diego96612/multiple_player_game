@@ -1,0 +1,108 @@
+// 房子的材質：Blender 用 tools/blender/house_kit.py 做的房子（材質鍵見那支檔頭），在遊戲裡換成照片材質與會反射的玻璃。
+// 海灣先用，其他地圖的房子重畫時照同一個方式掛上：installHouseMaterials(ctx, HOUSE_LOOKS.<地圖>)。
+//
+// 為什麼用新的材質鍵（wall、ashlar、roof、timber……）而不是 plaster、stone、tile、wood：
+// ctx.photoWall 這個鉤子對整張地圖生效，用新鍵才不會把同一張地圖上燈塔、修道院、碼頭這些舊模型的材質一起換掉。
+//
+// 貼圖單元：照片材質每個最多 4 張（兩組顏色＋法線高度），加上陰影與環境貼圖，遠低於 16 的上限；
+// 玻璃、室內、布、葉子都不用貼圖。風化（雨痕、牆腳髒污、色調不均）在著色器裡用雜訊算，不多佔貼圖。
+import { photoKit } from './photo-materials.js';
+import { photoDual } from './photo-triplanar.js';
+import { material } from './materials.js';
+
+/** house_kit 的材質鍵 → 沒有照片材質時退回的程式材質種類（materials.js 的 SURFACES）；
+ * pane 是精緻版看得穿的玻璃，glaze 是 -low 版不透明的深色玻璃（後面沒有室內，透明反而會透出牆色） */
+export const HOUSE_KINDS = Object.freeze({
+  wall: 'plaster', ashlar: 'stone', roof: 'tile', timber: 'wood', paint: 'painted', iron: 'painted',
+  pane: 'glass', glaze: 'glass', room: 'smooth', roomlit: 'smooth', cloth: 'smooth', leaf: 'smooth', bloom: 'smooth',
+});
+
+/** 各地圖的房子用哪幾組照片材質（槽位見 tools/textures/recipe.js）；size 是一張圖蓋多大（世界單位） */
+export const HOUSE_LOOKS = Object.freeze({
+  bay: {
+    // 米白抹灰：顆粒感的白灰牆，加上雨痕、牆腳髒污、色調不均
+    wall: { slot: 'washstone', size: 44, tint: [1.06, 1.04, 1.0], bump: 0.9, weather: { streak: 0.16, dirt: 0.3, blotch: 0.1, dirtHeight: 8, top: 54 } },
+    // 窗台、欄杆、托座、壓頂：同一張抹灰圖縮小、偏暖一點，看起來像細石作
+    ashlar: { slot: 'washstone', size: 22, tint: [1.02, 0.99, 0.94], bump: 0.6 },
+    // 陶瓦：照片本身已經是紅褐色（平均 125, 69, 37），頂點色是中性淺暖色加逐片色差（house_kit 的 TILE_NEUTRAL），
+    // tint 補綠補藍，把飽和的紅拉回曬過的橘褐陶土色；-low 版用同一個材質，顏色一致
+    roof: { slot: 'rooftile', size: 24, tint: [2.0, 2.7, 4.6], bump: 1.6 },
+    timber: { slot: 'woodplank', size: 26, tint: [1.0, 0.96, 0.9], bump: 1.2 },
+  },
+});
+
+/**
+ * 玻璃：反射天空（環境貼圖）、斜看比較亮、正看看得到後面的窗簾和室內。
+ * 做法是自訂混色：玻璃本身的光（主要是反射）整個加上去，後面的東西乘上 (1 - 不透明度)；
+ * 不透明度隨視角變（菲涅耳），正看 0.32、貼著牆斜看接近 0.9。
+ */
+export function glassMaterial(THREE, { pbr = true } = {}) {
+  if (!pbr) {
+    return new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false });
+  }
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0, envMapIntensity: 1.8, transparent: true, depthWrite: false });
+  mat.blending = THREE.CustomBlending;
+  mat.blendSrc = THREE.OneFactor;
+  mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+  {
+    float facing = clamp( abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
+    float fres = pow( 1.0 - facing, 3.0 );
+    gl_FragColor.a = mix( 0.32, 0.9, fres );
+    gl_FragColor.rgb *= mix( 0.85, 1.6, fres );
+  }`);
+  };
+  mat.customProgramCacheKey = () => 'house-glass';
+  mat.name = 'house-glass';
+  return mat;
+}
+
+/** 室內、布、葉子：不用貼圖的簡單材質；lit 的室內在夜裡（night > 0）會亮 */
+function plainMaterial(ctx, kind, night) {
+  const { THREE, q } = ctx;
+  const Mat = q.pbr ? THREE.MeshStandardMaterial : THREE.MeshLambertMaterial;
+  const pbr = (o) => (q.pbr ? o : {});
+  if (kind === 'room') return new Mat({ vertexColors: true, ...pbr({ roughness: 1, metalness: 0, envMapIntensity: 0 }) });
+  if (kind === 'roomlit') {
+    return new Mat({ vertexColors: true, emissive: 0xffb860, emissiveIntensity: 1.6 * night, ...pbr({ roughness: 1, metalness: 0, envMapIntensity: 0 }) });
+  }
+  if (kind === 'cloth') return new Mat({ vertexColors: true, side: THREE.DoubleSide, ...pbr({ roughness: 0.92, metalness: 0, envMapIntensity: 0.5 }) });
+  if (kind === 'leaf' || kind === 'bloom') return new Mat({ vertexColors: true, side: THREE.DoubleSide, ...pbr({ roughness: 0.75, metalness: 0, envMapIntensity: 0.6 }) });
+  return null;
+}
+
+/**
+ * 做好一張地圖的房子材質：{ 材質鍵: 材質 }。照片材質載不到（手機、Node、載入失敗）時退回程式材質，比賽照常能開。
+ * @param {{THREE:any, q:any, mood?:{night?:number}}} ctx
+ * @param {typeof HOUSE_LOOKS.bay} look
+ */
+export function houseMaterials(ctx, look = HOUSE_LOOKS.bay) {
+  const kit = photoKit(ctx.THREE, ctx.q);
+  const night = ctx.mood?.night ?? 0;
+  const out = {};
+  for (const [kind, fallback] of Object.entries(HOUSE_KINDS)) {
+    const photo = look[kind];
+    let mat = null;
+    if (photo && kit && kit.info(photo.slot)) {
+      mat = photoDual(ctx, kit, { wall: photo.slot, flat: photo.slot, wallSize: photo.size, flatSize: photo.size, tint: photo.tint, bump: photo.bump, weather: photo.weather ?? null });
+    }
+    if (!mat && kind === 'pane') mat = glassMaterial(ctx.THREE, ctx.q);
+    if (!mat) mat = plainMaterial(ctx, kind, night);
+    if (!mat) mat = material(ctx, fallback, kind === 'iron' ? { own: true, roughness: 0.55, metalness: 0.3 } : { own: true });
+    mat.name ||= `house-${kind}`;
+    out[kind] = mat;
+  }
+  return out;
+}
+
+/**
+ * 掛上 ctx.photoWall（kit.js 用來換材質的鉤子）：house_kit 的材質鍵換成這裡的材質，其他鍵交給原本的鉤子（沒有就照舊）。
+ * 同一個 ctx 只做一次材質。
+ */
+export function installHouseMaterials(ctx, look = HOUSE_LOOKS.bay) {
+  const mats = (ctx.houseMats ??= houseMaterials(ctx, look));
+  const before = ctx.photoWall;
+  ctx.photoWall = (kind) => mats[kind] ?? before?.(kind);
+  return mats;
+}

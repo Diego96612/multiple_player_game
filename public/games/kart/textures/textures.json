@@ -783,6 +783,157 @@
      "nrh": "citywalk_nrh_1024.jpg"
     }
    }
+  },
+  "woodplank": {
+   "slot": "woodplank",
+   "zh": "風化木板",
+   "note": "灰褐色的舊木板，木紋與板縫清楚：海邊小店、森林小木屋板牆、礦場棚子、門窗板",
+   "asset": "brown_planks_03",
+   "name": "Brown Planks 03",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/brown_planks_03",
+   "license": "CC0",
+   "metres": 1,
+   "rough": 0.516,
+   "roughSpread": 0.043,
+   "avg": [
+    97,
+    90,
+    81
+   ],
+   "files": {
+    "512": {
+     "col": "woodplank_col_512.jpg",
+     "nrh": "woodplank_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "woodplank_col_1024.jpg",
+     "nrh": "woodplank_nrh_1024.jpg"
+    }
+   }
+  },
+  "greytile": {
+   "slot": "greytile",
+   "zh": "灰瓦",
+   "note": "一壟壟的灰色筒瓦，帶點苔：天燈山城老街屋、廟旁民宅",
+   "asset": "grey_roof_tiles",
+   "name": "Grey Roof Tiles",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/grey_roof_tiles",
+   "license": "CC0",
+   "metres": 3,
+   "rough": 0.516,
+   "roughSpread": 0.043,
+   "avg": [
+    76,
+    72,
+    59
+   ],
+   "files": {
+    "512": {
+     "col": "greytile_col_512.jpg",
+     "nrh": "greytile_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "greytile_col_1024.jpg",
+     "nrh": "greytile_nrh_1024.jpg"
+    }
+   }
+  },
+  "corrugated": {
+   "slot": "corrugated",
+   "zh": "浪板鐵皮",
+   "note": "深灰波浪鐵皮：峽谷礦場棚頂、霓虹頂樓加蓋、天燈山城的鐵皮加蓋",
+   "asset": "corrugated_iron_02",
+   "name": "Corrugated Iron 02",
+   "authors": {
+    "Jenelle van Heerden": "Processing",
+    "Sergej Majboroda": "Photography"
+   },
+   "url": "https://polyhaven.com/a/corrugated_iron_02",
+   "license": "CC0",
+   "metres": 2.7,
+   "rough": 0.52,
+   "roughSpread": 0.04,
+   "avg": [
+    80,
+    79,
+    73
+   ],
+   "files": {
+    "512": {
+     "col": "corrugated_col_512.jpg",
+     "nrh": "corrugated_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "corrugated_col_1024.jpg",
+     "nrh": "corrugated_nrh_1024.jpg"
+    }
+   }
+  },
+  "rustmetal": {
+   "slot": "rustmetal",
+   "zh": "生鏽鐵板",
+   "note": "斑駁鏽蝕的鐵板：礦場機具、鐵門、老鐵窗",
+   "asset": "rusty_metal_02",
+   "name": "Rusty Metal 02",
+   "authors": {
+    "Rob Tuytel": "All"
+   },
+   "url": "https://polyhaven.com/a/rusty_metal_02",
+   "license": "CC0",
+   "metres": 1,
+   "rough": 0.421,
+   "roughSpread": 0.037,
+   "avg": [
+    143,
+    119,
+    74
+   ],
+   "files": {
+    "512": {
+     "col": "rustmetal_col_512.jpg",
+     "nrh": "rustmetal_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "rustmetal_col_1024.jpg",
+     "nrh": "rustmetal_nrh_1024.jpg"
+    }
+   }
+  },
+  "facadetile": {
+   "slot": "facadetile",
+   "zh": "外牆小磁磚",
+   "note": "整面的小方磁磚外牆：霓虹與台灣街屋的公寓外牆",
+   "asset": "concrete_tile_facade",
+   "name": "Concrete Tile Facade",
+   "authors": {
+    "Charlotte Baglioni": "All"
+   },
+   "url": "https://polyhaven.com/a/concrete_tile_facade",
+   "license": "CC0",
+   "metres": 2.09,
+   "rough": 0.506,
+   "roughSpread": 0.006,
+   "avg": [
+    47,
+    48,
+    52
+   ],
+   "files": {
+    "512": {
+     "col": "facadetile_col_512.jpg",
+     "nrh": "facadetile_nrh_512.jpg"
+    },
+    "1024": {
+     "col": "facadetile_col_1024.jpg",
+     "nrh": "facadetile_nrh_1024.jpg"
+    }
+   }
   }
  },
  "sizes": [
@@ -790,7 +941,7 @@
   1024,
   512
  ],
- "generated": "2026-12-28",
+ "generated": "2026-12-29",
  "files": [
   [
    "asphalt_col_2048.jpg",
@@ -937,6 +1088,22 @@
    75652
   ],
   [
+   "corrugated_col_1024.jpg",
+   138716
+  ],
+  [
+   "corrugated_col_512.jpg",
+   33304
+  ],
+  [
+   "corrugated_nrh_1024.jpg",
+   151115
+  ],
+  [
+   "corrugated_nrh_512.jpg",
+   42801
+  ],
+  [
    "drygrass_col_1024.jpg",
    295172
   ],
@@ -951,6 +1118,22 @@
   [
    "drygrass_nrh_512.jpg",
    116013
+  ],
+  [
+   "facadetile_col_1024.jpg",
+   193840
+  ],
+  [
+   "facadetile_col_512.jpg",
+   42159
+  ],
+  [
+   "facadetile_nrh_1024.jpg",
+   378396
+  ],
+  [
+   "facadetile_nrh_512.jpg",
+   80626
   ],
   [
    "forestfloor_col_1024.jpg",
@@ -983,6 +1166,22 @@
   [
    "grass_nrh_512.jpg",
    159227
+  ],
+  [
+   "greytile_col_1024.jpg",
+   279910
+  ],
+  [
+   "greytile_col_512.jpg",
+   77091
+  ],
+  [
+   "greytile_nrh_1024.jpg",
+   237414
+  ],
+  [
+   "greytile_nrh_512.jpg",
+   74327
   ],
   [
    "mossgreen_col_1024.jpg",
@@ -1113,6 +1312,22 @@
    113902
   ],
   [
+   "rustmetal_col_1024.jpg",
+   243577
+  ],
+  [
+   "rustmetal_col_512.jpg",
+   70304
+  ],
+  [
+   "rustmetal_nrh_1024.jpg",
+   185239
+  ],
+  [
+   "rustmetal_nrh_512.jpg",
+   42401
+  ],
+  [
    "scree_col_2048.jpg",
    1709466
   ],
@@ -1207,6 +1422,22 @@
   [
    "washstone_nrh_512.jpg",
    56181
+  ],
+  [
+   "woodplank_col_1024.jpg",
+   309239
+  ],
+  [
+   "woodplank_col_512.jpg",
+   72504
+  ],
+  [
+   "woodplank_nrh_1024.jpg",
+   212362
+  ],
+  [
+   "woodplank_nrh_512.jpg",
+   38090
   ]
  ]
 }

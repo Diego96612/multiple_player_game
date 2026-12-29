@@ -21,7 +21,9 @@ test('海灣的八個模型都載得到，房子面數有節制', async () => {
       assert.equal(g.attributes.color.count, g.attributes.position.count);
     }
     assert.ok(triangles > 500, `${name} 太少：${triangles}`);
-    if (name.startsWith('villa')) assert.ok(triangles < 7000, `${name} 會大量複製，太多：${triangles}`);
+    // 房子重畫後改用 house_kit 的擬真版：需求方同意大量複製的房子上限從 7,000 提高到每棟 24,000 面，
+    // 只給離路最近的幾棟用（themes.js 的 FINE_HOMES），其餘用 -low 版；合計上限另外在 house-materials.test.js 檢查
+    if (name.startsWith('villa')) assert.ok(triangles <= 24000, `${name} 會大量複製，太多：${triangles}`);
   }
 });
 

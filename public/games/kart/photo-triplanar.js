@@ -13,6 +13,39 @@ const WORLD_VERTEX = `
   #endif
   vWorldPos = vsWorld.xyz;`;
 
+/** 風化要用物件自己的座標（房子蓋在山坡上，世界高度和離地高度不一樣），一起傳下去 */
+const LOCAL_VERTEX = `
+  vLocalPos = transformed;
+  vLocalNor = objectNormal;`;
+
+/** 風化：往下流的雨痕、牆腳髒污、色調不均，全部用程式雜訊算，不多用任何貼圖 */
+const WEATHER_FRAGMENT = `
+  uniform vec4 uWeather;   // x 雨痕、y 牆腳髒污、z 色調不均、w 牆腳髒污的高度
+  uniform float uWeatherTop;
+  varying vec3 vLocalPos;
+  varying vec3 vLocalNor;
+  float wHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+  float wNoise( vec2 p ) {
+    vec2 i = floor( p ), f = fract( p );
+    f = f * f * ( 3.0 - 2.0 * f );
+    return mix( mix( wHash( i ), wHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( wHash( i + vec2( 0.0, 1.0 ) ), wHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+  }
+`;
+const WEATHER_BLEND = `
+  {
+    vec3 ln = normalize( vLocalNor );
+    float along = abs( ln.x ) > abs( ln.z ) ? vLocalPos.z : vLocalPos.x;
+    float side = 1.0 - smoothstep( 0.45, 0.8, abs( ln.y ) );
+    float fromTop = clamp( ( uWeatherTop - vLocalPos.y ) / max( uWeatherTop, 1.0 ), 0.0, 1.0 );
+    float streak = wNoise( vec2( along * 1.6, vLocalPos.y * 0.025 ) ) * wNoise( vec2( along * 0.31, 7.3 ) );
+    streak = smoothstep( 0.25, 0.75, streak ) * ( 1.0 - 0.75 * fromTop ) * side;
+    float dirt = ( 1.0 - smoothstep( 0.0, uWeather.w, vLocalPos.y ) ) * side * ( 0.65 + 0.35 * wNoise( vec2( along * 0.6, vLocalPos.y * 0.5 ) ) );
+    float blot = wNoise( vec2( along * 0.045 + 3.0, vLocalPos.y * 0.05 ) ) + wNoise( vec2( along * 0.13, vLocalPos.y * 0.11 + 5.0 ) ) * 0.5 - 0.75;
+    diffuseColor.rgb *= ( 1.0 - uWeather.x * streak ) * ( 1.0 - uWeather.y * dirt ) * ( 1.0 + uWeather.z * blot );
+    diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.95, 0.91, 0.84 ), clamp( dirt * uWeather.y * 2.0 + streak * uWeather.x, 0.0, 1.0 ) );
+  }
+`;
+
 const TRIPLANAR_FRAGMENT = `
   uniform sampler2D uWallCol, uWallNrh, uFlatCol, uFlatNrh;
   uniform float uWallSize, uFlatSize, uBump, uRelief;
@@ -75,9 +108,12 @@ const TRIPLANAR_BLEND = `
  * 只給一組材質時 wall、flat 填同一個 slot，整顆物件不分面都貼同一張（適合樹幹這種各方向差不多的物件）。
  * @param {{THREE:any,q:any}} ctx
  * @param {ReturnType<import('./photo-materials.js').photoKit>} kit
- * @param {{wall:string, flat:string, wallSize?:number, flatSize?:number, tint?:number[], bump?:number, relief?:number}} o
+ * weather（選用，房子用）：用物件自己的座標算風化，不是世界座標，房子蓋在山坡上也對得上：
+ *   streak 雨痕深淺、dirt 牆腳髒污深淺、blotch 色調不均、dirtHeight 髒污往上多高、top 牆頂大約多高（雨痕從這裡往下淡）
+ * @param {{wall:string, flat:string, wallSize?:number, flatSize?:number, tint?:number[], bump?:number, relief?:number,
+ *   weather?:{streak?:number, dirt?:number, blotch?:number, dirtHeight?:number, top?:number}}} o
  */
-export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, tint = [1, 1, 1], bump = 2.4, relief = 0.04 }) {
+export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, tint = [1, 1, 1], bump = 2.4, relief = 0.04, weather = null }) {
   const { THREE, q } = ctx;
   if (!kit || !q.pbr) return null;
   const w = kit.maps(wall);
@@ -89,19 +125,25 @@ export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, 
     uWallSize: { value: wallSize }, uFlatSize: { value: flatSize },
     uTint: { value: new THREE.Vector3(...tint) }, uBump: { value: bump }, uRelief: { value: relief },
   };
+  if (weather) {
+    const { streak = 0.18, dirt = 0.28, blotch = 0.1, dirtHeight = 8, top = 54 } = weather;
+    uniforms.uWeather = { value: new THREE.Vector4(streak, dirt, blotch, dirtHeight) };
+    uniforms.uWeatherTop = { value: top };
+  }
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, envMapIntensity: 0.4 });
   mat.userData.triplanar = uniforms; // 場景釋放時會一起釋放這些貼圖
   // 真凹凸只開在高畫質（looks.js 的 relief）
   const relieved = !!q.relief && relief > 0;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = `varying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${shader.vertexShader}`
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WORLD_VERTEX}`);
+    const local = weather ? 'varying vec3 vLocalPos;\nvarying vec3 vLocalNor;\n' : '';
+    shader.vertexShader = `varying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${local}${shader.vertexShader}`
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WORLD_VERTEX}${weather ? LOCAL_VERTEX : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${relieved ? '#define PHOTO_RELIEF\n' : ''}${TRIPLANAR_FRAGMENT}\nvoid main() {`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${TRIPLANAR_BLEND}`)
+      .replace('void main() {', `${relieved ? '#define PHOTO_RELIEF\n' : ''}${TRIPLANAR_FRAGMENT}${weather ? WEATHER_FRAGMENT : ''}\nvoid main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${TRIPLANAR_BLEND}${weather ? WEATHER_BLEND : ''}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( triNor, 0.0 ) ).xyz );');
   };
-  mat.customProgramCacheKey = () => `photo-dual-${wall}-${flat}-${wallSize}-${flatSize}-${relieved ? 'r' : 'n'}`;
+  mat.customProgramCacheKey = () => `photo-dual-${wall}-${flat}-${wallSize}-${flatSize}-${relieved ? 'r' : 'n'}${weather ? '-w' : ''}`;
   return mat;
 }

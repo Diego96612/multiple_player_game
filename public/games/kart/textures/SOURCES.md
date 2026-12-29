@@ -3,7 +3,7 @@
 這個資料夾的圖檔全部來自 [Poly Haven](https://polyhaven.com/)，授權為 **CC0**（公眾領域，商業使用、修改、再散布都不需要標示來源）。
 這裡仍然逐筆列出材質名稱、作者和網址，表示尊重。圖檔經過縮圖與重新打包（AO 乘進顏色、法線與高度併成一張），內容來自原始材質。
 
-重新產生：`node tools/textures/fetch.mjs`（清單在 `tools/textures/recipe.js`，產生時間 2026-12-28）
+重新產生：`node tools/textures/fetch.mjs`（清單在 `tools/textures/recipe.js`，產生時間 2026-12-29）
 
 | 槽位 | 用途 | 材質名稱 | 作者 | 網址 | 授權 |
 | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,11 @@
 | cityasphalt | 城市柏油 | Clean Asphalt | Dimitrios Savva（All） | https://polyhaven.com/a/clean_asphalt | CC0 |
 | cityconcrete | 橋樑混凝土 | Concrete Panels | Amal Kumar（All） | https://polyhaven.com/a/concrete_panels | CC0 |
 | citywalk | 人行道鋪面 | Concrete Pavement 02 | Charlotte Baglioni（All） | https://polyhaven.com/a/concrete_pavement_02 | CC0 |
+| woodplank | 風化木板 | Brown Planks 03 | Rob Tuytel（All） | https://polyhaven.com/a/brown_planks_03 | CC0 |
+| greytile | 灰瓦 | Grey Roof Tiles | Rob Tuytel（All） | https://polyhaven.com/a/grey_roof_tiles | CC0 |
+| corrugated | 浪板鐵皮 | Corrugated Iron 02 | Jenelle van Heerden（Processing）、Sergej Majboroda（Photography） | https://polyhaven.com/a/corrugated_iron_02 | CC0 |
+| rustmetal | 生鏽鐵板 | Rusty Metal 02 | Rob Tuytel（All） | https://polyhaven.com/a/rusty_metal_02 | CC0 |
+| facadetile | 外牆小磁磚 | Concrete Tile Facade | Charlotte Baglioni（All） | https://polyhaven.com/a/concrete_tile_facade | CC0 |
 
 ## 檔案
 
@@ -74,10 +79,18 @@
 | cobblestone_col_512.jpg | 70 KB |
 | cobblestone_nrh_1024.jpg | 240 KB |
 | cobblestone_nrh_512.jpg | 74 KB |
+| corrugated_col_1024.jpg | 135 KB |
+| corrugated_col_512.jpg | 33 KB |
+| corrugated_nrh_1024.jpg | 148 KB |
+| corrugated_nrh_512.jpg | 42 KB |
 | drygrass_col_1024.jpg | 288 KB |
 | drygrass_col_512.jpg | 63 KB |
 | drygrass_nrh_1024.jpg | 590 KB |
 | drygrass_nrh_512.jpg | 113 KB |
+| facadetile_col_1024.jpg | 189 KB |
+| facadetile_col_512.jpg | 41 KB |
+| facadetile_nrh_1024.jpg | 370 KB |
+| facadetile_nrh_512.jpg | 79 KB |
 | forestfloor_col_1024.jpg | 193 KB |
 | forestfloor_col_512.jpg | 46 KB |
 | forestfloor_nrh_1024.jpg | 496 KB |
@@ -86,6 +99,10 @@
 | grass_col_512.jpg | 104 KB |
 | grass_nrh_1024.jpg | 692 KB |
 | grass_nrh_512.jpg | 155 KB |
+| greytile_col_1024.jpg | 273 KB |
+| greytile_col_512.jpg | 75 KB |
+| greytile_nrh_1024.jpg | 232 KB |
+| greytile_nrh_512.jpg | 73 KB |
 | mossgreen_col_1024.jpg | 383 KB |
 | mossgreen_col_512.jpg | 97 KB |
 | mossgreen_nrh_1024.jpg | 379 KB |
@@ -118,6 +135,10 @@
 | rooftile_col_512.jpg | 75 KB |
 | rooftile_nrh_1024.jpg | 384 KB |
 | rooftile_nrh_512.jpg | 111 KB |
+| rustmetal_col_1024.jpg | 238 KB |
+| rustmetal_col_512.jpg | 69 KB |
+| rustmetal_nrh_1024.jpg | 181 KB |
+| rustmetal_nrh_512.jpg | 41 KB |
 | scree_col_2048.jpg | 1669 KB |
 | scree_col_512.jpg | 100 KB |
 | scree_nrh_2048.jpg | 2724 KB |
@@ -142,8 +163,12 @@
 | washstone_col_512.jpg | 34 KB |
 | washstone_nrh_1024.jpg | 341 KB |
 | washstone_nrh_512.jpg | 55 KB |
+| woodplank_col_1024.jpg | 302 KB |
+| woodplank_col_512.jpg | 71 KB |
+| woodplank_nrh_1024.jpg | 207 KB |
+| woodplank_nrh_512.jpg | 37 KB |
 
-合計 37.47 MB（上限 40 MB）。
+合計 40.24 MB（上限 48 MB）。
 
 <!-- HDRI-START：以下由 tools/textures/hdri.mjs 產生，不要手改 -->
 

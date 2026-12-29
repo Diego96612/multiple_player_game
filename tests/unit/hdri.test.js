@@ -1,4 +1,5 @@
 // HDRI 天空與環境光：清單完整、RGBE 解碼正確、載入失敗時不丟錯、手機不載 sky.jpg
+import { TEXTURE_SET } from '../../tools/textures/recipe.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -155,7 +156,8 @@ test('SOURCES.md 同時留著照片材質與 HDRI 兩段，兩支工具不互相
   // 照片材質那一段還在，而且逐筆列著
   assert.ok(photoPart.includes('照片材質來源'), '照片材質那一段被蓋掉了');
   const photoRows = photoPart.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));
-  assert.equal(photoRows.length, 26, `照片材質應該有 26 筆，現在是 ${photoRows.length} 筆`);
+  // 筆數從 recipe.js 推算，不寫死（房子重畫從 26 組加到 31 組）
+  assert.equal(photoRows.length, TEXTURE_SET.length, `照片材質應該有 ${TEXTURE_SET.length} 筆，現在是 ${photoRows.length} 筆`);
 
   // HDRI 那一段五張地圖都在，每一筆都標 CC0
   const hdriRows = hdriPart.split('\n').filter((l) => l.startsWith('| ') && l.includes('polyhaven.com/a/'));

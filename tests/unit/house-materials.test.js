@@ -1,0 +1,176 @@
+// 房子重畫（tools/blender/house_kit.py → bay.bin 精緻版、bay-low.bin 低面數版）：
+// 面數與檔案大小在上限內、精緻版與 -low 版外形一致、遊戲端材質（照片材質、風化、玻璃）接得起來
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from 'three';
+import { HOMES_LOW, loadHomeModels, loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-models.js';
+import { HOUSE_KINDS, HOUSE_LOOKS, glassMaterial, houseMaterials, installHouseMaterials } from '../../public/games/kart/house-materials.js';
+import { photoDual } from '../../public/games/kart/photo-triplanar.js';
+import { FINE_HOMES, FINE_SHOPS } from '../../public/games/kart/themes.js';
+import { TEXTURE_SET } from '../../tools/textures/recipe.js';
+import { TRACKS } from '../../public/games/kart/tracks.js';
+import { createKartScene } from '../../public/games/kart/scene3d.js';
+import { QUALITY } from '../../public/games/kart/looks.js';
+
+const HOUSES = ['villa0', 'villa1', 'villa2', 'shop'];
+const modelFile = (name) => new URL(`../../public/games/kart/models/${name}.bin`, import.meta.url);
+
+/** 一個模型全部材質鍵加起來的三角形數 */
+function triangles(name) {
+  const kit = sceneryKit(THREE, name);
+  assert.ok(kit, `少了 ${name}`);
+  let n = 0;
+  for (const g of Object.values(kit.geometries())) n += g.index.count / 3;
+  return n;
+}
+
+function bounds(name) {
+  const box = new THREE.Box3();
+  for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+    g.computeBoundingBox();
+    box.union(g.boundingBox);
+  }
+  return box;
+}
+
+test('海灣三種白牆屋與小店：精緻版每棟 24,000 面以內、-low 版 500～900 面，兩個檔案都在大小上限內', async () => {
+  await loadSceneryModels();
+  for (const name of HOUSES) {
+    const high = triangles(name);
+    const low = triangles(`${name}-low`);
+    assert.ok(high > 5000 && high <= 24000, `${name} 精緻版 ${high} 面`);
+    assert.ok(low >= 500 && low <= 900, `${name}-low ${low} 面`);
+  }
+  assert.ok(fs.statSync(modelFile('bay')).size <= 5 * 1024 * 1024, 'bay.bin 要在 5 MB 以內');
+  assert.ok(fs.statSync(modelFile(HOMES_LOW.water)).size <= 300 * 1024, 'bay-low.bin 要在 300 KB 以內（手機也會下載）');
+});
+
+test('離路最近的精緻版合計（棟數 × 面數）不超過 200 萬面，高畫質比中畫質多', async () => {
+  await loadSceneryModels();
+  const villa = Math.max(...['villa0', 'villa1', 'villa2'].map(triangles));
+  for (const tier of ['high', 'mid']) {
+    const total = FINE_HOMES[tier] * villa + FINE_SHOPS[tier] * triangles('shop');
+    assert.ok(total <= 2_000_000, `${tier} 合計 ${total} 面`);
+  }
+  assert.ok(FINE_HOMES.high > FINE_HOMES.mid && FINE_SHOPS.high >= FINE_SHOPS.mid);
+});
+
+test('精緻版與 -low 版外形一致：外框大小差不到 8%，換過去看不出跳動', async () => {
+  await loadSceneryModels();
+  for (const name of HOUSES) {
+    const a = bounds(name);
+    const b = bounds(`${name}-low`);
+    const sa = a.getSize(new THREE.Vector3());
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Math.abs(a.min[axis] - b.min[axis]) < sa[axis] * 0.08 + 1, `${name} ${axis} 最小值差太多：${a.min[axis]} / ${b.min[axis]}`);
+      assert.ok(Math.abs(a.max[axis] - b.max[axis]) < sa[axis] * 0.08 + 1, `${name} ${axis} 最大值差太多：${a.max[axis]} / ${b.max[axis]}`);
+    }
+    // 佔地範圍沿用舊版（擺放與碰撞不用改）：寬、深都在 80 以內，正面朝 +z
+    assert.ok(sa.x < 80 && sa.z < 80, `${name} 太大：${sa.x.toFixed(1)} × ${sa.z.toFixed(1)}`);
+  }
+});
+
+test('三種房子明顯不同：高度、材質組合都不一樣；牆吃主色、拱邊或布棚吃輔色', async () => {
+  await loadSceneryModels();
+  const heights = ['villa0', 'villa1', 'villa2'].map((n) => Math.round(bounds(n).max.y));
+  assert.equal(new Set(heights).size, 3, `三棟的高度一樣：${heights}`);
+  for (const name of HOUSES) {
+    const keys = Object.keys(sceneryKit(THREE, name).geometries());
+    assert.ok(keys.includes('wall*'), `${name} 的牆要吃主色`);
+    assert.ok(keys.some((k) => k.endsWith('^')), `${name} 要有吃輔色的零件`);
+    assert.ok(keys.includes('pane') && keys.includes('room'), `${name} 的窗要有玻璃和後面的室內`);
+    for (const k of keys) assert.ok(HOUSE_KINDS[k.replace(/[*^]$/, '').split('/')[0]] || k.startsWith('glow'), `${name} 用了沒有對應材質的鍵 ${k}`);
+  }
+  const roofed = ['villa0', 'villa2'].every((n) => Object.keys(sceneryKit(THREE, n).geometries()).includes('roof'));
+  assert.ok(roofed, '四坡頂與人字頂的房子要有陶瓦');
+  assert.ok(Object.keys(sceneryKit(THREE, 'shop').geometries()).some((k) => k.startsWith('cloth') && k.endsWith('^')), '小店要有吃輔色的條紋布棚');
+});
+
+test('低面數檔每張地圖一個：清單裡的檔都在，手機只下載這張地圖的 bay-low.bin 也拿得到四款 -low 房子', async () => {
+  for (const [deco, name] of Object.entries(HOMES_LOW)) {
+    assert.ok(TRACKS.some((t) => t.theme.deco === deco), `${deco} 不是任何賽道的 theme.deco`);
+    assert.ok(fs.existsSync(modelFile(name)), `少了 models/${name}.bin`);
+  }
+  await loadHomeModels('water');
+  for (const name of HOUSES) assert.ok(sceneryKit(THREE, `${name}-low`), `少了 ${name}-low`);
+  // 沒有登記的地圖不下載任何檔，也不丟錯（退回程式拼的房子）
+  await loadHomeModels('neon');
+});
+
+test('房子材質：每個材質鍵都有材質；沒有照片材質時退回程式材質，玻璃是自訂混色、依視角變不透明度', () => {
+  for (const quality of ['high', 'low']) {
+    const ctx = { THREE, q: QUALITY[quality], mood: { night: 0 } };
+    const mats = houseMaterials(ctx);
+    for (const kind of Object.keys(HOUSE_KINDS)) assert.ok(mats[kind]?.isMaterial, `${quality} 少了 ${kind}`);
+    assert.equal(mats.leaf.side, THREE.DoubleSide);
+    assert.equal(mats.cloth.side, THREE.DoubleSide);
+  }
+  const glass = glassMaterial(THREE, { pbr: true });
+  assert.equal(glass.blending, THREE.CustomBlending);
+  assert.equal(glass.blendSrc, THREE.OneFactor);
+  const shader = { fragmentShader: 'void main() {\n#include <opaque_fragment>\n}', vertexShader: '', uniforms: {} };
+  glass.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /gl_FragColor\.a = mix\( 0\.32, 0\.9, fres \)/);
+});
+
+test('installHouseMaterials 只接手 house_kit 的鍵，其他鍵交給原本的鉤子', () => {
+  const ctx = { THREE, q: QUALITY.low, mood: { night: 0 }, photoWall: (kind) => (kind === 'brick' ? 'old-brick' : undefined) };
+  const mats = installHouseMaterials(ctx);
+  assert.equal(ctx.photoWall('wall'), mats.wall);
+  assert.equal(ctx.photoWall('brick'), 'old-brick');
+  assert.equal(ctx.photoWall('stone'), undefined, '燈塔、修道院用的 stone 不受影響');
+  assert.equal(installHouseMaterials(ctx).wall, mats.wall, '同一個 ctx 只做一次材質');
+});
+
+test('照片材質的風化參數：用物件自己的座標算，貼圖單元不增加（每個材質最多 4 張照片），夜裡亮的室內會發光', () => {
+  const tex = new THREE.Texture();
+  const kit = { maps: () => ({ col: tex, nrh: tex }), info: () => ({ rough: 0.8 }) };
+  const ctx = { THREE, q: { pbr: true, relief: false } };
+  const plain = photoDual(ctx, kit, { wall: 'washstone', flat: 'washstone' });
+  const worn = photoDual(ctx, kit, { wall: 'washstone', flat: 'washstone', weather: HOUSE_LOOKS.bay.wall.weather });
+  assert.notEqual(plain.customProgramCacheKey(), worn.customProgramCacheKey());
+  const samplers = Object.values(worn.userData.triplanar).filter((u) => u.value?.isTexture).length;
+  assert.ok(samplers <= 4, `照片貼圖 ${samplers} 張`);
+  const shader = {
+    uniforms: {},
+    vertexShader: 'void main() {\n#include <begin_vertex>\n}',
+    fragmentShader: 'void main() {\n#include <color_fragment>\n#include <normal_fragment_maps>\n}',
+  };
+  worn.onBeforeCompile(shader);
+  assert.match(shader.vertexShader, /vLocalPos = transformed;/, '風化要用物件自己的座標');
+  assert.match(shader.fragmentShader, /uWeather/);
+  assert.ok(shader.uniforms.uWeather.value.isVector4);
+  // 夜裡亮的室內
+  const lit = houseMaterials({ THREE, q: QUALITY.high, mood: { night: 1 } }).roomlit;
+  assert.ok(lit.emissiveIntensity > 1);
+  assert.equal(houseMaterials({ THREE, q: QUALITY.high, mood: { night: 0 } }).roomlit.emissiveIntensity, 0);
+});
+
+test('照片材質的海灣房子配方都指到存在的槽位', () => {
+  const slots = new Set(TEXTURE_SET.map((m) => m.slot));
+  for (const [map, look] of Object.entries(HOUSE_LOOKS)) {
+    for (const [kind, m] of Object.entries(look)) {
+      assert.ok(slots.has(m.slot), `${map}.${kind} 用了不存在的槽位 ${m.slot}`);
+      assert.ok(HOUSE_KINDS[kind], `${map}.${kind} 不是 house_kit 的材質鍵`);
+    }
+  }
+});
+
+test('海灣用高、低畫質建場景都不丟錯：近的用精緻版、遠的與手機用 -low 版', async () => {
+  await loadSceneryModels();
+  const track = TRACKS.find((t) => t.theme.deco === 'water');
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  for (const quality of ['high', 'low']) {
+    const { scene } = createKartScene(THREE, { track, players: P, quality });
+    const counts = new Map();
+    scene.traverse((o) => {
+      if (o.isInstancedMesh && (o.name === 'houses' || o.name === 'shops')) {
+        const tri = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+        counts.set(`${o.name}:${tri}`, (counts.get(`${o.name}:${tri}`) ?? 0) + o.count);
+      }
+    });
+    assert.ok([...counts.keys()].some((k) => k.startsWith('houses')), `${quality} 沒有房子`);
+    assert.ok([...counts.keys()].some((k) => k.startsWith('shops')), `${quality} 沒有小店`);
+  }
+});

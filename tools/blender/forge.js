@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { writeForged } from './write.js';
+import { readMeshes, writeForged } from './write.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { SCENES } from '../../public/games/kart/scenery-models.js';
 import { FORGE_FILES } from '../../public/games/kart/forged.js';
@@ -80,16 +80,41 @@ for (const tier of sceneArg ? [] : ['high', 'low']) {
   console.log(`${FORGE_FILES[tier]}：${(size / 1024).toFixed(0)} KB`);
 }
 // 顏色直接存進「材質／遮蔽／磨損」那三格
-for (const scene of scenes) {
-  const meshes = {};
-  for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(work, `${scene}.scene.json`), 'utf8')))) {
-    const channel = (k) => Uint8Array.from({ length: m.pos.length / 3 }, (_, i) => m.col[i * 3 + k]);
-    meshes[name] = { pos: Float32Array.from(m.pos), nor: Float32Array.from(m.nor), mat: channel(0), ao: channel(1), wear: channel(2), index: Uint32Array.from(m.index) };
-  }
-  const file = path.join(OUT, `${scene}.bin`);
+const toTyped = (m) => {
+  const channel = (k) => Uint8Array.from({ length: m.pos.length / 3 }, (_, i) => m.col[i * 3 + k]);
+  return { pos: Float32Array.from(m.pos), nor: Float32Array.from(m.nor), mat: channel(0), ao: channel(1), wear: channel(2), index: Uint32Array.from(m.index) };
+};
+/** 讀回已經 gzip 過的模型檔（不存在就是空的） */
+const readPacked = (file) => {
+  if (!fs.existsSync(file)) return {};
+  const raw = path.join(work, `${path.basename(file)}.raw`);
+  fs.writeFileSync(raw, gunzipSync(fs.readFileSync(file)));
+  return readMeshes(raw);
+};
+/** 有 KART_ONLY（只試建幾個模型）時，保留檔案裡其他模型，只換掉這次建的 */
+const keepOthers = (file, built) => {
+  if (!process.env.KART_ONLY) return {};
+  const models = new Set(Object.keys(built).map((k) => k.split('|')[0]));
+  return Object.fromEntries(Object.entries(readPacked(file)).filter(([k]) => !models.has(k.split('|')[0])));
+};
+const writePacked = (file, meshes) => {
   writeForged(file, meshes);
   const packed = gzipSync(fs.readFileSync(file), { level: 9 });
   fs.writeFileSync(file, packed);
-  console.log(`${scene}.bin：${(packed.length / 1024).toFixed(0)} KB`);
+  console.log(`${path.basename(file)}：${(packed.length / 1024).toFixed(0)} KB`);
+};
+for (const scene of scenes) {
+  const built = {};
+  for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(work, `${scene}.scene.json`), 'utf8')))) built[name] = toTyped(m);
+  const file = path.join(OUT, `${scene}.bin`);
+  writePacked(file, { ...keepOthers(file, built), ...built });
+  // 房子的 -low 版（house_kit.py 寫的 <場景>.low.json）：每張地圖自己一個 models/<場景>-low.bin，
+  // 五張地圖可以同時做、不會搶同一個檔；遊戲端在 scenery-models.js 的 HOMES_LOW 登記
+  const lowJson = path.join(work, `${scene}.low.json`);
+  if (fs.existsSync(lowJson)) {
+    const fresh = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(lowJson, 'utf8'))).map(([k, m]) => [k, toTyped(m)]));
+    const lowFile = path.join(OUT, `${scene}-low.bin`);
+    writePacked(lowFile, { ...keepOthers(lowFile, fresh), ...fresh });
+  }
 }
 console.log(`中間檔與 .blend 在 ${work}`);

@@ -8,19 +8,25 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { GROUND_RECIPES, PHOTO_SIZES, ROAD_RECIPES, groundRecipe, loadPhotoTextures, photoKit, photoManifest, resetPhotoTextures, roadRecipe } from '../../public/games/kart/photo-materials.js';
 import { pickSize } from '../../public/games/kart/photo-materials.js';
-import { TEXTURE_SET, sizesFor } from '../../tools/textures/recipe.js';
+import { TEXTURE_LIMIT_MB, TEXTURE_SET, sizesFor } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
+import { HOUSE_LOOKS } from '../../public/games/kart/house-materials.js';
 
 const DIR = fileURLToPath(new URL('../../public/games/kart/textures/', import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'textures.json'), 'utf8'));
-const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen', 'cityasphalt', 'cityconcrete', 'citywalk', 'cobblestone', 'stonewall', 'soil', 'teasoil', 'redbrick', 'washstone', 'rooftile'];
+const SLOTS = ['rockwall', 'rockstep', 'scree', 'riversand', 'drygrass', 'grass', 'asphalt', 'forestfloor', 'shoulder', 'mossrock', 'beachsand', 'coastrock', 'coastgrass', 'bark', 'pinebark', 'mossgreen', 'cityasphalt', 'cityconcrete', 'citywalk', 'cobblestone', 'stonewall', 'soil', 'teasoil', 'redbrick', 'washstone', 'rooftile', 'woodplank', 'greytile', 'corrugated', 'rustmetal', 'facadetile'];
 // bark、pinebark、mossgreen 不透過地面配方（GROUND_RECIPES／ROAD_RECIPES）混合，是森林S彎的樹幹與溪邊岩石
 // 直接在 forest-scape.js／foliage.js 用三向投影貼上去的；redbrick、washstone、rooftile 同樣不透過地面配方，
 // 是天燈山城老街房屋的牆面與屋瓦（kit.js 用三向投影貼上去）；teasoil 是茶園梯田裸露的土條（lantern-scape.js
 // 直接貼上去，不是地面配方的一層），所以下面「每組材質都要有地圖用到」那條要另外放行
-const DIRECT_USE = new Set(['bark', 'pinebark', 'mossgreen', 'redbrick', 'washstone', 'rooftile', 'teasoil']);
-const LIMIT = 40 * 1024 * 1024;
+// 房子重畫（house-materials.js 的 HOUSE_LOOKS）用到的槽位也是直接貼的；recipe.js 標了 reserved 的是
+// 這次一起加好、留給之後森林／天燈山城／峽谷／霓虹房子重畫的槽位，現在還沒有地圖用到
+const DIRECT_USE = new Set(['bark', 'pinebark', 'mossgreen', 'redbrick', 'washstone', 'rooftile', 'teasoil',
+  ...Object.values(HOUSE_LOOKS).flatMap((look) => Object.values(look).map((m) => m.slot)),
+  ...TEXTURE_SET.filter((m) => m.reserved).map((m) => m.slot)]);
+// 上限原本 40 MB，房子重畫加了五組材質後提高到 48 MB（理由寫在 recipe.js 的 TEXTURE_LIMIT_MB）
+const LIMIT = TEXTURE_LIMIT_MB * 1024 * 1024;
 
 /** 測試用的假解圖：不用真的解 jpg，只要有個物件讓 Three.js 包成貼圖 */
 const fakeDecode = async (name) => ({ name, width: 8, height: 8 });
@@ -36,7 +42,7 @@ function terrainOf(track, quality) {
   return { terrain, road };
 }
 
-test('二十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、城市柏油、橋樑混凝土、人行道鋪面、闊葉樹皮、針葉樹皮、苔蘚、石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面、瓦屋頂）都有兩種尺寸的顏色與法線高度圖', () => {
+test('三十一組材質（岩壁、岩階、碎石坡、河岸沙、乾草地、草地、柏油、林下腐植土、碎石路肩、溪床卵石、沙灘細沙、海岸岩石、海岸草地、城市柏油、橋樑混凝土、人行道鋪面、闊葉樹皮、針葉樹皮、苔蘚、石板鋪面、粗石砌牆、裸土、茶園紅土、紅磚牆、洗石子牆面、瓦屋頂、風化木板、灰瓦、浪板鐵皮、生鏽鐵板、外牆小磁磚）都有兩種尺寸的顏色與法線高度圖', () => {
   assert.deepEqual(Object.keys(manifest.materials).sort(), [...SLOTS].sort());
   for (const slot of SLOTS) {
     // 每一組的尺寸不一定一樣：路面、崖壁、岩階、碎石坡這幾組電腦版是 2048，
@@ -61,11 +67,11 @@ test('二十六組材質（岩壁、岩階、碎石坡、河岸沙、乾草地�
   assert.deepEqual(manifest.sizes, [2048, 1024, 512]);
 });
 
-test('全部圖檔合計不超過 40 MB，而且清單記的大小和實際一致', () => {
+test(`全部圖檔合計不超過 ${TEXTURE_LIMIT_MB} MB，而且清單記的大小和實際一致`, () => {
   const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.jpg'));
   let total = 0;
   for (const f of files) total += fs.statSync(path.join(DIR, f)).size;
-  assert.ok(total <= LIMIT, `圖檔合計 ${(total / 1024 / 1024).toFixed(2)} MB，超過 40 MB`);
+  assert.ok(total <= LIMIT, `圖檔合計 ${(total / 1024 / 1024).toFixed(2)} MB，超過 ${TEXTURE_LIMIT_MB} MB`);
   assert.equal(files.length, SLOTS.length * 4);
   const listed = new Map(manifest.files);
   for (const f of files) assert.equal(listed.get(f), fs.statSync(path.join(DIR, f)).size, `${f} 的大小和 textures.json 對不起來`);

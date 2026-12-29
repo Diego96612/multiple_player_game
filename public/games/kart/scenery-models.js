@@ -5,6 +5,13 @@ import { parseForged } from './forged.js';
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
 export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots']);
 
+/**
+ * 房子的低面數版（Blender 做的 `<名稱>-low`，tools/blender/house_kit.py）：遠處與手機用。
+ * 每張地圖一個檔 models/<場景>-low.bin（forge.js --scene=<場景> 自動輸出），鍵是賽道的 theme.deco。
+ * 新地圖接上時在這裡加一行，例如 trees: 'trees-low'
+ */
+export const HOMES_LOW = Object.freeze({ water: 'bay-low' });
+
 let meshes = null;
 let pending = null;
 
@@ -46,7 +53,18 @@ function loadScenes(names) {
 }
 
 export function loadSceneryModels() {
-  return loadScenes(SCENES);
+  return loadScenes([...SCENES, ...Object.values(HOMES_LOW)]);
+}
+
+/**
+ * 只下載房子的低面數版：手機畫場景時用。給 deco（賽道的 theme.deco）就只下載那張地圖的檔；
+ * 不給（還不知道是哪張地圖）就全部下載。每個檔各自成功或失敗，一個檔載不到不影響其他檔，
+ * 載不到的那張地圖退回程式拼的房子
+ * @param {string} [deco]
+ */
+export function loadHomeModels(deco) {
+  const names = deco === undefined ? Object.values(HOMES_LOW) : [HOMES_LOW[deco]].filter(Boolean);
+  return loadScenes(names);
 }
 
 /** 只下載道具模型（models/items.bin）：手機不畫場景模型，只要這一個檔 */

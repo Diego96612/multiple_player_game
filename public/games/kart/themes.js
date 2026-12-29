@@ -10,6 +10,7 @@ import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './site
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
 import { buildLanternScape, installLanternWalls } from './lantern-scape.js';
+import { installHouseMaterials } from './house-materials.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
@@ -114,6 +115,23 @@ function waterfall({ THREE, track, clock, group, mood }, [x0, y0], [x1, y1], wid
   group.add(instances(THREE, new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }), foam, { shadow: false }));
 }
 
+/**
+ * 海灣離路最近、用 Blender 精緻版（每棟上限 24,000 面）的房子與小店棟數；其餘與手機用 Blender 的 -low 版（500～900 面）。
+ * 「棟數 × 每棟面數」合計要在 200 萬面以內（目標電腦是 RTX 5070 筆電版），單元測試會拿模型檔的實際面數檢查。
+ */
+export const FINE_HOMES = Object.freeze({ high: 64, mid: 28 });
+export const FINE_SHOPS = Object.freeze({ high: 10, mid: 5 });
+
+/**
+ * 房子的三種版本：near 是精緻版（只有電視用），far 是 -low 版（遠處與手機），都沒載到時退回程式拼的 plain
+ * @returns {{near:any, far:any}}
+ */
+function houseKits(THREE, fine, name, plain) {
+  const low = sceneryKit(THREE, `${name}-low`);
+  const near = (fine && sceneryKit(THREE, name)) || (fine && low) || plain(true);
+  return { near, far: low || plain(false) };
+}
+
 /** 電視用 Blender 建好的模型，手機（fine 為 false）或模型沒載到時，沿用面數少的程式拼裝版 */
 function builtKit(THREE, fine, name, make) {
   return (fine && sceneryKit(THREE, name)) || make();
@@ -125,6 +143,8 @@ export function buildBay(ctx) {
   const marks = trackInfo(track).landmarks;
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const built = (name, make) => builtKit(THREE, fine, name, make);
+  // house_kit 做的房子：牆、石作、陶瓦、木頭換照片材質，玻璃會反射（見 house-materials.js）
+  installHouseMaterials(ctx);
 
   // 燈塔：塔頂有一道淡淡的旋轉光束
   const lightHouse = marks.find((m) => m.type === 'lighthouse');
@@ -157,7 +177,12 @@ export function buildBay(ctx) {
   // 海灘木造商店
   const shops = plots(track, { seed: 630, count: 6000, clear: 58, gap: 62, max: fine ? 24 : 12, test: (p) => p.y > 2080 && p.d < 170 && p.s < -80 })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.05 }));
-  place(ctx, built('shop', () => beachShopKit(THREE, { fine })), shops, { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' });
+  const shopPaint = { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' };
+  const shopKits = houseKits(THREE, fine, 'shop', (keen) => beachShopKit(THREE, { fine: keen }));
+  const shopList = shops.map((p, i) => ({ ...p, i }));
+  const nearShop = nearestFew(shopList, fine ? FINE_SHOPS[q.detail > 1 ? 'high' : 'mid'] : 0);
+  for (const m of place(ctx, shopKits.near, shopList.filter(nearShop).sort((a, b) => a.d - b.d), shopPaint)) m.userData.kit = 'shop';
+  for (const m of place(ctx, shopKits.far, shopList.filter((p) => !nearShop(p)), shopPaint)) m.userData.kit = 'shop-far';
 
   // 港口碼頭：木棧橋、倉庫、漁船
   const boatGeo = model.sailboat(THREE);
@@ -235,8 +260,8 @@ export function buildBay(ctx) {
     seed: 620, count: 10400, clear: 58, gap: 72, max: fine ? 240 : 80, box: [-840, -1040, WORLD.w + 840, WORLD.h - 300],
     test: (p) => p.s < -220 && outside(p.x, p.y) < 860,
   }).map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.94 + p.k * 0.2 }));
-  // 精緻模型的棟數維持原本的上限，離路最近的那些才用，其餘用面數少的程式版
-  const close = nearestFew(homes, q.detail > 1 ? 130 : 52);
+  // 離路最近的幾棟用 Blender 精緻版，其餘（和手機）用 Blender 的 -low 版，兩種外形、顏色、窗的位置一致
+  const close = nearestFew(homes, fine ? FINE_HOMES[q.detail > 1 ? 'high' : 'mid'] : 0);
   for (const style of [0, 1, 2]) {
     const list = homes.filter((_, i) => i % 3 === style);
     const paint = {
@@ -244,9 +269,10 @@ export function buildBay(ctx) {
       accent: (p) => pick([0xffffff, 0xe6a48a, 0xd8825e, 0xf0b894], rand(Math.round(p.y), 4)),
       name: 'houses',
     };
-    const plain = (keen = fine) => villaKit(THREE, style, { fine: keen, night: mood.night });
-    place(ctx, built(`villa${style}`, plain), list.filter(close), paint);
-    place(ctx, plain(false), list.filter((p) => !close(p)), paint);
+    const kits = houseKits(THREE, fine, `villa${style}`, (keen) => villaKit(THREE, style, { fine: keen, night: mood.night }));
+    // 近的依離路距離排序（第 0 棟是最近的，截圖工具用 houses:villa0 挑得到）
+    for (const m of place(ctx, kits.near, list.filter(close).sort((a, b) => a.d - b.d), paint)) m.userData.kit = `villa${style}`;
+    for (const m of place(ctx, kits.far, list.filter((p) => !close(p)), paint)) m.userData.kit = `villa${style}-far`;
   }
 
   // 海岸地景：海岬、遠處的島、礁石、漂流木（照實景照片做，見 bay-scape.js）
