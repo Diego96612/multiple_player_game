@@ -7,7 +7,7 @@ import { markReflective } from './post.js';
 import { softSpot } from './textures.js';
 import { fadeNear } from './parts.js';
 import {
-  animateFlame, animatePilot, buildKart, DRUM_HITS, pilotActionTime, rollWheels, startPilotAction, TURTLE_RELEASE,
+  animateFlame, animatePilot, buildKart, DRUM_HIT, DRUM_HITS, PILOT_ACTIONS, pilotActionTime, rollWheels, startPilotAction, TURTLE_RELEASE,
 } from './kart-models.js';
 import { BOOST_POWER, createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
@@ -28,10 +28,24 @@ const TAU_ = Math.PI * 2;
 const BOX_SCALE = 24 / 26.6; // 道具箱邊長約 24（模型外緣 26.6）；碰撞半徑不變
 /** 用道具時人偶做的動作（磁力繩是一直舉著，另外處理） */
 const ITEM_ACTIONS = new Set(['turtle', 'banana', 'drum', 'rocket', 'shield']);
-/** 人偶敲的鼓：放在方向盤前、車頭上（車子座標），縮放與鼓面高度（items.bin 的鼓高 14.1） */
-const DRUM_AT = [10.5, 11.2];
-const DRUM_SCALE = 0.32;
+/**
+ * 人偶敲的鼓：放在擋風玻璃前面的引擎蓋上（車子座標 [x, 鼓底高度]），縮放與鼓面高度（items.bin 的鼓高 14.1）。
+ * 擋風玻璃底邊在 x≈8.8～10、上緣在 x≈3～4.4、高度 15.2，鼓半徑約 4.4，所以鼓放在 x=14.5 才不會插進玻璃；
+ * 鼓面高度 16.0 比玻璃上緣高，雙手舉到下巴旁（DRUM_HIT）時，鼓棒從玻璃上方斜斜敲下來，不會穿過去
+ */
+const DRUM_AT = [14.5, 10.4];
+const DRUM_SCALE = 0.4;
 const DRUM_TOP = 14.1;
+/** 鼓棒握在拳心：棒尾往手後面多露出的長度，看起來是握住而不是黏在手上 */
+const STICK_GRIP = 1.3;
+/** 鼓棒落點：鼓面上離人偶近的一側，左右手各偏一邊（離鼓心的 z） */
+const DRUM_HIT_AT = [DRUM_AT[0] - 1.6, 3.4];
+/** 棒頭落點的高度：鼓面落下那一刻會被壓扁約一成，所以落在鼓面高度的 95%，看起來是壓進去而不是浮在上面 */
+const DRUM_HIT_Y = DRUM_AT[1] + DRUM_TOP * DRUM_SCALE * 0.95;
+/** 手放在方向盤時鼓棒的朝向（車子座標，z 是右手的符號，左手相反）：往上、朝前朝外各偏一些（離垂直約 40 度），才不會穿過下巴與臉 */
+const STICK_UP = [0.6, 0.8, 0.3];
+/** 鼓棒在動作最前面與最後面淡入淡出（由細變粗）的秒數 */
+const STICK_FADE = 0.06;
 const TURTLE_SCALE = 1.2; // 烏龜殼放大到直徑約 24，平放在路上才看得清楚
 const TURTLE_FLY = 0.15; // 龜殼從手上飛到真正位置的時間（秒，只有畫面）
 
@@ -319,6 +333,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
   // 道具：道具箱、能量晶片、香蕉皮、烏龜殼、暈眩星星都用 InstancedMesh，一種材質一個繪圖呼叫
   const dummy = new THREE.Object3D();
   const tmp = new THREE.Vector3();
+  const X_AXIS = new THREE.Vector3(1, 0, 0);
   if (!items) console.error('道具模型（models/items.bin）沒載到：道具改畫成平面圖示，比賽照常進行');
   const layers = {
     boxes: itemLayer(THREE, scene, items, ['box-trim', 'box'], 'item-boxes', { art: 'box', size: 26, shadow: true, dummy }),
@@ -374,6 +389,68 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
   scene.add(kartFx.group);
   const placeOf = (id) => karts.get(id)?.position;
 
+  /**
+   * 把鼓棒的兩個朝向算好（都記在 arm 骨頭的座標裡，手臂怎麼轉棒子就跟著轉）：
+   * up 是手放在方向盤時棒子往上微微朝前、朝外豎著（不穿過頭），aim 是手擺成 DRUM_HIT 時從拳頭指到鼓面上的落點；
+   * 長度固定是拳頭到落點的距離加上握在手裡的那一截，之後 fitSticks 依手舉起的程度在兩個朝向之間轉
+   */
+  function aimSticks(mesh, pilot, sticks) {
+    const arms = [pilot.armR, pilot.armL];
+    const parts = [...arms, pilot.bones.body];
+    const saved = parts.map((b) => b.rotation.clone());
+    const inv = new THREE.Matrix4();
+    const toArm = (arm, world) => world.transformDirection(inv.copy(arm.matrixWorld).invert());
+    // 放在方向盤的休息姿勢：算 up
+    parts.forEach((b) => b.rotation.set(0, 0, 0));
+    mesh.updateWorldMatrix(true, true);
+    sticks.forEach((stick, i) => {
+      const up = new THREE.Vector3(STICK_UP[0], STICK_UP[1], STICK_UP[2] * (i ? -1 : 1)).transformDirection(mesh.matrixWorld);
+      stick.userData.up = new THREE.Quaternion().setFromUnitVectors(X_AXIS, toArm(arms[i], up));
+    });
+    // DRUM_HIT 姿勢：算 aim 與長度
+    pilot.bones.body.rotation.set(...DRUM_HIT.body.slice(0, 3));
+    arms.forEach((arm, i) => arm.rotation.set(...DRUM_HIT[i ? 'armL' : 'armR'].slice(0, 3))); // 第四個數字是拉長，不是 Euler 的順序
+    mesh.updateWorldMatrix(true, true);
+    sticks.forEach((stick, i) => {
+      const arm = arms[i];
+      const hand = i ? pilot.handL : pilot.handR;
+      const aim = new THREE.Vector3(DRUM_HIT_AT[0], DRUM_HIT_Y, DRUM_HIT_AT[1] * (i ? -1 : 1));
+      const dir = arm.worldToLocal(mesh.localToWorld(aim)).sub(hand);
+      const len = dir.length();
+      dir.divideScalar(len);
+      stick.userData.aim = new THREE.Quaternion().setFromUnitVectors(X_AXIS, dir);
+      stick.userData.hand = hand.clone();
+      stick.userData.full = len + STICK_GRIP;
+      stick.quaternion.copy(stick.userData.aim);
+      stick.position.copy(hand).addScaledVector(dir, -STICK_GRIP);
+      stick.scale.set(stick.userData.full, 1, 1);
+    });
+    parts.forEach((b, i) => b.rotation.copy(saved[i]));
+    mesh.updateWorldMatrix(true, true);
+  }
+
+  /**
+   * 鼓棒每一幀的樣子（要在 animatePilot 之後呼叫，才吃得到這一幀的手臂角度）：鼓棒的顯示與否、朝向、粗細都歸這裡管，
+   * heldItems 只管鼓（h.drum）。棒子保持原長：手放低時朝上豎著，手舉起來（手臂繞 z 從 0 到 DRUM_HIT 的角度）慢慢轉向前，
+   * 舉到 DRUM_HIT 時剛好指到鼓面；只有人偶正在做敲鼓動作時才有，動作最前面與最後面 STICK_FADE 秒內由細變粗、由粗變細
+   */
+  function fitSticks(k, mesh, u, time) {
+    const h = holders.get(k.id);
+    if (!h || !u.pilot) return;
+    const act = pilotActionTime(mesh, time);
+    const on = h.drum.visible && act?.name === 'drum';
+    const fade = on ? Math.max(0, Math.min(1, act.t / STICK_FADE, (PILOT_ACTIONS.drum.time - act.t) / STICK_FADE)) : 0;
+    h.hands.forEach((stick, i) => {
+      stick.visible = fade > 0.01;
+      if (!stick.visible) return;
+      const raise = Math.max(0, Math.min(1, (i ? u.pilot.armL : u.pilot.armR).rotation.z / DRUM_HIT.armR[2]));
+      const { up, aim, hand, full } = stick.userData;
+      stick.quaternion.slerpQuaternions(up, aim, raise * raise * (3 - 2 * raise));
+      stick.position.copy(hand).addScaledVector(tmp.copy(X_AXIS).applyQuaternion(stick.quaternion), -STICK_GRIP);
+      stick.scale.set(full, fade, fade);
+    });
+  }
+
   /** 拿在角色手邊的道具（一台車一份，用到才建）：火箭、磁力繩、震波鼓加鼓棒、泡泡瓶 */
   function holderOf(mesh, id) {
     if (holders.has(id)) return holders.get(id);
@@ -418,19 +495,16 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
     }
     const sticks = itemMesh(THREE, items.drumsticks, 'held-drumsticks');
     drum.add(sticks);
-    // 人偶雙手各握一根鼓棒（掛在手臂骨頭上跟著揮），鼓上那一組就不畫；鼓棒方向算成手放回方向盤時剛好落在鼓面上
+    // 人偶雙手各握一根鼓棒（掛在手臂骨頭上跟著揮），鼓上那一組就不畫；
+    // 鼓棒方向是「手擺成 DRUM_HIT 姿勢時，棒頭剛好落在鼓面上」，所以動作演到敲下去的那一格，棒頭就真的碰到鼓
     const hands = pilot ? [[pilot.armR, pilot.handR, 1], [pilot.armL, pilot.handL, -1]].map(([arm, hand, side]) => {
-      const fist = hand.clone().add(arm.position).add(pilot.bones.body.position);
-      const hit = new THREE.Vector3(DRUM_AT[0] - 1, DRUM_AT[1] + DRUM_TOP * DRUM_SCALE, 1.3 * side).sub(fist);
       const stick = new THREE.Mesh(stickGeo, stickMat);
       stick.name = side > 0 ? 'held-stick-r' : 'held-stick-l';
-      stick.position.copy(hand);
-      stick.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), hit.clone().normalize());
-      stick.scale.set(hit.length(), 1, 1);
       stick.visible = false;
       arm.add(stick);
       return stick;
     }) : [];
+    if (pilot) aimSticks(mesh, pilot, hands);
     if (pilot) sticks.visible = false;
     // 泡泡瓶：開護盾那一下在手邊冒出來
     const bottle = add('shield', 'held-shield', [4, 26, 13], 0.8);
@@ -481,7 +555,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
       });
     }
     h.drum.visible = drumOn;
-    for (const stick of h.hands) stick.visible = drumOn;
+    // 鼓棒的顯示、朝向與粗細等人偶動作算完再由 fitSticks 決定（這裡只管鼓）
     if (drumOn && u.pilot) {
       // 鼓棒落下的那一刻鼓面往下一沉再彈回來
       const since = act?.name === 'drum' ? Math.min(...DRUM_HITS.map((t) => (act.t >= t ? act.t - t : Infinity))) : Infinity;
@@ -644,6 +718,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
         rollWheels(mesh, k.speed || 0, k.wheel ?? swing * 0.4, time);
         // 人偶：頭跟著方向盤轉、暈眩時換螺旋眼並搖頭（沒有 Blender 人偶的角色不做事）
         animatePilot(mesh, !!(k.stun || k.spinAngle), time);
+        fitSticks(k, mesh, u, time);
         if (k.wave) waves.push([mesh, k.id]);
         u.paint.transparent = !k.connected;
         u.paint.opacity = k.connected ? 1 : 0.45;
