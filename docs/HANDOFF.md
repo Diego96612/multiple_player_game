@@ -123,7 +123,7 @@ README.md 和 docs/HANDOFF.md。
 
 ### 雲端環境（和舊版記載不同，這段是實測的）
 
-- **工人模型**：雲端內建代理的 `opus`、`sonnet`、`haiku` 實測是 Opus 5.6、Sonnet 5.6、Haiku 5.5。要叫到 Opus 5.5 和 Sonnet 5.5，得在 session 啟動前就有 `.claude/agents/*.md`，中途新增不會載入。叫不到時先用同級的 5.6 頂替。
+- **工人模型**：指定版本要靠 `.claude/agents/*.md` 開頭的 `model:` 寫完整 ID（`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`），工人名稱是 `opus55-builder`、`sonnet55-builder`、`haiku55-helper`，已實測叫得到。設定檔要放在 session 的工作目錄或 `~/.claude/agents/`，剛新增時不會立刻生效，要等 session 重新載入。內建代理的 `opus`、`sonnet` 別名會對應到 5.6，不是 5.5，需求方不要用 5.6 當工人。
 - Blender 用 nix 裝得到 **5.3.1**（`nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#blender`），`blender --background` 可用，所以建模工作雲端做得了。裝完要把 `$HOME/.nix-profile/bin` 加進 `PATH`。
 - Playwright 與 Chromium 現成，三種測試都能跑。
 - `api.polyhaven.com` 與 `dl.polyhaven.org` 已放行。**Node 內建的 fetch 不讀 HTTPS_PROXY，跑下載工具要加 `NODE_USE_ENV_PROXY=1`**，否則會是 `fetch failed`。
