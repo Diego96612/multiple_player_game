@@ -3,7 +3,7 @@ import { getTrack } from './tracks.js';
 import { createRace, step, setInput, useItem, setConnected, standings, results, ITEMS, getKart } from './engine.js';
 import { drawTrackLayer, drawFrame } from './render.js';
 import { drawSplitHud } from './hud.js';
-import { chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
+import { actCode, chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
 import { cleanLoadout, randomLoadout } from './loadout.js';
 import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, maxPixelRatio, setupRenderer, updateChaseCamera } from './scene3d.js';
 import { createPost } from './post.js';
@@ -110,6 +110,9 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let endTimer = null;
   const toasts = [];
   const humanIds = new Set(players.map((p) => p.id));
+  // 手機人偶的短暫動作旗標：車 id 對應 {code, left}，快照帶著大約 0.25 秒，手機端看到旗標變化才開始動作
+  const acts = new Map();
+  const noteAct = (id, name) => acts.set(id, { code: actCode(name), left: 0.25 });
   const rockets = new Set(); // 正在用火箭衝刺的車（快照與畫面用，不影響規則）
 
   function toast(text, color) {
@@ -169,6 +172,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
           break;
         case 'item':
           world?.act(e.id, 'got'); // 輪盤停下：人偶舉一下右手
+          noteAct(e.id, 'got');
           if (humanIds.has(e.id)) send(e.id, { kind: 'buzz', ms: 40 });
           sfx.item();
           break;
@@ -199,6 +203,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
         }
         case 'use':
           world?.used(e.id, e.item); // 拿在手上的道具模型與人偶的動作
+          if (e.item === 'turtle' || e.item === 'banana') noteAct(e.id, e.item); // 手機的人偶也要有丟的動作
           if (e.item === 'rocket') rockets.add(e.id); // 快照裡標出火箭，手機才看得到車尾的火箭
           if (e.item === 'turtle') toast(`${nameOf(e.id)} 丟出烏龜殼`, '#7be07b');
           else if (e.item === 'banana') toast(`${nameOf(e.id)} 丟了香蕉皮`, '#ffd93b');
@@ -295,7 +300,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       if (snapTimer <= 0) {
         snapTimer = 1 / 30;
         for (const id of rockets) if (!(getKart(race, id)?.boostTime > 0)) rockets.delete(id);
-        send('all', encodeSnapshot(race, { rockets }));
+        for (const [id, a] of acts) if ((a.left -= 1 / 30) <= 0) acts.delete(id);
+        send('all', encodeSnapshot(race, { rockets, acts: new Map([...acts].map(([id, a]) => [id, a.code])) }));
       }
     }
     if (race.ended && !endTimer) {

@@ -636,7 +636,8 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
           else if (k.shield && !was.shield) startPilotAction(mesh, 'shield', time);
           else if (k.wave && !was.wave) startPilotAction(mesh, 'drum', time);
           else if (k.rocket && !was.rocket) startPilotAction(mesh, 'rocket', time);
-          u.flags = { finished: !!k.finished, shield: !!k.shield, wave: !!k.wave, rocket: !!k.rocket };
+          else if (k.act && k.act !== was.act) startPilotAction(mesh, k.act, time); // 手機快照的丟龜殼、丟香蕉皮、拿到道具
+          u.flags = { finished: !!k.finished, shield: !!k.shield, wave: !!k.wave, rocket: !!k.rocket, act: k.act ?? null };
         }
         heldItems(k, mesh, u, time);
         // 四輪滾動、前輪轉向：有方向盤角度就用，手機快照沒有就用轉向速度推估

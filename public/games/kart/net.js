@@ -6,6 +6,11 @@ const TRAPS = ['banana'];
 /** 飛行道具的種類 */
 const ORBS = ['turtle'];
 
+/** 手機快照裡的短暫動作代碼（旗標第 14、15 位），0 是沒有動作 */
+const ACT_NAMES = [null, 'turtle', 'banana', 'got'];
+/** 動作名稱換成快照代碼，給主畫面記錄用 */
+export const actCode = (name) => Math.max(0, ACT_NAMES.indexOf(name));
+
 const bitsOf = (list) => list.map((o) => (o.active ? '1' : '0')).join('');
 
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -29,7 +34,7 @@ const flyCoinsOf = (coins) => coins.filter((c) => c.fly).map((c) => ({ x: c.fly.
  * @param {object} race
  * @param {{rockets?: Set<number>}} [extra] rockets：正在用火箭衝刺的車 id（比賽規則裡分不出火箭與加速帶，由主畫面依 use 事件記下來）
  */
-export function viewFromRace(race, { rockets } = {}) {
+export function viewFromRace(race, { rockets, acts } = {}) {
   return {
     time: race.time,
     phase: race.phase,
@@ -45,6 +50,7 @@ export function viewFromRace(race, { rockets } = {}) {
       boost: k.boostTime > 0,
       boostKind: boostKind(k, race.cfg),
       rocket: k.boostTime > 0 && !!rockets?.has(k.id),
+      act: ACT_NAMES[acts?.get(k.id) ?? 0] ?? null,
       shield: k.shieldTime > 0,
       finished: k.finished,
       connected: k.connected || k.bot,
@@ -65,11 +71,12 @@ export function viewFromRace(race, { rockets } = {}) {
 }
 
 /**
- * 壓縮成小小的 JSON，一秒送好幾十次給手機；旗標 8192 是火箭（舊的快照沒有這一位，解出來就是 false）
+ * 壓縮成小小的 JSON，一秒送好幾十次給手機；旗標 8192 是火箭，旗標第 14、15 位是剛做的道具動作（1 丟龜殼、2 丟香蕉皮、3 拿到道具，0 是沒有）；
+ * 舊的快照沒有這幾位，解出來火箭是 false、動作是 null
  * @param {object} race
- * @param {{rockets?: Set<number>}} [extra] 同 viewFromRace
+ * @param {{rockets?: Set<number>, acts?: Map<number, number>}} [extra] 同 viewFromRace，acts 是車 id 對應短暫的動作代碼
  */
-export function encodeSnapshot(race, { rockets } = {}) {
+export function encodeSnapshot(race, { rockets, acts } = {}) {
   return {
     kind: 'snap',
     t: r3(race.time),
@@ -85,7 +92,8 @@ export function encodeSnapshot(race, { rockets } = {}) {
         (k.spinTime > 0 ? 256 : 0) |
         (k.offroad ? 2048 : 0) |
         (boostKind(k, race.cfg) === 'big' ? 4096 : 0) |
-        (k.boostTime > 0 && rockets?.has(k.id) ? 8192 : 0);
+        (k.boostTime > 0 && rockets?.has(k.id) ? 8192 : 0) |
+        ((acts?.get(k.id) ?? 0) & 3) << 14;
       return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), r1(k.magnetTime)];
     }),
     b: bitsOf(race.boxes),
@@ -108,6 +116,7 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     boost: !!(a[6] & 1),
     boostKind: a[6] & 4096 ? 'big' : 'mini',
     rocket: !!(a[6] & 8192),
+    act: ACT_NAMES[(a[6] >> 14) & 3] ?? null,
     shield: !!(a[6] & 2),
     finished: !!(a[6] & 4),
     connected: !!(a[6] & 8),

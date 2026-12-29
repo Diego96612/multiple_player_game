@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createRace, step, CONFIG } from '../../public/games/kart/engine.js';
-import { encodeSnapshot, decodeSnapshot, viewFromRace, chooseViewMode, splitLayout } from '../../public/games/kart/net.js';
+import { actCode, encodeSnapshot, decodeSnapshot, viewFromRace, chooseViewMode, splitLayout } from '../../public/games/kart/net.js';
 import { smoothKarts } from '../../public/games/kart/phone-view.js';
 
 const P = (n, bot = false) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#fff', bot }));
@@ -86,6 +86,24 @@ test('沒甩尾的車 drift 為 -1，剛開始甩尾為 0、藍火為 1', () => 
   k.driftTime = CONFIG.driftLevel1 + 0.01;
   assert.equal(decodeSnapshot(encodeSnapshot(race), race.track).karts[0].drift, 1);
   assert.equal(viewFromRace(race).karts[0].drift, 1);
+});
+
+test('快照帶著短暫的道具動作旗標，舊格式與其他旗標不受影響', () => {
+  const race = racing(2);
+  const dec = (opt) => decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(race, opt))), race.track).karts;
+  assert.deepEqual(dec().map((k) => k.act), [null, null]);
+  const acts = new Map([[race.karts[0].id, actCode('turtle')], [race.karts[1].id, actCode('got')]]);
+  const ks = dec({ acts });
+  assert.deepEqual(ks.map((k) => k.act), ['turtle', 'got']);
+  assert.equal(dec({ acts: new Map([[race.karts[0].id, actCode('banana')]]) })[0].act, 'banana');
+  assert.equal(actCode('不存在'), 0);
+  // 旗標不吃掉火箭位，舊快照（旗標沒有第 14、15 位）解出來沒有動作
+  race.karts[0].boostTime = 1;
+  assert.equal(dec({ rockets: new Set([race.karts[0].id]), acts })[0].rocket, true);
+  const old = JSON.parse(JSON.stringify(encodeSnapshot(race)));
+  old.k[0][6] &= 0x3fff;
+  assert.equal(decodeSnapshot(old, race.track).karts[0].act, null);
+  assert.equal(viewFromRace(race, { acts }).karts[1].act, 'got');
 });
 
 test('空的快照也能解碼', () => {
