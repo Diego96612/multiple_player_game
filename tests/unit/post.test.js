@@ -232,3 +232,14 @@ test('不支援半浮點畫面時，後製直接畫到畫布的那一格', () =>
   post.dispose();
   world.dispose();
 });
+
+test('濕路面倒影（SSR）取到無效像素（NaN、負值、無限大）時當作沒找到，不會被垂直模糊拉成一排黑直條', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../../public/games/kart/post.js', import.meta.url), 'utf8');
+  const ssr = src.slice(src.indexOf('const SSR = `'), src.indexOf('const GRADE = `'));
+  assert.ok(ssr.length > 100, '找不到 SSR 著色器');
+  // 交點的顏色要先檢查再用：NaN 的比較一律是 false，所以用「不是 (>= 0 且 < 上限)」就能同時擋掉 NaN、負值和無限大
+  const guard = ssr.match(/if \( !\( (col\.[rgb] >= 0\.0 && ){1,3}col\.[rgb] >= 0\.0 && col\.r < [\d.]+ && col\.g < [\d.]+ && col\.b < [\d.]+ \) \) return vec4\( 0\.0 \);/);
+  assert.ok(guard, 'SSR 沒有擋掉無效的交點顏色');
+  assert.ok(ssr.indexOf(guard[0]) < ssr.indexOf('return vec4( col, edge'), '要先檢查再回傳顏色');
+});

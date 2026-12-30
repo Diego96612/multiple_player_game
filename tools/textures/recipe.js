@@ -42,7 +42,7 @@ export const TEXTURE_SET = Object.freeze([
   { slot: 'greytile', zh: '灰瓦', asset: 'grey_roof_tiles', note: '一壟壟的灰色筒瓦，帶點苔：天燈山城老街屋、廟旁民宅' },
   { slot: 'corrugated', zh: '浪板鐵皮', asset: 'corrugated_iron_02', note: '深灰波浪鐵皮：峽谷礦場棚頂、霓虹頂樓加蓋、天燈山城的鐵皮加蓋' },
   { slot: 'rustmetal', zh: '生鏽鐵板', asset: 'rusty_metal_02', note: '斑駁鏽蝕的鐵板：礦場機具、鐵門、老鐵窗' },
-  { slot: 'facadetile', reserved: true, zh: '外牆小磁磚', asset: 'concrete_tile_facade', note: '整面的小方磁磚外牆：霓虹與台灣街屋的公寓外牆' },
+  { slot: 'facadetile', zh: '外牆小磁磚', asset: 'concrete_tile_facade', note: '整面的小方磁磚外牆：霓虹與台灣街屋的公寓外牆' },
 ]);
 
 /**

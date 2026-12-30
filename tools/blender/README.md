@@ -22,6 +22,7 @@ node tools/blender/preview-scene.js out.json out.png sign-u0:100:28:0:0 sign-l0:
 node tools/blender/shot-track.js out lantern '[["temple",0,170,20,60,45],["road",30,34,10]]'   # 遊戲內實景，兼看面數
 node tools/blender/shot-track.js out bay '[["houses:villa1",0,95,0,22,26],["roadview","houses:villa1",0,40,14,22]]'   # 指定房子款式；roadview 是玩家在路上看到的樣子
 node tools/shot-post.mjs out.png bay high 0 0 houses:villa0   # 有後製（最接近玩家看到的），從最近的路面看那一棟
+node tools/shot-post.mjs out.png neon high 0 0 streets:street1   # 霓虹的街屋（streets:street0～3）；大樓模組是 tower-parts:tbay、tower-parts:machine……
 ```
 
 需要 Blender 5.2 以上。沒有安裝 Blender 的 Linux 主機，可以用 uv 裝官方的 `bpy` 模組（Python 3.13，`uv pip install bpy==5.2.6`），再寫一支轉接腳本當 `BLENDER`：載入出廠設定後，執行 `--python` 指定的檔案。Windows 會自動找 `C:\Program Files\Blender Foundation\`，其他位置用環境變數 `BLENDER` 指定。`preview.js` 預設用 Edge，可用 `BROWSER_CHANNEL` 換。
@@ -75,6 +76,11 @@ node tools/shot-post.mjs out.png bay high 0 0 houses:villa0   # 有後製（最�
 13. `citysigns.py`：霓虹高架的立體招牌，打包成 `models/citysigns.bin`。直式 10×56（上下留 8%、最上面一個行業小圖案、字平均分布）、橫式 48×9（字高占板高 76%、左邊圖案、字距撐到板寬約 78%、字少的加小副標）、停車場 20×20、飯店屋頂大字 100×22，四種做法輪流用（壓克力燈箱、立體發光字、霓虹燈管、跑馬燈泡），每塊 3,000 面以內；音樂廳與捷運站名牌的筆畫接頭加圓頭。字和圖案都用筆畫自己擠成實心筆畫或方形斷面燈管。`stroke-data.js` 把用到的字匯出成 `public/games/kart/strokes-data.js` 給畫布（LED 廣告、平面版招牌）用。
 14. `neon.py`：霓虹高架的地標：摩天輪（輪圈、腳架、吊艙分開，遊戲裡會轉）、音樂廳、電視塔、捷運站、墩柱、軌道梁、列車，打包成 `models/neon.bin`。
 15. `cityfront.py`：霓虹高架近路大樓的外牆細部，打包成 `models/cityfront.bin`。陽台（懸挑樓板、滴水線、兩側牆垛、混凝土矮牆與壓頂、鋁製方管欄杆、角撐、落水管、落地門框、花台）、鐵窗（外凸方管籠子、窗台、斜撐、窗框料）、冷氣室外機（鈑金機殼、橫向百葉、圓形風扇護網、L 型角鋼牆架、保溫冷媒管）、曬衣架（出挑臂、晾衣桿、幾件有垂墜的衣服）、屋頂水塔（不鏽鋼桶、環箍、弧形頂蓋與人孔、四支角鋼腳與斜撐、爬梯、進出水管）。原點在構件貼牆處的底部，牆面在 z = 0、+z 朝街、x 沿著牆；陽台、鐵窗、曬衣架會在遊戲裡照開間寬度沿 x 微幅縮放（名目寬度寫在 `NOMINAL`），所以細長的直桿一律沿 y 或 z 擺。每個都在 1,500 面以內，遊戲端（`city-buildings.js`）只給離賽道最近的那幾個用。
+    - **台灣街屋四款**（`street0`～`street3`，用 `house_kit.py` 建，精緻版寫進 `cityfront.bin`、`-low` 版寫進 `cityfront-low.bin`）：霓虹高架路邊那一排透天店鋪。寬 46、深 60、一樓 36、樓上每層 30（和程式版街屋同尺寸，招牌照舊掛），原點在二樓外牆面的地面中央、+z 朝街。`street0` 四樓小磁磚、一樓鐵捲門全關、平貼直條鐵窗與浪板雨遮、花樣鐵窗配採光罩、外推鐵窗、樓梯間與不鏽鋼水塔；`street1` 三樓洗石子老屋、一樓亮著的小吃店（桌椅、冰箱看得進去）、外推鐵窗、整個頂樓鐵皮加蓋；`street2` 五樓陽台式、一樓冷白光的店（鋁框玻璃門面、貨架）、二樓大窗配方格鐵窗（前面要掛橫式招牌，不做陽台）、三到五樓陽台各不相同（鐵欄杆、曬衣、盆栽、鐵窗包起來的外推陽台）；`street3` 六樓窄高、二樓與四樓凸窗、鐵捲門拉起三分之一透出店裡的燈、冷氣沿右邊一路往上、高架水塔。共通：騎樓（每戶地坪高低不同、包覆的柱與深色柱腳、天花板日光燈）、正面兩個鐵架之間橫拉的電線（在招牌上方）、窗洞往牆裡挖 11 以上、後面是有後牆、側牆、天花板與家具剪影的房間。
+    - **亮窗**：用 `glow` 鍵，每扇窗依 seed 挑色溫（2700K 暖黃到 6500K 冷白，少數電視藍光）和亮度（0.22～0.72），約六成亮；窗簾有開、半開、拉上、紗簾、捲簾、直立百葉，亮窗裡的窗簾是從後面透光的顏色。暗的窗是 `room`。
+    - **材質**：`wall`＝外牆小磁磚（`facadetile`）、`ashlar`＝洗石子（`washstone`）、`roof`＝浪板鐵皮（`corrugated`），遊戲端在 `house-materials.js` 的 `HOUSE_LOOKS.neon`；頂點色一律用接近中性的淺色（`NEUTRAL`）加一點色差，顏色交給照片與每戶的主色。浪板（雨遮、加蓋屋頂、外推鐵窗頂板）有厚度、上下兩面與封邊。
+    - **大樓模組**（`TOWER_PARTS`）：街屋後面的住宅大樓本體仍是程式畫的量體，離路近的低樓層套上 `tbay`（一個開間一層樓：柱、樓板線、往牆裡退的窗洞，窗洞位置對齊立面著色器的窗格，裡面看到的是著色器畫的玻璃與室內）、`tbalc`（陽台）、`tshop`（一樓店面的柱、通長雨遮、崁燈）、`tcorner`（轉角柱，遊戲端照低樓層高度沿 y 縮放，名目高 64），屋頂邊緣是 `tparapet`（女兒牆一段）與 `troof`（加高的轉角塊），屋頂中間放 `machine`（機房、百葉、鐵門、冷卻水塔、爬梯、室外機）。名目開間寬 34，遊戲端照實際開間沿 x 縮放。
+    - 遊戲端（`city-buildings.js`）：細部範圍內的街屋換成這四款（樓層數 3～7 對到最接近的一款），離路最近的 `FINE_STREET`（高 48、中 20）棟用精緻版，其餘用 `-low`；手機只換離路 250 以內的（約 25 棟），整張圖才壓得在 80 萬面以內。大樓模組離路最近的 `FINE_TOWERS`（高 10、中 4）棟用精緻版，手機不加。街屋後面剩下的進深仍是程式量體，**一樓與樓上要分兩段**（立面著色器從 base 往上算樓層，量體底部低於 base 又不是店面那段會算出 NaN，後製會出現黑塊白邊）。
 
 16. `forge.js`：串起上面所有步驟，用 `write.js` 打包成 `public/games/kart/models/cars.bin`（精細版）與 `cars-low.bin`（手機版）；場景的 `signs.bin`、`bay.bin`、`coast.bin`、`lantern.bin` 再用 gzip 壓過。
 

@@ -391,7 +391,7 @@ npm start
     處理模型 UV；`valley-scape.js`（岩壁、岩柱）、`forest-scape.js`（樹幹、苔石）、`lantern-scape.js`（老街牆面、屋瓦、茶樹幹）都呼叫它
   - `lantern-scape.js`：天燈山城的地景：老街房屋牆面（粗石砌牆、紅磚牆、洗石子牆面）與素瓦屋頂（風化陶瓦）換成照片材質（寺廟寶塔的琉璃瓦刻意不換）；環繞場地外緣的雲霧帶（貼 `textures.js` 的 `mistBand()`）；沿著地形等高線走的茶園梯田矮灌木列（`plants.js` 的卡片式灌木，手機畫質不畫這一層）。位置一律由地形高度與賽道取樣點算出來，沒有寫死的世界座標；三款老屋、寺廟、寶塔、涼亭由 `tools/blender/lantern.py` 建模，手機用 `models/lantern-low.bin` 低面數版
   - `city.js`：霓虹高架的城市地圖：程式產生的現代都市夜景，組裝街廓與建築，並加上摩天輪、音樂廳、電視塔（塔身繞著多色環燈）、高架捷運（高畫質用 Blender 模型）和池塘
-  - `city-buildings.js`：城市的建築量體與立面著色器（窗格、亮燈、窗簾、室內視差、高樓燈帶、遠景剪影）。離賽道最近的那幾棟，外牆的陽台、鐵窗、冷氣室外機、曬衣架和屋頂水塔換成 `models/cityfront.bin` 的 Blender 構件，遠的仍用面數只有幾十的程式版，數量上限照畫質給
+  - `city-buildings.js`：城市的建築量體與立面著色器（窗格、亮燈、窗簾、室內視差、高樓燈帶、遠景剪影）。離賽道最近的那幾棟，外牆的陽台、鐵窗、冷氣室外機、曬衣架和屋頂水塔換成 `models/cityfront.bin` 的 Blender 構件，遠的仍用面數只有幾十的程式版，數量上限照畫質給。離路最近的街屋與大樓低樓層用 `tools/blender/cityfront.py` 建的模型（`models/cityfront.bin`），手機用 `cityfront-low.bin`
   - `streets.js`：城市街廓（純計算）：路網、街廓、地塊，蓋街道、路燈、紅綠燈、行道樹、車流與行人
   - `city-buildings.js`：城市建築：玻璃帷幕摩天樓、圓筒塔、石材辦公樓、飯店、住宅大樓、騎樓街屋、停車塔、工地
   - `parts.js`：場景共用的小工具：帶狀網格、大量複製、會動的材質、文字看板

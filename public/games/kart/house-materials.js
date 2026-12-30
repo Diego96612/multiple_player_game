@@ -29,6 +29,17 @@ export const HOUSE_LOOKS = Object.freeze({
     roof: { slot: 'rooftile', size: 24, tint: [2.0, 2.7, 4.6], bump: 1.6 },
     timber: { slot: 'woodplank', size: 26, tint: [1.0, 0.96, 0.9], bump: 1.2 },
   },
+  // 霓虹高架路邊的台灣街屋（tools/blender/cityfront.py 的 street0～3）
+  neon: {
+    // 外牆小磁磚：照片本身很暗（平均 46, 47, 51），tint 拉成米灰色的磁磚，每戶的顏色差異交給實例的主色；
+    // 雨痕從約 15 公尺高的屋頂往下，牆腳髒污比海灣重一點（騎樓柱腳、店面下緣）
+    wall: { slot: 'facadetile', size: 3, tint: [3.15, 3.0, 2.65], bump: 0.3, weather: { streak: 0.4, dirt: 0.38, blotch: 0.18, dirtHeight: 7, top: 150 } },
+    // 洗石子（老屋立面、騎樓柱、窗台、樓板線、壓頂）：白抹灰照片壓到中灰米色（夜裡被路燈照到才不會一片奶白），
+    // 雨痕、水漬、色調不均都加重
+    ashlar: { slot: 'washstone', size: 18, tint: [0.42, 0.4, 0.37], bump: 1.0, weather: { streak: 0.45, dirt: 0.36, blotch: 0.2, dirtHeight: 6, top: 120 } },
+    // 浪板鐵皮（頂樓加蓋、雨遮、外推鐵窗的頂板）：照片是深灰綠（平均 79, 78, 72），拉亮成褪色的鍍鋅灰
+    roof: { slot: 'corrugated', size: 20, tint: [1.85, 1.95, 2.1], bump: 1.4 },
+  },
   lantern: {
     // 老街茶樓、街屋、寺廟的白灰牆（廟的紅牆是頂點色）：雨痕、牆腳髒污比海灣重一點，山城比較潮濕
     wall: { slot: 'washstone', size: 40, tint: [1.02, 1.0, 0.97], bump: 1.0, weather: { streak: 0.3, dirt: 0.42, blotch: 0.14, dirtHeight: 10, top: 60 } },

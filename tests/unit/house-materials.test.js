@@ -12,6 +12,7 @@ import { TEXTURE_SET } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
+import { FINE_STREET, FINE_TOWERS, STREET_D, STREET_STYLES, STREET_W, TOWER_BAY, TOWER_PARTS } from '../../public/games/kart/city-buildings.js';
 
 const HOUSES = ['villa0', 'villa1', 'villa2', 'shop'];
 const modelFile = (name) => new URL(`../../public/games/kart/models/${name}.bin`, import.meta.url);
@@ -95,7 +96,7 @@ test('低面數檔每張地圖一個：清單裡的檔都在，手機只下載�
   await loadHomeModels('water');
   for (const name of HOUSES) assert.ok(sceneryKit(THREE, `${name}-low`), `少了 ${name}-low`);
   // 沒有登記的地圖不下載任何檔，也不丟錯（退回程式拼的房子）
-  await loadHomeModels('neon');
+  await loadHomeModels('nowhere');
 });
 
 test('房子材質：每個材質鍵都有材質；沒有照片材質時退回程式材質，玻璃是自訂混色、依視角變不透明度', () => {
@@ -344,5 +345,137 @@ test('天燈山城用高、低畫質建場景都不丟錯：近的用精緻版�
     scene.traverse((o) => { if (o.isInstancedMesh && o.name === 'teahouses' && o.count > 0) kits.add(o.userData.kit); });
     for (const style of [0, 1, 2]) assert.ok(kits.has(`oldhouse${style}-far`), `${quality} 沒有遠處的 oldhouse${style}`);
     if (quality === 'high') for (const style of [0, 1, 2]) assert.ok(kits.has(`oldhouse${style}`), `高畫質沒有近處的 oldhouse${style}`);
+  }
+});
+
+// ---------- 霓虹高架：台灣街屋四款與大樓模組（tools/blender/cityfront.py → cityfront.bin、cityfront-low.bin） ----------
+
+test('霓虹街屋四款：精緻版每棟 24,000 面以內、-low 版 500～900 面，外形一致，佔地與樓高對得上遊戲端', async () => {
+  await loadSceneryModels();
+  const heights = [];
+  for (const { name, floors } of STREET_STYLES) {
+    const high = triangles(name);
+    const low = triangles(`${name}-low`);
+    assert.ok(high > 5000 && high <= 24000, `${name} 精緻版 ${high} 面`);
+    assert.ok(low >= 500 && low <= 900, `${name}-low ${low} 面`);
+    const a = bounds(name);
+    const b = bounds(`${name}-low`);
+    const sa = a.getSize(new THREE.Vector3());
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Math.abs(a.min[axis] - b.min[axis]) < sa[axis] * 0.08 + 1, `${name} ${axis} 最小值差太多：${a.min[axis]} / ${b.min[axis]}`);
+      assert.ok(Math.abs(a.max[axis] - b.max[axis]) < sa[axis] * 0.08 + 1, `${name} ${axis} 最大值差太多：${a.max[axis]} / ${b.max[axis]}`);
+    }
+    // 佔地：沿街寬 STREET_W、進深 STREET_D，正面（二樓外牆）在 z = 0；雨遮、外推鐵窗、凸窗、陽台可以往街上凸出一點
+    assert.ok(a.min.x > -STREET_W / 2 - 2 && a.max.x < STREET_W / 2 + 2, `${name} 比開間寬：${a.min.x} ~ ${a.max.x}`);
+    assert.ok(a.min.z > -STREET_D - 2 && a.max.z < 14, `${name} 進深不對：${a.min.z} ~ ${a.max.z}`);
+    // 一樓 36、樓上每層 30（和程式版街屋一樣，招牌照舊掛），屋頂上是女兒牆、樓梯間、加蓋或水塔
+    const roof = 36 + (floors - 1) * 30;
+    assert.ok(a.max.y > roof && a.max.y < roof + 50, `${name} 高 ${a.max.y}，屋頂應該在 ${roof}`);
+    heights.push(Math.round(roof));
+  }
+  assert.equal(new Set(heights).size, STREET_STYLES.length, '每一款的樓層數要不一樣');
+  assert.ok(fs.statSync(modelFile('cityfront')).size <= 5 * 1024 * 1024, 'cityfront.bin 要在 5 MB 以內');
+  assert.ok(fs.statSync(modelFile(HOMES_LOW.neon)).size <= 300 * 1024, 'cityfront-low.bin 要在 300 KB 以內（手機也會下載）');
+});
+
+test('霓虹街屋的材質：牆吃主色、窗有玻璃與室內、亮窗的色溫和亮度各不相同、頂上有浪板鐵皮', async () => {
+  await loadSceneryModels();
+  for (const { name } of STREET_STYLES) {
+    const geos = sceneryKit(THREE, name).geometries();
+    const keys = Object.keys(geos);
+    assert.ok(keys.includes('wall*') || keys.includes('ashlar*'), `${name} 的牆要吃主色`);
+    assert.ok(keys.includes('pane'), `${name} 的窗要有玻璃`);
+    assert.ok(keys.includes('roof'), `${name} 要有浪板（雨遮、加蓋或外推鐵窗的頂板）`);
+    assert.ok(keys.includes('glow'), `${name} 要有亮著的窗或店面`);
+    for (const k of keys) assert.ok(HOUSE_KINDS[k.replace(/[*^]$/, '').split('/')[0]] || k.startsWith('glow'), `${name} 用了沒有對應材質的鍵 ${k}`);
+    for (const g of Object.values(geos)) {
+      assert.ok(g.attributes.position.array.every(Number.isFinite), `${name} 的座標有非有限數`);
+      assert.ok(g.attributes.normal.array.every(Number.isFinite), `${name} 的法線有非有限數（面積為 0 的面會讓後製出現黑塊）`);
+    }
+    // 照片材質本身有顏色：牆的頂點色要接近中性（各通道差不到 15%），不然顏色會乘兩次
+    const wall = geos['wall*'] ?? geos['ashlar*'];
+    const c = wall.attributes.color;
+    let r = 0;
+    let b = 0;
+    for (let i = 0; i < c.count; i++) {
+      r += c.getX(i);
+      b += c.getZ(i);
+    }
+    assert.ok(Math.abs(r - b) / Math.max(r, b) < 0.15, `${name} 的牆頂點色太偏色`);
+  }
+  // 亮窗：同一款裡至少三種色溫（紅藍比不同）、亮度差兩倍以上
+  const glow = sceneryKit(THREE, 'street3').geometries().glow.attributes.color;
+  const temps = new Set();
+  let dim = Infinity;
+  let bright = 0;
+  for (let i = 0; i < glow.count; i++) {
+    const [r, g, b] = [glow.getX(i), glow.getY(i), glow.getZ(i)];
+    if (r + g + b < 0.05) continue;
+    temps.add(Math.round((r / Math.max(0.01, b)) * 4));
+    dim = Math.min(dim, r + g + b);
+    bright = Math.max(bright, r + g + b);
+  }
+  assert.ok(temps.size >= 3, `亮窗的色溫太單調：${temps.size} 種`);
+  assert.ok(bright > dim * 2, '亮窗的亮度要有明暗差');
+  const slots = new Set(TEXTURE_SET.map((m) => m.slot));
+  for (const kind of ['wall', 'ashlar', 'roof']) assert.ok(slots.has(HOUSE_LOOKS.neon[kind].slot), `neon.${kind} 的槽位不存在`);
+});
+
+test('霓虹大樓模組：低樓層的開間、陽台、店面、轉角柱、女兒牆、屋頂轉角、機房都有精緻版與 -low 版，面數有節制', async () => {
+  await loadSceneryModels();
+  for (const name of TOWER_PARTS) {
+    const high = triangles(name);
+    const low = triangles(`${name}-low`);
+    assert.ok(high > 100 && high <= 3000, `${name} 精緻版 ${high} 面`);
+    assert.ok(low < high && low <= 300, `${name}-low ${low} 面`);
+  }
+  // 照開間寬縮放的模組本身做成名目寬度，縮放倍率才會接近 1；窗洞在牆面上、不會穿到大樓裡面太深
+  for (const name of ['tbay', 'tbalc', 'tshop', 'tparapet']) {
+    const box = bounds(name);
+    assert.ok(box.max.x - box.min.x <= TOWER_BAY + 1, `${name} 比名目開間寬：${box.max.x - box.min.x}`);
+    assert.ok(box.min.z > -3, `${name} 穿進大樓牆裡太多：${box.min.z}`);
+  }
+});
+
+test('霓虹高架：離路近的街屋與大樓用 Blender 精緻版（合計不超過 200 萬面），其餘用 -low 版，手機沒有精緻版', async () => {
+  await loadSceneryModels();
+  const track = TRACKS.find((t) => t.theme.deco === 'neon');
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const per = Object.fromEntries([...STREET_STYLES.map((s) => s.name), ...TOWER_PARTS].map((n) => [n, triangles(n)]));
+  for (const quality of ['high', 'mid', 'low']) {
+    const { scene } = createKartScene(THREE, { track, players: P, quality });
+    const fine = new Map();
+    const far = new Map();
+    let city = null;
+    scene.traverse((o) => {
+      if (o.isInstancedMesh && (o.name === 'streets' || o.name === 'tower-parts')) {
+        const kit = o.userData.kit;
+        (kit.endsWith('-far') ? far : fine).set(kit, o.count);
+      }
+      if (o.isInstancedMesh && o.name === 'city') city = o;
+    });
+    const streets = STREET_STYLES.reduce((n, s) => n + (fine.get(s.name) ?? 0), 0);
+    const faces = [...fine.entries()].reduce((n, [kit, count]) => n + count * per[kit], 0);
+    if (quality === 'low') {
+      assert.equal(fine.size, 0, '手機不該有精緻版');
+    } else {
+      assert.ok(streets > 0 && streets <= FINE_STREET[quality], `${quality} 精緻版街屋 ${streets} 棟`);
+      assert.ok((fine.get('machine') ?? 0) <= FINE_TOWERS[quality], `${quality} 精緻版大樓太多`);
+      assert.ok(faces <= 2_000_000, `${quality} 精緻版合計 ${faces} 面`);
+    }
+    assert.ok(STREET_STYLES.some((s) => far.get(`${s.name}-far`)), `${quality} 沒有 -low 版街屋`);
+    // 立面著色器的窗格邊緣用 smoothstep( r - fw, r + fw )：fw 是 0 時結果未定義（屋頂邊緣一排 NaN 黑點），要有下限
+    const facade = fs.readFileSync(new URL('../../public/games/kart/city-buildings.js', import.meta.url), 'utf8');
+    assert.match(facade, /vec2 fw = max\( fwidth\( g \), vec2\( 1e-4 \) \);/);
+    // 立面著色器從 base 往上算樓層：量體底部低於 base 又不是店面那一段，算出來是 NaN（畫面黑塊）
+    const style2 = city.geometry.attributes.aFacade2;
+    const m = new THREE.Matrix4();
+    const at = new THREE.Vector3();
+    for (let i = 0; i < city.count; i++) {
+      city.getMatrixAt(i, m);
+      at.setFromMatrixPosition(m);
+      const [shop, base] = [style2.getY(i), style2.getZ(i)];
+      assert.ok(at.y - base > -0.01 || shop > base - at.y, `第 ${i} 個量體底部 ${at.y} 低於 base ${base}`);
+    }
   }
 });

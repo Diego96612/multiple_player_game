@@ -5,7 +5,8 @@ import { paint, pick, signTexture } from './parts.js';
 import { ADS, LONG, UPRIGHT } from './sign-text.js';
 import { STROKES } from './strokes-data.js';
 import { sceneryKit } from './scenery-models.js';
-import { object } from './kit.js';
+import { object, place } from './kit.js';
+import { HOUSE_LOOKS, installHouseMaterials } from './house-materials.js';
 import { GRID, Mesher, NIGHT, dusk, surface, toWorld } from './streets.js';
 
 const C = Math.cos(GRID.angle);
@@ -75,7 +76,8 @@ const FRAG = `
       if ( shop ) g = vec2( vFacS.x / vFacS.y * max( 1.0, floor( nb * 0.5 + 0.5 ) ), y / vFacB.y );
       vec2 cell = floor( g );
       vec2 f = fract( g );
-      vec2 fw = fwidth( g );
+      // 導數為 0 時 smoothstep 的兩個邊界相同，結果未定義（會出 NaN，屋頂邊緣一排黑點，濕路面倒影再拉成黑直條）
+      vec2 fw = max( fwidth( g ), vec2( 1e-4 ) );
       float faceId = dot( floor( N.xz * 1.5 + 2.0 ), vec2( 1.0, 5.0 ) );
       float seed = vFacA.w * 97.0 + faceId * 13.0;
       float h1 = facHash( vec3( cell, seed ) );
@@ -548,6 +550,12 @@ export class Site {
     this.laundry = [];
     this.tanks = [];
     this.grilles = [];
+    // Blender 街屋：{x, y, h, rot, sx, name, color}；有 -low 模型才換（精緻版只給離路最近的幾棟）
+    this.streets = [];
+    this.streetKit = sceneryKit(THREE, 'street0-low') !== null;
+    // 大樓低樓層與屋頂邊緣的模組：{x, y, h, rot, sx?, sy?, name, tower, d, color}
+    this.towerParts = [];
+    this.towerKit = sceneryKit(THREE, 'tbay-low') !== null;
     this.beacons = [];
     this.pools = [];
     this.cars = [];
@@ -814,7 +822,12 @@ function residential(site, lot, fine) {
   const shop = lot.faces?.some(Boolean) && rand(id, 5) < 0.75 ? 34 : 0;
   site.mass(mid(u0, u1), mid(v0, v1), u1 - u0, v1 - v0, 0, h, 'box', FACE.homes, { floor, bay, seed: rand(id, 6), lit: 0.45 + rand(id, 7) * 0.25, shop, base: shop ? shop - floor : 0, tint: 3, color });
   const r = [u0, u1, v0, v1];
-  rooftop(site, r, h, id, false);
+  // 細部範圍內、模型檔載得到時，低樓層套上 Blender 的柱、樓板線、內縮窗，屋頂邊緣是女兒牆與轉角、屋頂放機房
+  const podium = fine && site.towerKit && site.ctx.q.crowd === 1;   // 手機不加，省面數
+  if (podium) {
+    const [x, z] = toWorld(mid(u0, u1) + (rand(id, 31) - 0.5) * (u1 - u0) * 0.3, mid(v0, v1) + (rand(id, 32) - 0.5) * (v1 - v0) * 0.3);
+    site.towerParts.push({ x, y: z, h, rot: -GRID.angle + (rand(id, 33) < 0.5 ? 0 : Math.PI), name: 'machine', tower: id, d: lot.dist, color });
+  } else rooftop(site, r, h, id, false);
   for (let k = 0; k < 2 + Math.floor(rand(id, 8) * 3); k++) {
     const [x, z] = toWorld(lerp(u0 + 12, u1 - 12, rand(id * 3 + k, 9)), lerp(v0 + 12, v1 - 12, rand(id * 3 + k, 10)));
     site.tanks.push({ x, z, y: h, rot: rand(k, 11) * 3 });
@@ -827,12 +840,36 @@ function residential(site, lot, fine) {
   const faces = [[u1 - u0, u0, (a) => [a, v0], [0, -1], lot.faces?.[2]], [u1 - u0, u0, (a) => [a, v1], [0, 1], lot.faces?.[3]], [v1 - v0, v0, (a) => [u0, a], [-1, 0], lot.faces?.[0]], [v1 - v0, v0, (a) => [u1, a], [1, 0], lot.faces?.[1]]];
   const any = faces.some((f) => f[4]);
   const lift = shop ? shop - floor : 0;
+  // 低樓層（一樓加二樓）的高度：這段的陽台、冷氣、鐵窗由模組取代
+  const low = podium ? (shop ? shop + floor : floor * 2) : 0;
+  if (podium) {
+    const levels = shop ? [['tshop', 0], ['tbay', shop]] : [['tbay', 0], ['tbay', floor]];
+    faces.forEach(([span, from, at, out], fi) => {
+      const n = Math.max(1, Math.round(span / bay));
+      const w = span / n;
+      const rot = Math.atan2(out[0] * C - out[1] * S, out[0] * S + out[1] * C);
+      for (let c = 0; c < n; c++) {
+        const [x, z] = toWorld(...at(from + (c + 0.5) * w));
+        for (const [name, y] of levels) {
+          const kind = name === 'tbay' && rand(id * 977 + fi * 131 + c, 34) < 0.3 ? 'tbalc' : name;
+          site.towerParts.push({ x, y: z, h: y, rot, sx: w / TOWER_BAY, name: kind, tower: id, d: lot.dist, color });
+        }
+        site.towerParts.push({ x, y: z, h, rot, sx: w / TOWER_BAY, name: 'tparapet', tower: id, d: lot.dist, color });
+      }
+    });
+    for (const [u, v] of [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]) {
+      const [x, z] = toWorld(u, v);
+      site.towerParts.push({ x, y: z, h: 0, rot: -GRID.angle, sy: low / 64, name: 'tcorner', tower: id, d: lot.dist, color });
+      site.towerParts.push({ x, y: z, h, rot: -GRID.angle, name: 'troof', tower: id, d: lot.dist, color });
+    }
+  }
   faces.forEach(([span, from, at, out, street], fi) => {
     const front = any ? street : fi < 2;
     const n = Math.max(1, Math.round(span / bay));
     const w = span / n;
     const rot = Math.atan2(out[0] * C - out[1] * S, out[0] * S + out[1] * C);
     for (let f = 1; f < floors && lift + (f + 1) * floor < h; f++) {
+      if (lift + f * floor < low) continue;
       for (let c = 0; c < n; c++) {
         const [x, z] = toWorld(...at(from + (c + 0.5) * w));
         const y = lift + f * floor;
@@ -845,6 +882,33 @@ function residential(site, lot, fine) {
       }
     }
   });
+}
+
+/**
+ * Blender 做的台灣街屋（tools/blender/cityfront.py 的 street0～3）：名稱、總樓層數。
+ * 模型原點在正面（二樓以上的外牆面）地面中央、+z 朝街，寬 STREET_W、深 STREET_D，一樓 36、樓上每層 30，
+ * 和程式版街屋的尺寸一樣，招牌照舊掛。樓層數 3～7 對到最接近的一款（7 層用 6 層那款）。
+ */
+export const STREET_STYLES = Object.freeze([
+  { name: 'street1', floors: 3 }, { name: 'street0', floors: 4 }, { name: 'street2', floors: 5 }, { name: 'street3', floors: 6 },
+]);
+export const STREET_W = 46;
+export const STREET_D = 60;
+/** 離賽道最近、用精緻版（每棟上限 24,000 面）的街屋棟數；其餘在細部範圍內的用 -low 版（500～900 面），更遠的維持程式畫的盒子 */
+export const FINE_STREET = Object.freeze({ high: 48, mid: 20 });
+/** 大樓模組（tools/blender/cityfront.py 的 TOWER_PARTS）的名目開間寬；離賽道最近的幾棟大樓用精緻版模組，其餘用 -low 版 */
+export const TOWER_BAY = 34;
+export const TOWER_PARTS = Object.freeze(['tbay', 'tbalc', 'tshop', 'tcorner', 'tparapet', 'troof', 'machine']);
+export const FINE_TOWERS = Object.freeze({ high: 10, mid: 4 });
+/** 每戶磁磚的顏色（乘在照片材質上）：米白、淺灰、淡粉、灰藍、奶油黃，差異不大，才像真的磁磚 */
+const STREET_TINTS = [0xffffff, 0xf2e8d8, 0xe4e8e6, 0xf6e0d4, 0xdfe4ec, 0xeee2c4, 0xd8d2c8];
+
+/** 手機（低畫質）只有離賽道這麼近的街屋換成 -low 模型（約 25 棟），其餘維持程式畫的盒子，整張圖才壓得在 80 萬面以內 */
+const PHONE_STREET_REACH = 250;
+
+/** 這一塊地的街屋要不要換成 Blender 模型：細部範圍內、模型檔載得到（手機只換最近那幾塊地） */
+function streetModels(site, lot, fine) {
+  return fine && site.streetKit && (site.ctx.q.crowd === 1 || lot.dist < PHONE_STREET_REACH);
 }
 
 /** 騎樓街屋：一間間 4～7 層的透天，一樓退縮成騎樓，掛直式和橫式招牌，屋頂加蓋鐵皮 */
@@ -862,37 +926,58 @@ function shophouses(site, lot, fine) {
   const back = front - dir * depth;
   const uv = (a, b) => (alongU ? [a, b] : [b, a]);
   const out = alongU ? [0, dir] : [dir, 0];
-  const n = Math.max(1, Math.round((a1 - a0) / (44 + rand(id, 2) * 14)));
+  const model = streetModels(site, lot, fine);
+  // 換成 Blender 街屋時，開間照模型寬度切（縮放只差一點，磁磚和窗才不會被拉歪）
+  const n = model ? Math.max(1, Math.round((a1 - a0) / STREET_W)) : Math.max(1, Math.round((a1 - a0) / (44 + rand(id, 2) * 14)));
   const cuts = Array.from({ length: n + 1 }, (_, k) => lerp(a0, a1, k / n));
   const arcade = 26;
   const ground = 36;
+  const turn = Math.atan2(out[0] * C - out[1] * S, out[0] * S + out[1] * C);
   for (let k = 0; k < n; k++) {
     const s0 = cuts[k];
     const s1 = cuts[k + 1];
     const w = s1 - s0;
     const uid = id * 37 + k;
-    const floors = 3 + Math.floor(rand(uid, 3) ** 1.3 * 5);
+    let floors = 3 + Math.floor(rand(uid, 3) ** 1.3 * 5);
+    const style = model ? STREET_STYLES.reduce((a, b) => (Math.abs(b.floors - floors) < Math.abs(a.floors - floors) ? b : a)) : null;
+    if (style) floors = style.floors;
     const top = ground + (floors - 1) * 30;
     const color = pick(TILE, rand(uid, 4));
     const bm = mid(front, back);
-    const [cu, cv] = uv(mid(s0, s1), bm);
     const [su, sv] = alongU ? [w, depth] : [depth, w];
-    // 樓上
-    site.mass(cu, cv, su, sv, ground, top - ground, 'box', FACE.homes, { floor: 30, bay: w / 2, seed: rand(uid, 5), lit: 0.4 + rand(uid, 6) * 0.35, base: ground, tint: 3, color });
-    // 一樓店面往內退成騎樓
-    const [gu, gv] = uv(mid(s0, s1), bm - (dir * arcade) / 2);
-    const [gsu, gsv] = alongU ? [w - 1, depth - arcade] : [depth - arcade, w - 1];
-    site.mass(gu, gv, gsu, gsv, 0, ground, 'box', FACE.punched, { floor: ground, bay: w / 2, seed: rand(uid, 7), lit: 0.9, shop: ground, color: 0x6a6660 });
-    if (!fine) continue;
-    // 騎樓柱與天花板燈
-    const [pu, pv] = uv(s0, front - dir * 3);
-    site.concrete.gbox(pu, pv, 0, 5, 5, ground, color);
-    if (k === n - 1) {
-      const [eu, ev] = uv(s1, front - dir * 3);
-      site.concrete.gbox(eu, ev, 0, 5, 5, ground, color);
+    if (style) {
+      // 前面 STREET_D 是 Blender 的街屋（騎樓、店面、樓上立面、頂樓），後面剩下的進深仍是程式畫的量體
+      const [x, z] = toWorld(...uv(mid(s0, s1), front));
+      site.streets.push({ x, y: z, h: 0, rot: turn, sx: w / STREET_W, name: style.name, color: pick(STREET_TINTS, rand(uid, 30)) });
+      const rest = depth - STREET_D;
+      if (rest > 1) {
+        // 和程式版一樣分成一樓與樓上兩段：立面著色器從 base 往上算樓層，牆面低於 base 會算出 NaN（畫面變黑、泛光暈開）
+        const [ru, rv] = uv(mid(s0, s1), back + (dir * rest) / 2);
+        const [du, dv] = alongU ? [w, rest] : [rest, w];
+        site.mass(ru, rv, du, dv, ground, top - ground, 'box', FACE.homes, { floor: 30, bay: w / 2, seed: rand(uid, 5), lit: 0.4 + rand(uid, 6) * 0.35, base: ground, tint: 3, color });
+        site.mass(ru, rv, du, dv, 0, ground, 'box', FACE.punched, { floor: ground, bay: w / 2, seed: rand(uid, 7), lit: 0.9, shop: ground, color: 0x6a6660 });
+      }
+    } else {
+      const [cu, cv] = uv(mid(s0, s1), bm);
+      // 樓上
+      site.mass(cu, cv, su, sv, ground, top - ground, 'box', FACE.homes, { floor: 30, bay: w / 2, seed: rand(uid, 5), lit: 0.4 + rand(uid, 6) * 0.35, base: ground, tint: 3, color });
+      // 一樓店面往內退成騎樓
+      const [gu, gv] = uv(mid(s0, s1), bm - (dir * arcade) / 2);
+      const [gsu, gsv] = alongU ? [w - 1, depth - arcade] : [depth - arcade, w - 1];
+      site.mass(gu, gv, gsu, gsv, 0, ground, 'box', FACE.punched, { floor: ground, bay: w / 2, seed: rand(uid, 7), lit: 0.9, shop: ground, color: 0x6a6660 });
     }
+    if (!fine) continue;
+    // 騎樓柱與天花板燈（Blender 街屋自己有）
     const [lu, lv] = uv(mid(s0, s1), front - (dir * arcade) / 2);
-    site.glow.gbox(lu, lv, ground - 1.2, alongU ? w * 0.5 : 2, alongU ? 2 : w * 0.5, 1, 0xfff2d8, true);
+    if (!style) {
+      const [pu, pv] = uv(s0, front - dir * 3);
+      site.concrete.gbox(pu, pv, 0, 5, 5, ground, color);
+      if (k === n - 1) {
+        const [eu, ev] = uv(s1, front - dir * 3);
+        site.concrete.gbox(eu, ev, 0, 5, 5, ground, color);
+      }
+      site.glow.gbox(lu, lv, ground - 1.2, alongU ? w * 0.5 : 2, alongU ? 2 : w * 0.5, 1, 0xfff2d8, true);
+    }
     const [px, pz] = toWorld(lu, lv);
     site.pools.push({ x: px, z: pz, size: 60, color: 0xffd9a0 });
     // 橫式招牌貼在騎樓上方，直式招牌垂直伸出牆面
@@ -928,6 +1013,8 @@ function shophouses(site, lot, fine) {
         site.sign(bu, bv, ground + 15, ground + 15 + (width * 9) / 48, width, out, longCell(l2), false, { name: longModel(l2), size: [48, 9], back: 0.6 });
       }
     }
+    // Blender 街屋的冷氣、鐵窗、雨遮、加蓋、水塔都做在模型裡
+    if (style) continue;
     // 冷氣、鐵窗外推
     for (let fl = 1; fl < floors; fl++) {
       // 立體招牌的那一段（騎樓上方）不放冷氣，免得擋住招牌
@@ -935,7 +1022,7 @@ function shophouses(site, lot, fine) {
       if (rand(uid * 7 + fl, 12) < 0.55) {
         const [au, av] = uv(lerp(s0, s1, 0.25 + rand(uid + fl, 13) * 0.5), front);
         const [x, z] = toWorld(au, av);
-        site.ac.push({ x, z, y: ground + (fl - 1) * 30 + 3, rot: Math.atan2(out[0] * C - out[1] * S, out[0] * S + out[1] * C), w: 1 });
+        site.ac.push({ x, z, y: ground + (fl - 1) * 30 + 3, rot: turn, w: 1 });
       }
     }
     // 屋頂：鐵皮加蓋或水塔
@@ -1224,6 +1311,90 @@ export function solidSigns(ctx, list) {
 }
 
 /**
+ * 擺 Blender 街屋：離賽道最近的 FINE_STREET 棟用精緻版，其餘用 -low 版；同一款同一種材質合成一個 InstancedMesh，
+ * 寬度照開間沿 x 縮放（模型的 x 是沿街方向）。材質是 house_kit 的照片材質（HOUSE_LOOKS.neon）。
+ * 每棟的 userData.kit 是款式名稱（近的依離路距離排序，第 0 棟最近，截圖工具用 streets:street0 挑得到）
+ * @param {any} ctx
+ * @param {{x:number, y:number, h:number, rot:number, sx:number, name:string, color:number}[]} list
+ */
+export function placeStreets(ctx, list) {
+  const { THREE, q } = ctx;
+  if (!list.length) return [];
+  installHouseMaterials(ctx, HOUSE_LOOKS.neon);
+  const tier = q.detail > 1 ? 'high' : q.crowd === 1 ? 'mid' : null;
+  const [near] = nearestFirst(ctx.track, list.map((p) => ({ ...p, z: p.y })), tier ? FINE_STREET[tier] : 0);
+  const close = new Set(near.map((p) => `${p.x},${p.y}`));
+  const out = [];
+  const m = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const rot = new THREE.Quaternion();
+  const size = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const { name } of STREET_STYLES) {
+    for (const fineOne of [true, false]) {
+      const kit = fineOne ? sceneryKit(THREE, name) ?? sceneryKit(THREE, `${name}-low`) : sceneryKit(THREE, `${name}-low`);
+      const group = list.filter((p) => p.name === name && close.has(`${p.x},${p.y}`) === fineOne)
+        .map((p) => ({ ...p, d: trackDistance(ctx.track, p.x, p.y).d })).sort((a, b) => a.d - b.d);
+      if (!kit || !group.length) continue;
+      for (const mesh of place(ctx, kit, group, { tint: (p) => p.color, accent: () => 0xffffff, name: 'streets' })) {
+        group.forEach((p, i) => {
+          m.compose(pos.set(p.x, p.h, p.y), rot.setFromAxisAngle(up, p.rot), size.set(p.sx, 1, 1));
+          mesh.setMatrixAt(i, m);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.userData.kit = fineOne ? name : `${name}-far`;
+        out.push(mesh);
+      }
+    }
+  }
+  return out;
+}
+
+/** 模組吃大樓本身的牆色（照片材質已經有顏色，所以往白色拉一半，免得乘兩次變得又暗又飽和） */
+function towerTint(color = 0xffffff) {
+  const k = 0.5;
+  return [16, 8, 0].reduce((sum, s) => sum + (Math.round(((color >> s) & 255) * (1 - k) + 255 * k) << s), 0);
+}
+
+/**
+ * 擺大樓模組：離賽道最近的 FINE_TOWERS 棟大樓用精緻版，其餘用 -low 版；同名同版本合成一個 InstancedMesh，
+ * 開間寬度沿 x 縮放（sx）、轉角柱照低樓層高度沿 y 縮放（sy）。
+ * @param {any} ctx
+ * @param {{x:number, y:number, h:number, rot:number, sx?:number, sy?:number, name:string, tower:number, d:number, color?:number}[]} list
+ */
+export function placeTowerParts(ctx, list) {
+  const { THREE, q } = ctx;
+  if (!list.length) return [];
+  installHouseMaterials(ctx, HOUSE_LOOKS.neon);
+  const tier = q.detail > 1 ? 'high' : q.crowd === 1 ? 'mid' : null;
+  const towers = [...new Map(list.map((p) => [p.tower, p.d])).entries()].sort((a, b) => a[1] - b[1]);
+  const fineIds = new Set(towers.slice(0, tier ? FINE_TOWERS[tier] : 0).map(([id]) => id));
+  const out = [];
+  const m = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const rot = new THREE.Quaternion();
+  const size = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const name of TOWER_PARTS) {
+    for (const fineOne of [true, false]) {
+      const kit = fineOne ? sceneryKit(THREE, name) ?? sceneryKit(THREE, `${name}-low`) : sceneryKit(THREE, `${name}-low`);
+      const group = list.filter((p) => p.name === name && fineIds.has(p.tower) === fineOne).sort((a, b) => a.d - b.d);
+      if (!kit || !group.length) continue;
+      for (const mesh of place(ctx, kit, group, { tint: (p) => towerTint(p.color), accent: () => 0xffffff, name: 'tower-parts' })) {
+        group.forEach((p, i) => {
+          m.compose(pos.set(p.x, p.h, p.y), rot.setFromAxisAngle(up, p.rot), size.set(p.sx ?? 1, p.sy ?? 1, 1));
+          mesh.setMatrixAt(i, m);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.userData.kit = fineOne ? name : `${name}-far`;
+        out.push(mesh);
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * 蓋整座城的建築
  * @param {any} ctx scenery 的 ctx
  * @param {ReturnType<import('./streets.js').cityPlan>} plan
@@ -1240,6 +1411,9 @@ export function buildBuildings(ctx, plan, more) {
   }
   site.near = false;
   more?.(site);
+
+  placeStreets(ctx, site.streets);
+  placeTowerParts(ctx, site.towerParts);
 
   // 量體：每種形狀一個 InstancedMesh，共用立面材質
   const facade = facadeMaterial(ctx);

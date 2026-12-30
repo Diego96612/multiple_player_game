@@ -105,7 +105,11 @@ const SSR = `
         }
         uv = toUv( b );
         float edge = smoothstep( 0.0, 0.1, min( min( uv.x, 1.0 - uv.x ), min( uv.y, 1.0 - uv.y ) ) );
-        return vec4( texture2D( tColor, uv ).rgb, edge * ( 1.0 - float( i ) / uSteps * 0.5 ) );
+        vec3 col = texture2D( tColor, uv ).rgb;
+        // 取到無效的像素（NaN、負值，例如某個材質算壞的點）就當作沒找到，
+        // 不然垂直模糊會把它拉成一整排黑色直條
+        if ( !( col.r >= 0.0 && col.g >= 0.0 && col.b >= 0.0 && col.r < 65000.0 && col.g < 65000.0 && col.b < 65000.0 ) ) return vec4( 0.0 );
+        return vec4( col, edge * ( 1.0 - float( i ) / uSteps * 0.5 ) );
       }
     }
     return vec4( 0.0 );
