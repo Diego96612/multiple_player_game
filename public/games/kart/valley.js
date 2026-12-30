@@ -7,6 +7,7 @@ import { material } from './materials.js';
 import { object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
 import { buildValleyScape } from './valley-scape.js';
+import { HOUSE_LOOKS, installHouseMaterials } from './house-materials.js';
 
 const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 
@@ -20,12 +21,12 @@ function put(ctx, geo, mat, name, shadow = true) {
   return m;
 }
 
-/** Blender 建好的模組（tools/blender/valley.py）；手機、低畫質或沒載到時回傳 null，呼叫端改用程式版 */
+/** Blender 建好的模組（tools/blender/valley.py）：高畫質用精緻版，其餘用 -low 版；沒載到時回傳 null，呼叫端改用程式版 */
 function models(ctx, names) {
-  if (ctx.q.crowd !== 1) return null;
+  const suffix = ctx.q.crowd === 1 ? '' : '-low';
   const out = {};
   for (const name of names) {
-    out[name] = sceneryKit(ctx.THREE, name);
+    out[name] = sceneryKit(ctx.THREE, name + suffix);
     if (!out[name]) return null;
   }
   return out;
@@ -60,7 +61,8 @@ const PORTAL = -30;
 // 終點原本在 [330, 22]，平台一角會插進坡面，往外移到 [320, 34]（四周地面都比板面低 24 以上）
 const RAIL = [[0, -10], [40, 18], [130, 24], [250, 26], [320, 34]];
 /** 營地各物件的位置（以營地地標為原點） */
-const TENTS = [[-30, -14, 0.4, 0xd9772f], [4, -34, -0.3, 0x3f7a8a], [30, -6, 1.2, 0xc9b23a]];
+// 帆布曬褪、洗舊的顏色：褪色的赭黃、灰藍綠、舊芥末黃（原本是飽和的橘、藍綠、黃，像塑膠）
+const TENTS = [[-30, -14, 0.4, 0xc58a52], [4, -34, -0.3, 0x5f8890], [30, -6, 1.2, 0xb8a85a]];
 const FIRE = [2, 10];
 const BENCHES = [[-14, 16, 0.2], [16, 20, -0.5], [2, 30, 1.4]];
 const CANOES = [[-40, -80, 0.3], [-24, -86, 0.5]];
@@ -413,7 +415,7 @@ function footbridgeModels(ctx, kits, path, yaw, ha, hb, sag) {
   const line = (p, q, r) => {
     const dir = q.clone().sub(p);
     const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()));
-    rope.push({ geo: new THREE.CylinderGeometry(r, r, dir.length() + r, 5), at: p.clone().add(q).multiplyScalar(0.5).toArray(), rot: [e.x, e.y, e.z], color: 0xb8a078 });
+    rope.push({ geo: new THREE.CylinderGeometry(r, r, dir.length() + r, 8), at: p.clone().add(q).multiplyScalar(0.5).toArray(), rot: [e.x, e.y, e.z], color: 0xb8a078 });
   };
   const segs = 28;
   for (const side of [-1, 1]) {
@@ -591,6 +593,7 @@ function buildEagles(ctx) {
 
 export function buildValley(ctx) {
   const { track } = ctx;
+  installHouseMaterials(ctx, HOUSE_LOOKS.valley); // 礦場與營地建築的照片材質（木料、浪板鐵皮、鏽鐵、毛石）
   const marks = trackInfo(track).landmarks;
   const mark = (type) => marks.find((m) => m.type === type);
   waterfall(ctx, [4200, 1810], [4200, 2320], 60);

@@ -29,6 +29,16 @@ export const HOUSE_LOOKS = Object.freeze({
     roof: { slot: 'rooftile', size: 24, tint: [2.0, 2.7, 4.6], bump: 1.6 },
     timber: { slot: 'woodplank', size: 26, tint: [1.0, 0.96, 0.9], bump: 1.2 },
   },
+  // 裂谷礦場與營地（tools/blender/valley.py）：材質鍵借用現有的幾個，不另外加新種類：
+  // paint＝原木樹皮、timber＝鋸過的灰化舊木、roof＝波浪鐵皮、iron＝生鏽鐵件、ashlar＝毛石與碎石；
+  // 頂點色都是接近中性的淺色加色差，顏色由照片決定，tint 只做整體微調
+  valley: {
+    paint: { slot: 'pinebark', size: 20, tint: [2.5, 2.2, 1.85], bump: 1.4 },
+    timber: { slot: 'woodplank', size: 28, tint: [1.3, 1.17, 1.0], bump: 1.4 },
+    roof: { slot: 'corrugated', size: 30, tint: [1.9, 1.85, 1.75], bump: 1.0 },
+    iron: { slot: 'rustmetal', size: 20, tint: [0.78, 0.66, 0.58], bump: 1.2 },
+    ashlar: { slot: 'stonewall', size: 24, tint: [1.15, 1.12, 1.08], bump: 1.6 },
+  },
   // 森林：頂點色是接近中性的淺色加色差，顏色由照片決定
   trees: {
     // 圓木與梁柱：風化木板的木紋沿著長度走（三向投影，橫放的圓木紋路也是橫的），偏暖褐

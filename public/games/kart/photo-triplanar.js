@@ -109,8 +109,9 @@ const TRIPLANAR_BLEND = `
   // 轉過頭、背對鏡頭的法線拉回來，不然邊緣會亮成一條白線
   vec3 triEye = normalize( cameraPosition - vWorldPos );
   triNor = normalize( triNor + triEye * max( 0.0, 0.12 - dot( triNor, triEye ) ) );
-  // 凹縫裡和縫的陡邊照不到天空，不反光（坡度最大 0.6，夾角餘弦約 0.86）
-  float triCavity = smoothstep( 0.1, 0.55, triH ) * smoothstep( 0.86, 0.96, dot( triNor, triN ) );
+  // 凹縫裡和縫的陡邊照不到天空，不反光（坡度最大 0.6，夾角餘弦約 0.86）；
+  // 其餘的反光也壓到三成：木頭、磚、抹灰本來就不亮，粗木紋逐點明暗差太多會變成一粒粒黑白點
+  float triCavity = 0.3 * smoothstep( 0.1, 0.55, triH ) * smoothstep( 0.8, 1.0, dot( triNor, triN ) );
 `;
 
 /**

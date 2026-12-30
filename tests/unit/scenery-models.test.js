@@ -146,22 +146,29 @@ test('裂谷峭壁的模組都載得到，沿路複製的模組面數有節制�
   }
 });
 
-test('裂谷峭壁高畫質用 Blender 模組，低畫質仍用程式版，兩種都不丟錯', async () => {
+test('裂谷峭壁高、低畫質都用 Blender 模組（低畫質是 -low 版，面數少很多），兩種都不丟錯', async () => {
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'valley');
   assert.ok(track);
-  const names = (quality) => {
+  const build = (quality) => {
     const { scene } = createKartScene(THREE, { track, players: P, quality });
-    const out = new Set();
-    scene.traverse((o) => out.add(o.name));
+    const out = new Map();
+    scene.traverse((o) => {
+      if (o.name) out.set(o.name, out.get(o.name) ?? 0);
+      if (!o.geometry) return;
+      // 單獨擺的建築是一個群組（名稱在群組上、網格沒有名稱），大量複製的是有名稱的實例網格
+      const key = o.name || o.parent?.name;
+      const tri = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      if (key) out.set(key, (out.get(key) ?? 0) + tri);
+    });
     return out;
   };
-  const high = names('high');
+  const high = build('high');
   for (const name of ['mine-portal', 'tipple', 'headframe', 'rails', 'trestle', 'ore-carts', 'camp', 'canoes', 'campfire', 'footbridge', 'footbridge-planks', 'footbridge-ropes', 'rock-arch', 'waterfall', 'eagles']) assert.ok(high.has(name), `高畫質少了 ${name}`);
-  const low = names('low');
-  assert.ok(!low.has('mine-portal') && !low.has('headframe'));
-  for (const name of ['trestle', 'rails', 'camp', 'footbridge', 'rock-arch', 'campfire']) assert.ok(low.has(name), `低畫質少了 ${name}`);
+  const low = build('low');
+  for (const name of ['mine-portal', 'headframe', 'trestle', 'rails', 'camp', 'footbridge', 'rock-arch', 'campfire']) assert.ok(low.has(name), `低畫質少了 ${name}`);
+  assert.ok(low.get('mine-portal') < high.get('mine-portal') / 5, '低畫質的坑口要用 -low 版');
 });
 
 test('裂谷峭壁的草木避讓：鐵軌、營火、吊橋頭在範圍內，其他賽道一律不避讓', async () => {
