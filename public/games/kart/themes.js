@@ -142,7 +142,7 @@ function builtKit(THREE, fine, name, make) {
 export function buildBay(ctx) {
   const { THREE, track, q, group, put, tick, mood } = ctx;
   const fine = q.crowd === 1;
-  const marks = trackInfo(track).landmarks;
+  const { half, landmarks: marks } = trackInfo(track);
   const paintMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const built = (name, make) => builtKit(THREE, fine, name, make);
   // house_kit 做的房子：牆、石作、陶瓦、木頭換照片材質，玻璃會反射（見 house-materials.js）
@@ -177,7 +177,7 @@ export function buildBay(ctx) {
   place(ctx, built('parasol', () => parasolKit(THREE)), beach, { tint: (_, i) => cloth[i % cloth.length], accent: () => 0xf6f1e4, name: 'parasols' });
 
   // 海灘木造商店
-  const shops = plots(track, { seed: 630, count: 6000, clear: 58, gap: 62, max: fine ? 24 : 12, test: (p) => p.y > 2080 && p.d < 170 && p.s < -80 })
+  const shops = plots(track, { seed: 630, count: 6000, clear: 58, gap: 62, max: fine ? 24 : 12, test: (p) => p.y > 2080 && p.d < half + 68 && p.s < -80 })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 1, rot: facing(track, p), size: 1.05 }));
   const shopPaint = { tint: (p) => pick([0xf1ede2, 0xbfe3e6, 0xf3dd9a, 0xf6c6b4], p.k), accent: (p) => pick([0x3f6f86, 0xb4552f, 0x4a7a5a, 0xc2833a], p.k), name: 'shops' };
   const shopKits = houseKits(THREE, fine, 'shop', (keen) => beachShopKit(THREE, { fine: keen }));
@@ -455,7 +455,7 @@ export function buildForest(ctx) {
   tick.push((t) => mills.forEach((m, i) => { m.wheel.rotation.z = -t * 0.7 + i; }));
 
   // 花田
-  const blooms = scatter(track, { seed: 670, count: 20800, clear: 31, test: (p) => p.d < 240 }).slice(0, fine ? 2600 : 1000)
+  const blooms = scatter(track, { seed: 670, count: 20800, clear: 31, test: (p) => p.d < half + 152 }).slice(0, fine ? 2600 : 1000)
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 0.3, size: 1.5 + p.k * 1.3, rot: p.k * 6 }));
   const petals = Array.from({ length: 5 }, (_, i) => ({ geo: new THREE.CircleGeometry(0.42, 4).rotateX(-Math.PI / 2 + 0.25), at: [Math.sin((i / 5) * Math.PI * 2) * 0.42, 1.95, Math.cos((i / 5) * Math.PI * 2) * 0.42], rot: [0, (i / 5) * Math.PI * 2, 0], color: 0xffffff }));
   const flower = model.mergeParts(THREE, [
@@ -592,7 +592,7 @@ export function buildLantern(ctx) {
   }
 
   // 沿路的老街房屋：紅磚老屋、灰瓦白牆茶樓、山腳窄高街屋
-  const lots = plots(track, { seed: 850, count: 10400, clear: 58, gap: 78, max: fine ? 220 : 70, box: [-240, -240, WORLD.w + 240, WORLD.h + 240], test: (p) => p.d < 240 && !pts[p.index].wall })
+  const lots = plots(track, { seed: 850, count: 10400, clear: 58, gap: 78, max: fine ? 220 : 70, box: [-240, -240, WORLD.w + 240, WORLD.h + 240], test: (p) => p.d < half + 147 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.93 + p.k * 0.17 }));
   // 程式拼的備用版（模型檔載不到時）的主色
   const palettes = [[0x9a5440, 0x8a4a38, 0xa65e46, 0x7c4234], [0xe4d8bc, 0xd8ccae, 0xd2c6b0, 0xdcd0b6], [0xd4c9b0, 0xb4bea8, 0xc8bca2, 0xc2c2b2]];

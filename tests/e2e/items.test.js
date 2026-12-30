@@ -1,4 +1,4 @@
-// 端對端測試：比賽前的道具說明頁（主畫面六張卡片、四種解析度不溢出、圖載不到的退回、手機清單）
+// 端對端測試：比賽前的道具說明頁（主畫面每種道具一張卡片、四種解析度不溢出、圖載不到的退回、手機清單）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { devices, goTo, setupParty } from './helpers.js';
@@ -32,7 +32,7 @@ test('步驟列多了「道具」，順序在地圖和角色與配備之間', as
   await screen.context().close();
 });
 
-test('主畫面六張卡片：內容來自 ITEMS 和 CONFIG，圖載不到時退回像素圖示', async () => {
+test('主畫面每種道具一張卡片：內容來自 ITEMS 和 CONFIG，圖載不到時退回像素圖示', async () => {
   const { screen, phone } = await setup(undefined, noArt);
   const cards = await screen.$$eval('.item-list article', (a) => a.map((x) => ({ id: x.dataset.item, name: x.querySelector('strong').textContent, desc: x.querySelector('small').textContent, ico: !!x.querySelector('.item-art .ico[data-ico]'), img: !!x.querySelector('.item-art img') })));
   assert.deepEqual(cards.map((c) => c.id), ITEM_IDS);
@@ -50,10 +50,10 @@ test('主畫面六張卡片：內容來自 ITEMS 和 CONFIG，圖載不到時退
   assert.deepEqual(rules.map((r) => r[0]), Object.keys(RULES));
   for (const [id, text] of rules) assert.equal(text, describe(RULES[id].desc, CONFIG));
   assert.ok(rules[0][1].includes('0.75%') && rules[1][1].includes(`${CONFIG.spinTime} 秒`));
-  // 三欄兩列
+  // 排成兩列（七、八種道具四欄，六種以內三欄）
   const rows = await screen.$$eval('.item-list article', (a) => [...new Set(a.map((x) => Math.round(x.getBoundingClientRect().top)))].length);
   const cols = await screen.$$eval('.item-list article', (a) => [...new Set(a.map((x) => Math.round(x.getBoundingClientRect().left)))].length);
-  assert.deepEqual([cols, rows], [3, 2]);
+  assert.deepEqual([cols, rows], [Math.ceil(ITEM_IDS.length / 2), 2]);
   await phone.context().close();
   await screen.context().close();
 });
@@ -61,7 +61,7 @@ test('主畫面六張卡片：內容來自 ITEMS 和 CONFIG，圖載不到時退
 test('圖載得到時顯示圖，不顯示像素圖示', async () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
   const { screen, phone } = await setup(undefined, (page) => page.route('**/item-art/*.png', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png })));
-  await screen.waitForFunction(() => [...document.querySelectorAll('.item-list .item-art img')].length === 6 && [...document.querySelectorAll('.item-art img')].every((i) => i.naturalWidth > 0));
+  await screen.waitForFunction((n) => [...document.querySelectorAll('.item-list .item-art img')].length === n && [...document.querySelectorAll('.item-art img')].every((i) => i.naturalWidth > 0), ITEM_IDS.length);
   assert.equal(await screen.locator('.item-list .item-art .ico').count(), 0);
   await phone.context().close();
   await screen.context().close();
@@ -109,7 +109,7 @@ test('四種常見解析度：不用捲動、不溢出、卡片不重疊', async
   }
 });
 
-test('手機：隊長有上一步、下一步，其他人看到等待提示，都能捲動看六種道具', async () => {
+test('手機：隊長有上一步、下一步，其他人看到等待提示，都能捲動看全部道具', async () => {
   const screen = await party.openScreen();
   const url = await party.scanQr(screen);
   const leader = await party.openPhone(url, '隊長', 'Pixel 7', noArt);
@@ -120,9 +120,9 @@ test('手機：隊長有上一步、下一步，其他人看到等待提示，�
   for (const phone of [leader, other]) {
     await phone.waitForFunction(() => window.__pad.lobby?.step === 'items');
     const rows = await phone.$$eval('#itemRef .ref-row', (a) => a.map((x) => [x.dataset.item, x.querySelector('strong').textContent, x.querySelector('small').textContent]));
-    assert.deepEqual(rows.slice(0, 6).map((r) => r[0]), ITEM_IDS);
-    assert.equal(rows.length, 6 + Object.keys(RULES).length);
-    for (const [id, name, desc] of rows.slice(0, 6)) {
+    assert.deepEqual(rows.slice(0, ITEM_IDS.length).map((r) => r[0]), ITEM_IDS);
+    assert.equal(rows.length, ITEM_IDS.length + Object.keys(RULES).length);
+    for (const [id, name, desc] of rows.slice(0, ITEM_IDS.length)) {
       assert.equal(name, ITEMS[id].name);
       assert.equal(desc, describe(ITEMS[id].desc, CONFIG));
     }

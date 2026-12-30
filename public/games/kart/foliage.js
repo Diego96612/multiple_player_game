@@ -329,6 +329,9 @@ function buildUndergrowth(ctx) {
   buildRocks(ctx);
 }
 
+/** 石頭模型（rockModel）最遠的角離中心多遠 */
+const ROCK_REACH = 23;
+
 /** 石頭：脊狀雜訊雕出稜角的大石頭，周圍散著幾顆小的，半埋在土裡 */
 function buildRocks(ctx) {
   const { THREE, track, group } = ctx;
@@ -353,10 +356,13 @@ function buildRocks(ctx) {
       }
     }
   });
+  // 大石頭半徑可以到 60，照每顆自己的大小留空，才不會壓在護欄上
+  const { half } = trackInfo(track);
+  const free = list.filter((p) => trackDistance(track, p.x, p.y).d - half - SHOULDER > ROCK_REACH * p.size * p.wide);
   const tones = deco === 'valley' ? [0xc98a64, 0xb87654, 0xd49a70, 0xa8694a] : deco === 'water' ? [0x968c7e, 0x80766a, 0xa89e90] : deco === 'lantern' ? [0x9a958a, 0x8a867c, 0xa9a396] : [0x9a958a, 0x847f76, 0xaaa496];
   const mat = material(ctx, 'rock');
   for (let v = 0; v < 3; v++) {
-    const part = list.filter((_, i) => i % 3 === v);
+    const part = free.filter((_, i) => i % 3 === v);
     group.add(instances(THREE, k.geo(`rock${v}`, () => plant.rockModel(THREE, v, k.tier)), mat, part, { color: (p) => pick(tones, p.k), name: 'rocks' }));
   }
 }
@@ -479,7 +485,8 @@ export function streetTrees(ctx, list) {
   // 夜裡只有月光和天光，單靠顏色會整棵變黑影，所以另外給葉子一點自發光，當作街燈的回光
   const tones = ctx.neon ? [0x93ad66, 0x86a05c, 0xa3bb78] : [0x6fa23f, 0x5f9a3a, 0x7fae46];
   // 賽道邊的用完整模型，遠一點的用簡化模型
-  const near = (t) => k.tier > 1 && trackDistance(ctx.track, t.x, t.y).d < 200;
+  const reach = trackInfo(ctx.track).half + 104;
+  const near = (t) => k.tier > 1 && trackDistance(ctx.track, t.x, t.y).d < reach;
   for (let v = 0; v < 6; v++) {
     const lod = v < 3 ? 0 : 1;
     const part = list.filter((t, i) => i % 3 === v % 3 && near(t) === !lod).map((t, i) => ({ ...t, rot: rand(i + v * 99, 900) * 6.28, size: (t.size ?? 50) / 100, k: rand(i + v * 99, 901) }));

@@ -68,14 +68,16 @@ export function landmarkSites(track) {
 export function lodgeSites(track, max) {
   // 離地標建築（三棟木屋、樹屋）的佔地至少再留一棟木屋的半徑，不重疊
   const big = landmarkSites(track);
-  return plots(track, { seed: 640, count: 3600, clear: 70, gap: 150, max, test: (p) => p.d < 320 && !insideBuilding(big, { x: p.x, y: p.y, r: 46 * (0.9 + p.k * 0.2) + 30 }) })
+  const { half } = trackInfo(track);
+  return plots(track, { seed: 640, count: 3600, clear: 70, gap: 150, max, test: (p) => p.d < half + 232 && !insideBuilding(big, { x: p.x, y: p.y, r: 46 * (0.9 + p.k * 0.2) + 30 }) })
     .map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 2, rot: facing(track, p), size: 0.9 + p.k * 0.2, style: i % 2 ? 2 : 0 }));
 }
 
 /** 水車磨坊：靠近水邊，朝水面；turn 是模型的轉角（水車在模型的 +x 側） */
 export function millSites(track, max) {
   const big = landmarkSites(track);
-  const spots = scatter(track, { seed: 680, count: 16000, clear: 100, dry: 20, test: (p) => p.s > -124 && p.s < -60 && p.d < 400 && !insideBuilding(big, { x: p.x, y: p.y, r: 70 + 30 }) });
+  const { half } = trackInfo(track);
+  const spots = scatter(track, { seed: 680, count: 16000, clear: 100, dry: 20, test: (p) => p.s > -124 && p.s < -60 && p.d < half + 312 && !insideBuilding(big, { x: p.x, y: p.y, r: 70 + 30 }) });
   const mills = [];
   for (const p of spots) {
     if (mills.length >= max) break;
@@ -102,7 +104,7 @@ export const PODIUM_SITES = Object.freeze({
 });
 
 /** 頒獎台要留空的半徑：圓台 60，再加上樹冠的餘裕（樹冠實際伸出去約是樹半徑 r 的 3.5 倍，最大約 90） */
-const PODIUM_CLEAR = 150;
+export const PODIUM_CLEAR = 150;
 
 /**
  * 森林裡所有要留空地的建築：{ x, y, r, front }。r 是建築外緣半徑，front 是正面朝向（弧度，+z 為 0）或 null。

@@ -220,8 +220,9 @@ def gate_lantern(foot):
     brackets(-foot, -74, 130)
     brackets(74, foot, 130)
     roof_tier(0, 141, 78, 22, 14)
+    # 側簷：內緣塞在中央主簷底下（離中心 71）、外緣蓋過柱子（foot + 22），路加寬時是簷拉長，不會和主簷分開
     for s in (-1, 1):
-        roof_tier(s * (foot - 18), 137, 40, 18, 10)
+        roof_tier(s * (foot + 93) / 2, 137, (foot - 49) / 2, 18, 10)
     lathe("painted", 0xd8a83c, [(0.3, 0), (4.6, 4), (2.2, 7), (3, 10), (0.2, 14)], (0, 157, 0), 12)
     for z in (-52, -30, 30, 52):
         lantern(0, 87, z, 0.55)

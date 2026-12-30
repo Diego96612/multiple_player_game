@@ -26,6 +26,8 @@ const sRGB = (THREE, [r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b 
 
 /** 照片柏油模式下，程式畫的路面貼圖用這個中灰當底色，著色器再除掉它，只留修補、胎痕、油漬的明暗 */
 const ROAD_BASE = 108;
+/** 路面貼圖沿著前進方向一張蓋多長（世界單位）；橫向蓋滿整個路寬，標線、裂縫、修補塊的大小照這個長度算，路再寬也不會被拉大 */
+const ROAD_TILE = 190;
 const TAU = Math.PI * 2;
 
 /**
@@ -40,7 +42,7 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
   const uniforms = {
     uRoadCol: { value: photo.col },
     uRoadNrh: { value: photo.nrh },
-    uRoadScale: { value: track.width / recipe.size },
+    uRoadScale: { value: new THREE.Vector2(track.width / recipe.size, ROAD_TILE / recipe.size) },
     uRoadTint: { value: new THREE.Vector3(...recipe.tint) },
     uRoadBase: { value: base },
     uRoadRough: { value: recipe.rough ?? 1 },
@@ -69,7 +71,8 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uRoadCol, uRoadNrh;
-        uniform float uRoadScale, uRoadBase, uRoadRough, uRoadRelief;
+        uniform vec2 uRoadScale;
+        uniform float uRoadBase, uRoadRough, uRoadRelief;
         uniform vec3 uRoadTint;
         varying vec3 vRoadWorld;
         float roadPool;
@@ -209,20 +212,21 @@ function dataTexture(THREE, data, size, aniso, srgb) {
 }
 
 /**
- * 路面貼圖：u 橫跨整條路、v 沿著前進方向，一張圖蓋一個路寬見方。
+ * 路面貼圖：u 橫跨整條路、v 沿著前進方向，一張圖橫向蓋一個路寬、縱向蓋 ROAD_TILE。
+ * span 是路寬除以 ROAD_TILE：橫向的寬度、距離都乘上它換成和縱向一樣的單位，花紋才不會被橫向拉寬。
  * 柏油顆粒、細裂縫、裂縫封填線、小塊的修補、常走的兩條線、油漬、煞車胎痕、磨損的標線。
  * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度、B 是標線遮罩
  * photo 為真時底色改成平的中灰，顏色圖只剩「相對明暗」，照片柏油才不會被乘兩次顆粒
  * wet 為真時 data 的 A 通道再畫一張「雨後積水」的遮罩
  */
-function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, photo = false, wet = false) {
+function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null }, pbr, photo = false, wet = false) {
   const col = new Uint8Array(size * size * 4);
   const dat = pbr ? new Uint8Array(size * size * 4) : null;
   // 修補塊：挖補一小塊壞掉的路面而已，所以數量少、面積小，中心落在車道上
   const patches = [0, 1].map((k) => ({
     u: 0.2 + rand(k, 501) * 0.6,
     v: rand(k, 503),
-    hw: 0.028 + rand(k, 502) * 0.03,   // 半寬：約路寬的 6%～12%
+    hw: 0.028 + rand(k, 502) * 0.03,   // 半寬：約 ROAD_TILE 的 6%～12%
     hl: 0.03 + rand(k, 504) * 0.028,   // 半長
     seed: 541 + k * 17,
   }));
@@ -241,7 +245,8 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size;
       const v = (y + 0.5) / size;
-      const old = fbm(u * 6, v * 6, 4, 60, 6);
+      const w = u * span; // 橫向換成和 v 一樣的單位
+      const old = fbm(w * 6, v * 6, 4, 60, 6);
       const grit = rand(y * size + x, 65);
       let t = photo ? ROAD_BASE : 72 + old * 30 + (grit - 0.5) * 30;
       let hgt = 0.5 + (grit - 0.5) * 0.45;
@@ -255,11 +260,11 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
       // 修補塊：挖掉一塊壞路面重鋪，新的瀝青只比舊路面深一點點、表面平一點，
       // 邊界是機具切出來又被雜訊啃過的歪斜輪廓（不是方正的矩形），外圍一圈細細的灌膠接縫
       for (const p of patches) {
-        const a = Math.abs(u - p.u) / p.hw;
+        const a = (Math.abs(u - p.u) * span) / p.hw;
         const b = Math.abs(wrap(v - p.v)) / p.hl;
         const s = Math.max(a, b) * 0.74 + Math.hypot(a, b) * 0.26;  // 近似圓角矩形
         if (s > 1.4) continue;
-        const bound = 1 + (fbm(u * 34, v * 34, 3, p.seed, 34) - 0.5) * 0.52;
+        const bound = 1 + (fbm(w * 34, v * 34, 3, p.seed, 34) - 0.5) * 0.52;
         const inside = smooth(0, 0.08, bound - s);
         t = lerp(t, t * 0.88 + 3, inside);
         hgt = lerp(hgt, 0.5 + (hgt - 0.5) * 0.62, inside);
@@ -271,7 +276,7 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
       }
       // 裂縫封填線：又細又長、歪歪扭扭的灌膠，微微鼓起、比柏油光滑
       for (const s of seals) {
-        const d = Math.abs(fbm(u * s.f * s.wide, v * s.f, 4, s.seed, s.f) - 0.5);
+        const d = Math.abs(fbm(w * s.f * s.wide, v * s.f, 4, s.seed, s.f) - 0.5);
         if (d > s.w) continue;
         const k = smooth(s.w, s.w * 0.35, d) * s.k * (0.55 + old * 0.9);
         t -= 11 * k;
@@ -280,27 +285,27 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
         rough -= (wet ? 0.06 : 0.28) * k;
       }
       // 舊路面上沒封起來的細裂縫
-      if (old > 0.5 && !photo && Math.abs(fbm(u * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
+      if (old > 0.5 && !photo && Math.abs(fbm(w * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
         t -= 26;
         hgt -= 0.45;
       }
       // 路中央的施工縫，灌了亮亮的黑膠
-      if (Math.abs(u - seam) < 0.0042) {
+      if (Math.abs(u - seam) * span < 0.0042) {
         t -= 16;
         rough -= 0.4;
         hgt += 0.08;
       }
       // 常走的兩條線顏色比較深、被輪胎磨得比較光滑
-      const rim = Math.min(u, 1 - u);
-      const lane = Math.min(Math.abs(u - 0.3), Math.abs(u - 0.7));
-      const wear = lane < 0.11 || rim < 0.2 ? fbm(u * 40, v * 4, 2, 71, 4) : 0.5;
+      const rim = Math.min(u, 1 - u) * span;
+      const lane = Math.min(Math.abs(u - 0.3), Math.abs(u - 0.7)) * span;
+      const wear = lane < 0.11 || rim < 0.2 ? fbm(w * 40, v * 4, 2, 71, 4) : 0.5;
       const k = smooth(0.11, 0, lane);
       t -= k * (9 + wear * 16);
       rough -= k * 0.16;
       for (const o of oils) {
-        const r = Math.hypot(u - o.u, wrap(v - o.v)) / o.r;
+        const r = Math.hypot((u - o.u) * span, wrap(v - o.v)) / o.r;
         if (r > 1.6) continue;
-        const k = smooth(1.2, 0.2, r + (fbm(u * 40, v * 40, 2, 515, 40) - 0.5) * 0.9) * 0.6;
+        const k = smooth(1.2, 0.2, r + (fbm(w * 40, v * 40, 2, 515, 40) - 0.5) * 0.9) * 0.6;
         t -= k * 30;
         rough -= k * 0.6;
       }
@@ -310,7 +315,7 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
         const along = dv / s.len;
         const cu = s.u + s.bend * along * along;
         for (const off of [-0.034, 0.034]) {
-          const k = smooth(0.007, 0.001, Math.abs(u - cu - off)) * Math.sin(along * Math.PI) * 0.75;
+          const k = smooth(0.007, 0.001, Math.abs((u - cu) * span - off)) * Math.sin(along * Math.PI) * 0.75;
           t -= k * 26;
           rough -= k * 0.2;
         }
@@ -330,10 +335,10 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
         b += glow[2] * shine;
       }
       // 標線：磨損的地方露出底下的柏油
-      const line = (rim > 0.022 && rim < 0.045 ? 1 : 0) || (Math.abs(u - 0.5) < 0.0095 && v < 0.42 ? 0.92 : 0);
+      const line = (rim > 0.022 && rim < 0.045 ? 1 : 0) || (Math.abs(u - 0.5) * span < 0.0095 && v < 0.42 ? 0.92 : 0);
       let lineMask = 0;
       if (line) {
-        const k = line * (0.62 + smooth(0.3, 0.55, fbm(u * 60, v * 60, 2, 73, 60)) * 0.34);
+        const k = line * (0.62 + smooth(0.3, 0.55, fbm(w * 60, v * 60, 2, 73, 60)) * 0.34);
         lineMask = k;
         const c = rim < 0.05 ? edge : center;
         r = lerp(r, c[0], k);
@@ -346,12 +351,12 @@ function roadMaps(THREE, size, aniso, { edge, center, tint, glow = null }, pbr, 
       // u 方向用雜訊把波打彎，窪的形狀才不會變成一條條直紋。路緣與標線上不積水
       let pool = 0;
       if (wet) {
-        const bendA = fbm(u * 9, 0.31, 3, 83, 9);
-        const bendB = fbm(u * 4.2, 0.77, 3, 84, 4);
-        const w = 0.5 * Math.sin(TAU * (v + bendA * 1.7))
+        const bendA = fbm(w * 9, 0.31, 3, 83, 9);
+        const bendB = fbm(w * 4.2, 0.77, 3, 84, 4);
+        const wave = 0.5 * Math.sin(TAU * (v + bendA * 1.7))
           + 0.3 * Math.sin(TAU * (v * 2 + bendB * 2.2 + 0.37))
           + 0.2 * Math.sin(TAU * (v * 3 + bendA * 2.9 + 0.73));
-        pool = smooth(0.26, 0.72, w) * smooth(0.016, 0.055, rim) * (1 - lineMask);
+        pool = smooth(0.26, 0.72, wave) * smooth(0.016, 0.055, rim) * (1 - lineMask);
       }
       const q = (y * size + x) * 4;
       col[q] = Math.max(0, Math.min(255, r));
@@ -381,7 +386,7 @@ function buildSurface(ctx) {
   const usePhoto = Boolean(kit) && q.pbr;
   // 照片模式下底色改成平的中灰、不加程式顆粒，著色器再把照片乘上來
   const lines = usePhoto ? { ...LINES[deco], tint: [1, 1, 1] } : LINES[deco];
-  const maps = roadMaps(THREE, q.tex, q.aniso, lines, q.pbr, usePhoto, usePhoto && Boolean(roadRecipe(deco).wet));
+  const maps = roadMaps(THREE, q.tex, q.aniso, track.width / ROAD_TILE, lines, q.pbr, usePhoto, usePhoto && Boolean(roadRecipe(deco).wet));
   // 霓虹路面像剛下過雨：粗糙度低、反射強
   // 貼圖在建好材質以後才指定（material() 會把參數轉成字串當快取的鍵）
   // 霓虹的路面是夜雨後的濕柏油：乾的地方只有一點點潤澤感（粗糙度由配方的 rough 再壓一次），
@@ -396,7 +401,7 @@ function buildSurface(ctx) {
       ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, ...shine }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
       : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });
   if (asphalt.bumpMap) safeBump(asphalt);
-  const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / track.width) }), asphalt);
+  const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / ROAD_TILE) }), asphalt);
   road.name = 'asphalt';
   group.add(road);
 
@@ -412,9 +417,10 @@ function buildSurface(ctx) {
     group.add(new THREE.Mesh(geo, kerbMat));
   }
 
-  // 起跑線
+  // 起跑線：兩排格子，每格約 24 見方，路再寬格子也不會變大
   const s = track.pts[0];
-  const start = new THREE.Mesh(new THREE.PlaneGeometry(track.width / 4, track.width), new THREE.MeshLambertMaterial({ map: tex.checker(THREE, 2, 8), ...lay, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  const rows = Math.round(track.width / 24);
+  const start = new THREE.Mesh(new THREE.PlaneGeometry((track.width / rows) * 2, track.width), new THREE.MeshLambertMaterial({ map: tex.checker(THREE, 2, rows), ...lay, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   start.rotation.set(-Math.PI / 2, 0, -s.angle);
   start.position.set(s.x, s.z + 0.6, s.y);
   group.add(start);

@@ -5,6 +5,7 @@ import { fbm, groundDistance, groundHeight, outside, rand, smooth, trackDistance
 import { chain, material } from './materials.js';
 import { animate, pick } from './parts.js';
 import { streetTrees } from './foliage.js';
+import { PODIUM_CLEAR, PODIUM_SITES } from './sites.js';
 
 /** 路網的方向與原點：u 沿高架橋方向、v 沿地面斜線方向 */
 export const GRID = Object.freeze({ angle: 0.751, u0: 3996, v0: -750, reach: 1700 });
@@ -884,8 +885,11 @@ export function buildStreets(ctx, plan, extra) {
       if (!underDeck(x, z) && !landmarks.some((m) => Math.hypot(m.x - x, m.y - z) < m.r + 40) && trackDistance(track, x, z).d > half + 160) trees.push({ x, z, k: rand(k, 66), big: true });
     }
   }
+  // 頒獎台那塊地留空（sites.js 的 PODIUM_SITES），比完賽才不會有樹長在台上
+  const podium = PODIUM_SITES[track.id];
+  const open = trees.filter((t) => !podium || Math.hypot(t.x - podium.x, t.z - podium.z) > PODIUM_CLEAR);
   // 樹池
-  for (const t of trees) if (!t.big) furniture.box(t.x, CURB, t.z, 11, 0.4, 11, 0x3a342c);
+  for (const t of open) if (!t.big) furniture.box(t.x, CURB, t.z, 11, 0.4, 11, 0x3a342c);
 
   // 紅綠燈：三條路以上的路口，兩個對角各一支，燈臂伸到路中間
   const heads = [];
@@ -927,7 +931,7 @@ export function buildStreets(ctx, plan, extra) {
     group.add(signals);
   }
 
-  const planted = fine ? trees : trees.filter((t) => nearTrack(t.x, t.z));
+  const planted = fine ? open : open.filter((t) => nearTrack(t.x, t.z));
   streetTrees(ctx, planted.map((t) => ({ x: t.x, y: t.z, h: CURB - 0.5, size: (t.big ? 46 : 34) + t.k * 8 })));
   if (scooters.length) group.add(placeAll(THREE, scooterGeo(THREE), surface(ctx, 'painted'), scooters, 'scooters', { color: (o) => pick([0xe8e8e8, 0x1d1d20, 0x9aa0a6, 0x2a4a8a, 0xb02a2a, 0xd8c8a0], o.k) }));
 

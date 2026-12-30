@@ -47,11 +47,12 @@ test('森林有三棟地標木屋與一座瞭望樹屋，掛字牌的是第二�
   assert.equal(track.id, 'forest');
 });
 
-test('離路中心的距離：路寬/2 ＋ 建築半徑 ＋ 40 到 260 之間（用整條賽道所有點算）', () => {
+test('離路中心的距離：路寬/2 ＋ 建築半徑 ＋ 40 到 路寬/2 ＋ 172 之間（用整條賽道所有點算）', () => {
   for (const m of homes) {
     const { d } = roadDistance(m.x, m.y);
     assert.ok(d >= half + m.r + 40, `${m.type} 離路 ${d.toFixed(0)}，下限 ${half + m.r + 40}`);
-    assert.ok(d <= 260, `${m.type} 離路 ${d.toFixed(0)}，上限 260`);
+    // 上限照路緣算（路寬 176 時就是原本的 260），路加寬時建築跟著往外移，離路緣的距離不變
+    assert.ok(d <= half + 172, `${m.type} 離路 ${d.toFixed(0)}，上限 ${half + 172}`);
   }
 });
 

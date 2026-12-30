@@ -55,8 +55,9 @@ test('快照編碼再解碼，位置、角度、狀態都還原得回來', () =>
   assert.equal(view.boxes.length, race.boxes.length);
   assert.equal(view.boxes[1].active, false);
   assert.equal(view.boxes[0].active, true);
-  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5, z: 0, kind: 'banana' }, { x: 5, y: 6, z: 7, kind: 'banana' }]);
-  assert.deepEqual(view.orbs, [{ x: 300, y: 400, z: 0, kind: 'turtle' }, { x: 1, y: 2, z: 3, kind: 'turtle' }]);
+  // 剛丟出的香蕉皮、龜殼多帶丟出幾秒與丟的人（手機畫出手的動畫）
+  assert.deepEqual(view.traps, [{ x: 100.1, y: 200.5, z: 0, kind: 'banana', age: 0, owner: 1 }, { x: 5, y: 6, z: 7, kind: 'banana', age: 0, owner: 1 }]);
+  assert.deepEqual(view.orbs, [{ x: 300, y: 400, z: 0, kind: 'turtle', age: 0, owner: 1 }, { x: 1, y: 2, z: 3, kind: 'turtle' }]);
   // 磁力繩：飛行中的晶片位置，還有剩餘時間
   assert.deepEqual(view.flyCoins, [{ x: 12.3, y: 56.8, z: 9, to: 1 }]);
   assert.equal(view.coins[5].active, false);
@@ -217,4 +218,49 @@ test('被震波鼓彈飛的龜殼：快照多帶第 5 格（彈飛了幾秒）�
   assert.equal(viewFromRace(race).orbs[1].knock, 0.25);
   msg.o[1].length = 4; // 舊格式
   assert.equal(decodeSnapshot(msg, race.track).orbs[1].knock, undefined);
+});
+
+test('剛丟出的香蕉皮與龜殼：落地前（龜殼 0.6 秒內）多帶丟出幾秒與丟的人，之後不帶；舊快照沒有這幾格就是已經落地', () => {
+  const race = racing(2);
+  race.traps.push({ kind: 'banana', x: 1, y: 2, z: 3, owner: 2, age: CONFIG.trapLand / 2 }, { kind: 'banana', x: 4, y: 5, z: 6, owner: 2, age: CONFIG.trapLand + 0.1 });
+  race.orbs.push({ kind: 'turtle', x: 7, y: 8, z: 9, owner: 1, age: 0.1234 }, { kind: 'turtle', x: 10, y: 11, z: 12, owner: 1, age: 2 });
+  const msg = JSON.parse(JSON.stringify(encodeSnapshot(race)));
+  assert.deepEqual(msg.tr.map((t) => t.length), [6, 4]);
+  assert.deepEqual(msg.o.map((o) => o.length), [7, 4]);
+  const view = decodeSnapshot(msg, race.track);
+  assert.deepEqual([view.traps[0].age, view.traps[0].owner], [CONFIG.trapLand / 2, 2]);
+  assert.equal(view.traps[1].age, undefined);
+  assert.deepEqual(view.orbs[0], { x: 7, y: 8, z: 9, kind: 'turtle', age: 0.123, owner: 1 });
+  assert.equal(view.orbs[0].knock, undefined, '第 5 格是 null，不是被彈飛');
+  msg.tr[0].length = 4;
+  msg.o[0].length = 4;
+  const old = decodeSnapshot(msg, race.track);
+  assert.equal(old.traps[0].age, undefined);
+  assert.equal(old.orbs[0].age, undefined);
+});
+
+test('食人花：裝著的車快照多帶一格（剩幾秒、咬誰、咬了幾秒、結果），沒裝的不帶；舊快照解出來是沒裝', () => {
+  const race = racing(3);
+  const [a, b] = race.karts;
+  a.flytrap = { left: 4.56, rest: 0, bite: null, bitAt: new Map() };
+  b.flytrap = { left: 2, rest: 0, bite: { target: 3, t: 0.21234, result: 'block' }, bitAt: new Map() };
+  const msg = JSON.parse(JSON.stringify(encodeSnapshot(race)));
+  assert.deepEqual(msg.k.map((k) => k.length), [12, 12, 11]);
+  assert.ok(JSON.stringify(msg.k[1][11]).length <= 20, '資料量要小');
+  const view = decodeSnapshot(msg, race.track);
+  assert.deepEqual(view.karts.map((k) => k.flytrap), [
+    { left: 4.6, bite: null },
+    { left: 2, bite: { target: 3, t: 0.212, result: 'block' } },
+    null,
+  ]);
+  // 還沒咬下去的結果是 null
+  b.flytrap.bite.result = null;
+  assert.equal(decodeSnapshot(encodeSnapshot(race), race.track).karts[1].flytrap.bite.result, null);
+  // 主畫面自己畫的和手機解出來的一樣
+  const own = viewFromRace(race).karts.map((k) => k.flytrap);
+  assert.deepEqual(own[0], { left: 4.56, bite: null });
+  assert.deepEqual(own[1].bite, { target: 3, t: 0.21234, result: null });
+  assert.equal(own[2], null);
+  msg.k[1].length = 11;
+  assert.equal(decodeSnapshot(msg, race.track).karts[1].flytrap, null);
 });

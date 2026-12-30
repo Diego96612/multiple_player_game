@@ -232,6 +232,14 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
             toast(`${nameOf(e.id)} 敲響震波鼓`, '#fff09a');
             sfx.drum();
           } else if (e.item === 'magnet') sfx.magnet();
+          else if (e.item === 'flytrap') {
+            toast(`${nameOf(e.id)} 種下食人花`, '#9dde5a');
+            sfx.sprout();
+          }
+          break;
+        case 'bite':
+          sfx.chomp(e.result);
+          if (e.result === 'bite') toast(`${nameOf(e.id)} 的食人花咬到 ${nameOf(e.target)}`, '#9dde5a');
           break;
         default:
           break;

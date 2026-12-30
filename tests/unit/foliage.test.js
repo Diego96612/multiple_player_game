@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
+import { SHOULDER, trackDistance, trackInfo } from '../../public/games/kart/terrain.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
 import { buildFoliage, streetTrees, hedges, planters } from '../../public/games/kart/foliage.js';
 import * as plant from '../../public/games/kart/plants.js';
@@ -66,6 +67,33 @@ test('各地圖種出草、灌木、石頭，城市不種', () => {
   for (const name of ['logs', 'stumps', 'toadstools', 'ferns', 'pine-trunks', 'leaf-trunks']) assert.ok(forest.has(name), name);
   const lantern = named((() => { const c = ctxOf(TRACKS[3]); buildFoliage(c); return c.group; })());
   for (const name of ['bamboo', 'petals', 'cherry-trunks']) assert.ok(lantern.has(name), name);
+});
+
+test('路邊的石頭不會壓在護欄上', () => {
+  for (const track of TRACKS.filter((t) => t.theme.deco !== 'neon')) {
+    const { half } = trackInfo(track);
+    const ctx = ctxOf(track, 'high');
+    buildFoliage(ctx);
+    const { group } = ctx;
+    let count = 0;
+    const m = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    group.traverse((o) => {
+      if (o.name !== 'rocks') return;
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < o.count; i++, count++) {
+        o.getMatrixAt(i, m);
+        v.setFromMatrixPosition(m);
+        if (trackDistance(track, v.x, v.z).d > half + 100) continue;
+        for (let j = 0; j < pos.count; j++) {
+          v.fromBufferAttribute(pos, j).applyMatrix4(m);
+          const gap = trackDistance(track, v.x, v.z).d - half;
+          assert.ok(gap > SHOULDER, `${track.id} 第 ${i} 顆石頭離路緣只有 ${gap.toFixed(1)}`);
+        }
+      }
+    });
+    assert.ok(count > 20, `${track.id} 只剩 ${count} 顆石頭`);
+  }
 });
 
 test('峽谷用的矮松、鼠尾草與乾灌木模型可用（賽道加入後由 buildFoliage 的 valley 設定使用）', () => {

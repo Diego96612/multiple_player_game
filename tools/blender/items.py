@@ -749,9 +749,198 @@ def star():
     sc.add("painted", 0xFFD23A, c.loft_rings("star", rings, 0))
 
 
+# ---------- 食人花 ----------
+# 參考捕蠅草、豬籠草、毛氈苔的實景：捕蟲葉外側綠、邊緣一圈偏黃，內側從邊緣的黃綠漸層到中間的珊瑚粉，
+# 邊緣一排細長的睫毛刺上下交錯；莖是光滑的長管，底下幾片匙形葉。Q 版：葉片圓胖、刺短而鈍，不做嘴唇和斑點
+TRAP_L, TRAP_W, TRAP_H, TRAP_T = 11.0, 4.7, 3.6, 0.55  # 捕蟲葉長、半寬、鼓起的高度、厚度
+STEM_LEN = 20.0  # 莖在模型裡的長度（沿 +y）；遊戲裡依伸長的程度沿曲線變形
+
+
+def trap_width(u):
+    """捕蟲葉從樞紐（u=0）到葉尖（u=1）的半寬：樞紐收窄、中後段最寬、葉尖收圓。"""
+    return TRAP_W * (0.32 + 0.68 * math.sin(math.pi * min(1.0, 0.12 + 0.95 * u)) ** 0.75) * (1 - u ** 6)
+
+
+def trap_pt(u, v, side, inner):
+    """捕蟲葉表面上的點：u 沿葉長、v 橫向 -1～1、side 上片 1 下片 -1；inner 為真是內側（凹面）。"""
+    w = trap_width(u)
+    x = u * TRAP_L
+    # 兩片在樞紐處收成一條中肋（高度 0），張開時嘴巴後面是封住的
+    bulge = (1 - v * v) ** 0.62 * (0.35 + 0.65 * math.sin(math.pi * min(1.0, 0.05 + u)) ** 0.5) * min(1.0, u / 0.22) ** 0.55
+    y = TRAP_H * bulge
+    if inner:
+        y -= TRAP_T * (1 - v * v) ** 0.3 + 0.12
+        y = max(y, 0.02)
+    # 邊緣往外微翻一點，像真的葉緣
+    return Vector((x, side * y, v * w * (1 + 0.04 * (1 - bulge))))
+
+
+def trap_lobe(side):
+    """一片捕蟲葉（上片 side=1、下片 -1）：樞紐沿 z 軸在原點，葉往 +x 長，閉合時邊緣落在 y=0 平面。"""
+    nu, nv = Q(16, 7), Q(12, 6)
+    us = [i / nu for i in range(nu + 1)]
+    out_hint = lambda p: Vector((0, side, 0))
+    in_hint = lambda p: Vector((0, -side, 0))
+
+    def grid(fn, vs, hint, key, color):
+        verts = [fn(u, v) for u in us for v in vs]
+        m = len(vs)
+        faces = [[i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j] for i in range(len(us) - 1) for j in range(m - 1)]
+        sc.add(key, color, mk("trap", verts, faces, hint))
+
+    # 外側：中間深綠，靠邊緣偏黃綠（兩條共用交界的頂點，不會有縫）
+    edge = 0.78
+    mid_vs = [-edge + 2 * edge * j / nv for j in range(nv + 1)]
+    grid(lambda u, v: trap_pt(u, v, side, False), mid_vs, out_hint, "smooth", 0x5FA53A)
+    for sgn in (1, -1):
+        vs = [sgn * (edge + (1 - edge) * j / Q(3, 1)) for j in range(Q(3, 1) + 1)]
+        grid(lambda u, v: trap_pt(u, v, side, False), vs if sgn > 0 else vs[::-1], out_hint, "smooth", 0x9DBE45)
+    # 內側漸層：邊緣黃綠 → 杏黃 → 珊瑚 → 中間玫瑰粉，一圈一個零件
+    bands = Q([(1.0, 0.88, 0xC8D35A), (0.88, 0.76, 0xE2CB5C), (0.76, 0.62, 0xF0B45E), (0.62, 0.46, 0xF0975E), (0.46, 0.28, 0xE67C66), (0.28, 0.0, 0xD9646C)],
+              [(1.0, 0.8, 0xC8D35A), (0.8, 0.45, 0xF0A85E), (0.45, 0.0, 0xD9606A)])
+    for hi, lo, col in bands:
+        steps = max(1, round((hi - lo) * Q(8, 3)))
+        for sgn in (1, -1):
+            vs = [sgn * (lo + (hi - lo) * j / steps) for j in range(steps + 1)]
+            if lo == 0.0 and sgn < 0:
+                continue
+            if lo == 0.0:
+                vs = [-hi + 2 * hi * j / (2 * steps) for j in range(2 * steps + 1)]
+            grid(lambda u, v: trap_pt(u, v, side, True), vs if sgn > 0 else vs[::-1], in_hint, "smooth", col)
+    # 葉緣：外側與內側在邊上接起來的細圓邊（偏紅的葉緣線，真實捕蠅草邊緣常帶一點紅）
+    for sgn in (1, -1):
+        rim = [trap_pt(u, sgn, side, False) for u in us]
+        sc.tube("smooth", 0xB86A3A, rim, 0.2, Q(5, 3))
+    # 睫毛刺：沿葉緣一排，往外再往閉合的方向彎成圓滑的弧；下片錯開半格，閉合時上下交錯
+    n = Q(10, 6)
+    for sgn in (1, -1):
+        for i in range(n):
+            u = 0.1 + 0.84 * (i + (0.5 if side < 0 else 0.0)) / n
+            base = trap_pt(u, sgn, side, False)
+            du = 0.01
+            tang = (trap_pt(u + du, sgn, side, False) - trap_pt(u - du, sgn, side, False)).normalized()
+            outward = Vector((0, 0, sgn))
+            outward = (outward - tang * outward.dot(tang)).normalized()
+            length = 2.5 * (0.75 + 0.25 * math.sin(math.pi * u))
+            down = Vector((0, -side, 0))
+            ctrl = [base - outward * 0.25, base + outward * length * 0.45 + down * length * 0.04,
+                    base + outward * length * 0.78 + down * length * 0.25, base + outward * length * 0.9 + down * length * 0.6]
+            sc.tube("smooth", 0xBCD66C, catmull(ctrl, Q(2, 1)), Q(0.36, 0.4), Q(5, 4), 0.22)
+    # 內側的感覺毛：每片三根短毛（只有精細版）
+    if not sc.LITE:
+        for u, v in ((0.38, -0.25), (0.55, 0.3), (0.72, -0.05)):
+            p = trap_pt(u, v, side, True)
+            sc.tube("smooth", 0xF6D3A0, [p, p + Vector((0.15, -side * 0.9, 0.05))], 0.11, 4, 0.4)
+
+
+def flytrap_top():
+    trap_lobe(1)
+
+
+def flytrap_bottom():
+    trap_lobe(-1)
+
+
+def flytrap_head():
+    """捕蟲葉的樞紐：圓潤的頭座包住莖頂（莖從 -x 方向接進來），外圍一圈往後翻的小萼片。原點是樞紐中心。"""
+    seg = Q(18, 7)
+    knob = [(0.004, -4.4), (1.2, -4.1), (1.8, -3.3), (2.0, -2.2), (1.7, -1.2), (1.0, -0.55), (0.004, -0.3)]
+    lathe("smooth", 0x5A9E36, knob if not sc.LITE else [knob[0], knob[2], knob[4], knob[-1]], (0, 0, 0), (1, 0, 0), seg)
+    # 萼片：幾片尖葉從頭座後方往後、往外翻
+    count = Q(5, 3)
+    for k in range(count):
+        a = (k + 0.5) / count * TAU
+        rad = Vector((0, math.cos(a), math.sin(a)))
+        side = Vector((0, -math.sin(a), math.cos(a)))
+        path = [Vector((-2.0, 0, 0)) + rad * 1.8, Vector((-3.6, 0, 0)) + rad * 3.0, Vector((-4.8, 0, 0)) + rad * 3.6]
+        w = [1.3, 1.0, 0.05]
+        m = Q(6, 4)
+        rings = []
+        for i, p in enumerate(path):
+            th = 0.28 * (1 - i / 3)
+            rings.append([p + side * w[i] * math.cos(q / m * TAU) + rad * th * math.sin(q / m * TAU) for q in range(m)])
+        sc.add("smooth", 0x4E8F2E, c.loft_rings("sepal", rings, 0))
+
+
+def flytrap_stem():
+    """莖：沿 +y 長 STEM_LEN 的光滑長管，底粗上細；由下往上從深綠漸層到黃綠（一段一個零件）。"""
+    seg, rows = Q(14, 8), Q(10, 2)
+    # 顏色分很多段、每段差一點點，看起來是連續的漸層，不會像一節一節接起來的管子
+    lo, hi = (0x3F, 0x7A, 0x28), (0x86, 0xC0, 0x4A)
+    cols = [(lambda f: (round(lo[0] + (hi[0] - lo[0]) * f) << 16) | (round(lo[1] + (hi[1] - lo[1]) * f) << 8) | round(lo[2] + (hi[2] - lo[2]) * f))(b / max(1, rows - 1)) for b in range(rows)]
+    # 細長、底部微微膨大像葉柄基部，往上收細；中段稍微鼓一點，不是粗細一致的水管
+    radius = lambda y: 0.78 + 0.32 * (1 - y / STEM_LEN) + 0.08 * math.sin(math.pi * y / STEM_LEN) + 0.35 * max(0.0, 1 - y / 2.5) ** 2
+    per = Q(2, 3)  # 每段幾圈：莖會沿曲線彎，圈要夠密才圓滑
+    for b in range(rows):
+        y0, y1 = STEM_LEN * b / rows, STEM_LEN * (b + 1) / rows
+        rings = []
+        for i in range(per + 1):
+            y = y0 + (y1 - y0) * i / per
+            r = radius(y)
+            ring = []
+            for j in range(seg):
+                a = j / seg * TAU
+                ring.append(Vector((math.cos(a) * r, y, math.sin(a) * r)))
+            rings.append(ring)
+        sc.add("smooth", cols[b], c.loft_rings("stem", rings, 0, cap=b in (0, rows - 1)))
+    # 莖上兩片小托葉（往外、往上斜伸）：跟著莖一起彎，伸長時也連在莖上
+    for yy, ang in ((6.0, 0.7), (11.5, 3.7)):
+        out = Vector((math.cos(ang), 0, math.sin(ang)))
+        side = Vector((-math.sin(ang), 0, math.cos(ang)))
+        m = Q(6, 4)
+        rings = []
+        for i, (d, lift, w) in enumerate(((0.5, 0.0, 0.25), (1.8, 0.6, 1.0), (3.2, 1.4, 0.85), (4.3, 2.3, 0.05))):
+            th = 0.16 * (1 - i / 4) + 0.02
+            p = out * d + Vector((0, yy + lift, 0))
+            rings.append([p + side * w * math.cos(q / m * TAU) + Vector((0, th * math.sin(q / m * TAU), 0)) for q in range(m)])
+        sc.add("smooth", 0x5CA238, c.loft_rings("stipule", rings, 0))
+
+
+def flytrap_leaves():
+    """底下固定在車上的匙形葉：從中心的芽座往外攤開貼著車身，葉尖微微翹起；中間是包住莖底的芽座。原點在底部中心。"""
+    seg = Q(14, 6)
+    lathe("smooth", 0x4A8A2C, [(0.004, 0), (2.4, 0.1), (2.6, 0.9), (2.1, 2.0), (1.5, 2.6), (0.004, 2.9)] if not sc.LITE else [(0.004, 0), (2.5, 0.3), (1.6, 2.4), (0.004, 2.9)], (0, 0, 0), (0, 1, 0), seg)
+    rnd = random.Random(11)
+    count = Q(6, 5)
+    S = Q(10, 5)
+    for k in range(count):
+        a = (k + 0.3) / count * TAU + rnd.uniform(-0.15, 0.15)
+        R = Vector((math.cos(a), 0, math.sin(a)))
+        T = Vector((-math.sin(a), 0, math.cos(a)))
+        L = rnd.uniform(8.0, 9.5)
+        rings = []
+        for i in range(S + 1):
+            s = i / S
+            rho = 1.2 + s * L
+            y = 0.35 + 2.2 * math.sin(s * math.pi * 0.5) * (1 - s) + 1.6 * s ** 3  # 從芽座斜下來貼平，葉尖翹起
+            w = 0.5 + 2.2 * math.sin(math.pi * min(1.0, s * 0.85 + 0.08)) ** 1.4  # 葉柄窄、前段寬，像匙子
+            th = 0.32 * (1 - 0.5 * s)
+            cup = 0.5 * w * 0.25
+            center = R * rho + Vector((0, y, 0))
+            ring = []
+            for q in range(Q(8, 6)):
+                ang = q / Q(8, 6) * TAU
+                cx, cy = math.cos(ang), math.sin(ang)
+                ring.append(center + T * (cx * w) + Vector((0, cy * th + cup * cx * cx, 0)))
+            rings.append(ring)
+        col = 0x5CA238 if k % 2 else 0x4D9532
+        sc.add("smooth", col, c.loft_rings("leaf", rings, 0))
+        # 葉脈：淺色的中肋（只有精細版）
+        if not sc.LITE:
+            path = []
+            for i in range(1, S):
+                s = i / S
+                rho = 1.2 + s * L
+                y = 0.35 + 2.2 * math.sin(s * math.pi * 0.5) * (1 - s) + 1.6 * s ** 3
+                path.append(R * rho + Vector((0, y + 0.32 * (1 - 0.5 * s) + 0.04, 0)))
+            sc.tube("smooth", 0x9CCB5C, path, 0.16, 4, 0.5)
+
+
 BUILDS = {
     "item-rocket": rocket, "item-magnet": magnet, "item-turtle": turtle, "item-drum": drum, "item-drumsticks": drumsticks,
     "item-banana": banana, "item-shield": shield, "item-coin": coin, "item-box": item_box, "item-box-trim": item_box_trim, "item-star": star,
+    "item-flytrap-leaves": flytrap_leaves, "item-flytrap-stem": flytrap_stem, "item-flytrap-head": flytrap_head,
+    "item-flytrap-top": flytrap_top, "item-flytrap-bottom": flytrap_bottom,
 }
 MODELS = {}
 for _name, _build in BUILDS.items():

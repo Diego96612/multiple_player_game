@@ -434,6 +434,19 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
   let before = null;
   return {
     group,
+    /**
+     * 道具的小效果（scene3d 呼叫），at 是世界座標 [x, y, z]：
+     * 'dust' 龜殼在路面滑行揚起的一小團塵；'bite' 食人花咬到時的小火花與葉屑
+     */
+    pop(kind, at) {
+      const floor = at[1] - 1;
+      if (kind === 'dust') {
+        puff({ at: [at[0] + rnd(-3, 3), at[1] + 1, at[2] + rnd(-3, 3)], vel: [rnd(-12, 12), rnd(6, 16), rnd(-12, 12)], color: ground.dust, end: 0xd8d2c4, size: 2.2, grow: rnd(8, 12), life: rnd(0.35, 0.6), alpha: 0.42, drag: 2, buoy: 4, floor });
+      } else if (kind === 'bite') {
+        burst(10, (a) => spark({ at, vel: [Math.cos(a) * 70, rnd(20, 70), Math.sin(a) * 70], color: any([0xfff2a0, 0xffffff, 0xb8f06a]), size: 1.8, life: 0.35, grav: 200, stretch: 0.04, floor }));
+        burst(6, () => chunk({ at, vel: [rnd(-50, 50), rnd(40, 90), rnd(-50, 50)], color: any([0x5fa53a, 0x9dbe45]), size: rnd(0.9, 1.5), life: rnd(0.5, 0.8), aspect: 1.6, floor }));
+      }
+    },
     get count() {
       return smokePool.count + sparkPool.count;
     },

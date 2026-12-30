@@ -11,7 +11,7 @@ export const TRACK_DEFS = [
     id: 'bay',
     name: '海灣環道',
     desc: '濱海長直線、紅色吊橋和海底隧道',
-    width: 204,
+    width: 255,
     theme: { edge: '#f4f4f4', curb: '#e84a4a', deco: 'water' },
     points: [
       [1040, 3180, 0], [1514, 3180, 1], [1988, 3180, 1], [2464, 3180, 2], [2938, 3180, 3], [3412, 3180, 3],
@@ -36,7 +36,7 @@ export const TRACK_DEFS = [
     id: 'forest',
     name: '森林S彎',
     desc: '爬山直路、水晶洞穴和一個大 S',
-    width: 176,
+    width: 220,
     theme: { edge: '#e9dfc9', curb: '#f2b134', deco: 'trees' },
     points: [
       [1044, 3200, 1], [1516, 3200, 3], [1990, 3200, 5], [2462, 3200, 8], [2936, 3200, 10], [3408, 3200, 13],
@@ -59,7 +59,7 @@ export const TRACK_DEFS = [
     id: 'neon',
     name: '霓虹高架',
     desc: '8 字形高架，從自己頭頂跨過去',
-    width: 192,
+    width: 240,
     theme: { edge: '#30f2ff', curb: '#ff3df5', deco: 'neon' },
     points: [
       [958, 3180, 0], [1432, 3180, 0], [1906, 3180, 0], [2372, 3110, 0], [2778, 2872, 0], [3106, 2530, 1],
@@ -82,7 +82,7 @@ export const TRACK_DEFS = [
     id: 'lantern',
     name: '天燈山城',
     desc: '沿山坡長直線上山，滿天天燈',
-    width: 186,
+    width: 232,
     theme: { edge: '#efe2c4', curb: '#d8342a', deco: 'lantern' },
     points: [
       [956, 3180, 2], [1426, 3180, 4], [1896, 3180, 8], [2366, 3180, 11], [2836, 3180, 15], [3306, 3180, 18],
@@ -104,7 +104,7 @@ export const TRACK_DEFS = [
     id: 'valley',
     name: '裂谷峭壁',
     desc: '沿著河谷穿過兩座岩洞，跨過石橋衝下峽谷',
-    width: 190,
+    width: 238,
     theme: { edge: '#ece2cf', curb: '#c4472c', deco: 'valley' },
     points: [
       [958, 3180, 0], [1422, 3180, 0], [1886, 3180, 1], [2352, 3180, 1], [2816, 3180, 2], [3280, 3180, 2],

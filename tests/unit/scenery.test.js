@@ -121,6 +121,44 @@ test('路燈、燈籠柱、輪胎牆和房子都在護欄外面', () => {
   }
 });
 
+// 車身含跳起來的高度約 25：大門、龍門架、隧道與洞口、橋的護欄與橋塔在這個高度以內都要在路面外面，
+// 開口才包得住整個路面（路加寬時這些都要跟著路寬走，不可以留在舊的寬度）
+const SPANS = /^(gate|gantry|portal|tunnel|bridge|suspension|rail)/;
+const CAR_CLEAR = 25;
+
+test('大門、龍門架、隧道、橋的開口都比路面寬：車身高度以內沒有東西伸進路面', () => {
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  for (const track of TRACKS) {
+    const world = worldOf(track);
+    world.scene.updateMatrixWorld(true);
+    const half = track.width / 2;
+    const seen = new Set();
+    world.scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry?.attributes.position) return;
+      let owner = o;
+      while (owner && !SPANS.test(owner.name ?? '')) owner = owner.parent;
+      if (!owner) return;
+      seen.add(owner.name.split('-')[0]);
+      const p = o.geometry.attributes.position;
+      for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
+        if (o.isInstancedMesh) {
+          o.getMatrixAt(k, m);
+          m.premultiply(o.matrixWorld);
+        } else m.copy(o.matrixWorld);
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m);
+          const near = trackDistance(track, v.x, v.z, v.y);
+          const up = v.y - near.z;
+          if (up > 1.5 && up < CAR_CLEAR) assert.ok(near.d > half, `${track.id} 的 ${owner.name} 伸進路面 ${(half - near.d).toFixed(1)}（離路面高 ${up.toFixed(1)}）`);
+        }
+      }
+    });
+    // 每張地圖都有大門、龍門架、隧道和橋，確定真的有檢查到
+    for (const kinds of [['gate'], ['gantry'], ['tunnel', 'portal'], ['bridge', 'rail', 'suspension']]) assert.ok(kinds.some((k) => seen.has(k)), `${track.id} 沒找到 ${kinds[0]}`);
+  }
+});
+
 test('場內的樹 2D 與 3D 位置一致', () => {
   for (const track of TRACKS.slice(0, 2)) {
     const trees = treePositions(track);

@@ -101,6 +101,9 @@ test('update 會把車、道具箱、陷阱、電球放到正確位置', () => {
   world.update(viewFromRace(race), 2);
   assert.equal(banana.count(), 0);
   assert.equal(banana.group.visible, false);
+  // 龜殼不會瞬間不見：在最後的位置翻滾彈開、縮小 0.4 秒才收掉
+  assert.equal(turtle.count(), 1);
+  world.update(viewFromRace(race), 2.5);
   assert.equal(turtle.count(), 0);
 });
 
@@ -378,7 +381,7 @@ test('items.bin 載不到時比賽照常：道具改畫平面圖示，不會丟�
   assert.ok(said.some((m) => String(m).includes('items.bin')), '要寫清楚是道具模型沒載到');
 });
 
-test('用道具時角色手邊出現道具模型：火箭噴到衝刺結束、磁力繩整段都在、鼓配震波、護盾泡泡最後 0.7 秒閃、暈眩繞星星', () => {
+test('用道具時角色手邊出現道具模型：火箭噴到衝刺結束、磁力繩整段都在、鼓配震波、護盾泡泡最後 0.7 秒閃再淡出、暈眩繞星星', () => {
   const track = TRACKS[0];
   const race = createRace({ track, players: P(3), seed: 1 });
   race.phase = 'race';
@@ -403,8 +406,9 @@ test('用道具時角色手邊出現道具模型：火箭噴到衝刺結束、�
   world.update(viewFromRace(race), 10 + CONFIG.waveTime);
   const ring = [];
   world.scene.traverse((o) => o.name === 'wave' && o.visible && ring.push(o));
-  assert.equal(ring.length, 1);
-  assert.ok(Math.abs(ring[0].scale.x - CONFIG.drumRange) < 1e-6, `震波圈半徑 ${ring[0].scale.x}`);
+  // 鼓敲兩下、一下一圈，震波畫面結束時兩圈都剛好擴到範圍
+  assert.equal(ring.length, 2);
+  for (const r of ring) assert.ok(Math.abs(r.scale.x - CONFIG.drumRange) < 1e-6, `震波圈半徑 ${r.scale.x}`);
   // 磁力繩期間都在；衝刺結束火箭就收起來
   a.boostTime = 0;
   c.waveTime = 0;
@@ -421,12 +425,16 @@ test('用道具時角色手邊出現道具模型：火箭噴到衝刺結束、�
   assert.equal(held(1, 'held-shield').visible, true);
   assert.equal(held(2, 'held-magnet').visible, false);
   const shield = world.karts.get(1).userData.shield;
-  const blink = new Set();
-  for (let t = 20 + CONFIG.shieldTime - 0.6; t < 20 + CONFIG.shieldTime; t += 0.05) {
+  const fade = [];
+  for (let t = 20 + CONFIG.shieldTime - 0.65; t < 20 + CONFIG.shieldTime - 0.01; t += 0.02) {
     world.update(viewFromRace(race), t);
-    blink.add(shield.visible);
+    fade.push(shield.visible ? shield.material.uniforms.fade.value : 0);
   }
-  assert.deepEqual([...blink].sort(), [false, true], '最後 0.7 秒要閃');
+  // 最後 0.7 秒忽明忽暗（不是整個消失），最後一點時間淡到幾乎看不見，不會突然不見
+  const warn = fade.slice(0, 10);
+  assert.ok(Math.max(...warn) > 0.9 && Math.min(...warn) < 0.4 && Math.min(...warn) > 0.05, `閃爍 ${warn.map((v) => v.toFixed(2))}`);
+  assert.ok(fade.at(-1) < 0.1, `最後淡出 ${fade.at(-1)}`);
+  assert.ok(fade.slice(-8).every((v, i, a) => i === 0 || v <= a[i - 1] + 1e-9), '最後一段一路變淡');
   world.update(viewFromRace(race), 21);
   assert.equal(held(1, 'held-shield').visible, false, '泡泡瓶只出現一下');
   // 暈眩：頭上繞五顆星星，結束就收

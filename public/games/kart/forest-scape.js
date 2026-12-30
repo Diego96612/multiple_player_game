@@ -111,20 +111,21 @@ function buildUnderstory(ctx) {
   const mats = forestMats(ctx);
   const smooth = material(ctx, 'smooth');
   const density = q.crowd;
+  const { half } = trackInfo(track);
 
-  const shrubs = spots(track, { seed: 1210, count: Math.round(2200 * density), clear: 20, box: BOX(200), size: [3, 7], wide: 0.4, test: (p) => p.d < 220 && p.s < -16 })
+  const shrubs = spots(track, { seed: 1210, count: Math.round(2200 * density), clear: 20, box: BOX(200), size: [3, 7], wide: 0.4, test: (p) => p.d < half + 132 && p.s < -16 })
     .filter(clearOf);
   buildShrubs(ctx, shrubs);
 
-  const ferns = spots(track, { seed: 1240, count: Math.round(1800 * density), clear: 18, box: BOX(200), size: [2.4, 5.5], wide: 0.3, test: (p) => p.d < 180 && p.s < -20 })
+  const ferns = spots(track, { seed: 1240, count: Math.round(1800 * density), clear: 18, box: BOX(200), size: [2.4, 5.5], wide: 0.3, test: (p) => p.d < half + 92 && p.s < -20 })
     .filter(clearOf);
   placeModels(ctx, geos, ['fern'], ferns, { smooth }, 'fern');
 
-  const logs = spots(track, { seed: 1270, count: Math.round(260 * density), clear: 50, box: BOX(300), size: [32, 68], wide: 0.25, tilt: 0.18, test: (p) => p.d > 60 && p.d < 300 && p.s < -24 })
+  const logs = spots(track, { seed: 1270, count: Math.round(260 * density), clear: 50, box: BOX(300), size: [32, 68], wide: 0.25, tilt: 0.18, test: (p) => p.d < half + 212 && p.s < -24 })
     .filter(clearOf);
   placeModels(ctx, geos, ['deadlog-a', 'deadlog-b'], logs, { bark: mats.barkBroad, smooth: mats.moss }, 'deadlog');
 
-  const rocks = spots(track, { seed: 1300, count: Math.round(520 * density), clear: 26, box: BOX(260), size: [7, 18], wide: 0.35, test: (p) => p.d < 260 && p.s < -10 })
+  const rocks = spots(track, { seed: 1300, count: Math.round(520 * density), clear: 40, box: BOX(260), size: [7, 18], wide: 0.35, test: (p) => p.d < half + 172 && p.s < -10 })
     .filter(clearOf);
   placeModels(ctx, geos, ['mossrock-a', 'mossrock-b'], rocks, { rock: mats.rock, smooth: mats.moss }, 'mossrock');
 }

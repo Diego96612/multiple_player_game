@@ -35,16 +35,18 @@ test('零件庫外層每次給新的、幾何共用；沒有的名稱回傳 null
   assert.equal(sceneryKit(THREE, '不存在'), null);
 });
 
-test('五條賽道的大門、龍門架、看板架都有，大門與龍門架的梁不擋車', async () => {
+test('五條賽道的大門、龍門架、看板架都有，大門與龍門架的梁不擋車、柱子在路面外', async () => {
   await loadSceneryModels();
-  for (const theme of ['water', 'trees', 'neon', 'lantern', 'valley']) {
+  for (const track of TRACKS) {
+    const theme = track.theme.deco;
+    const half = track.width / 2;
     for (const part of ['gate', 'gantry', 'board']) assert.ok(sceneryKit(THREE, `${part}-${theme}`), `少了 ${part}-${theme}`);
     for (const part of ['gate', 'gantry']) {
       for (const g of Object.values(sceneryKit(THREE, `${part}-${theme}`).geometries())) {
         const p = g.attributes.position;
         for (let i = 0; i < p.count; i++) {
-          // 路面中間（兩根柱子以內）不可以有低於 80 的東西
-          if (Math.abs(p.getZ(i)) < 90) assert.ok(p.getY(i) > 80, `${part}-${theme} 在 ${p.getY(i).toFixed(0)}`);
+          // 整個路面寬（兩根柱子以內）不可以有低於 80 的東西；路加寬後模型要照新的路寬重建
+          if (Math.abs(p.getZ(i)) < half) assert.ok(p.getY(i) > 80, `${part}-${theme} 在路面上方 ${p.getY(i).toFixed(0)} 有東西`);
         }
       }
     }
@@ -405,10 +407,11 @@ test('森林S彎的建築模型都載得到，小木屋面數有節制，吊橋�
     if (name.startsWith('cabin')) assert.ok(triangles <= 24000, `${name} 會大量複製，太多：${triangles}`);
     assert.ok(triangles < 90000, `${name} 單一地標太多：${triangles}`);
   }
-  // 吊橋塔：橋面（y = 0）以上，路中間（|z| < 90）高 80 以下不可以有零件，高度也不超過原本的塔太多
+  // 吊橋塔：橋面（y = 0）以上，整個路面寬（|z| 小於半寬）高 80 以下不可以有零件，高度也不超過原本的塔太多
+  const half = TRACKS.find((t) => t.theme.deco === 'trees').width / 2;
   for (const g of Object.values(sceneryKit(THREE, 'bridgetower-trees').geometries())) {
     const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 90) assert.ok(p.getY(i) > 80, `塔在路中間 y = ${p.getY(i).toFixed(0)}`);
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < half) assert.ok(p.getY(i) > 80, `塔在路面上方 y = ${p.getY(i).toFixed(0)}`);
   }
 });
 
@@ -632,7 +635,10 @@ test('道具改版的 Blender 模型：六種道具、能量晶片、道具箱�
   await loadSceneryModels();
   const fs = await import('node:fs');
   // 精細版的面數上限（道具箱是玻璃體加邊框問號合計）；手機版約精細版的四分之一，金幣與龜殼另有硬上限
-  const LIMIT = { rocket: 3500, magnet: 3500, turtle: 3000, drum: 3500, drumsticks: 3500, banana: 1500, shield: 3500, coin: 600, star: 600 };
+  const LIMIT = {
+    rocket: 3500, magnet: 3500, turtle: 3000, drum: 3500, drumsticks: 3500, banana: 1500, shield: 3500, coin: 600, star: 600,
+    'flytrap-leaves': 2000, 'flytrap-stem': 1000, 'flytrap-head': 600, 'flytrap-top': 3000, 'flytrap-bottom': 3000,
+  };
   const LOW = { coin: 120, turtle: 400 };
   const count = (name) => {
     const kit = sceneryKit(THREE, name);
@@ -653,6 +659,10 @@ test('道具改版的 Blender 模型：六種道具、能量晶片、道具箱�
     assert.ok(lo <= Math.max(hi * 0.3, 80), `item-${part}-low 面數 ${lo}，應約為精細版 ${hi} 的四分之一`);
     if (LOW[part]) assert.ok(lo <= LOW[part], `item-${part}-low 面數 ${lo}，上限 ${LOW[part]}`);
   }
+  // 食人花整株（底葉、莖、頭座、兩片捕蟲葉）：精細版 9,000、手機版 2,000 面以內
+  const plant = (suffix) => ['leaves', 'stem', 'head', 'top', 'bottom'].reduce((sum, p) => sum + count(`item-flytrap-${p}${suffix}`), 0);
+  assert.ok(plant('') <= 9000, `食人花 ${plant('')} 面`);
+  assert.ok(plant('-low') <= 2000, `食人花手機版 ${plant('-low')} 面`);
   const box = count('item-box') + count('item-box-trim');
   assert.ok(box <= 2500, `道具箱合計 ${box}，上限 2500`);
   assert.ok(count('item-box-low') + count('item-box-trim-low') <= box * 0.3);
@@ -687,6 +697,15 @@ test('道具模型的大小與原點：金幣直立面朝 ±z、道具箱以中�
     assert.ok(Math.abs(turtle.max.x - 10) < 1 && Math.abs(turtle.max.z - 8.5) < 1, `item-turtle${suffix} 大小不對`);
     const rocket = bounds(`item-rocket${suffix}`);
     assert.ok(rocket.max.x - rocket.min.x > 24 && rocket.max.x - rocket.min.x < 28, `item-rocket${suffix} 長度不對`);
+    // 食人花：莖是沿 +y 的直管（遊戲裡依高度沿曲線變形），捕蟲葉的樞紐在原點、往 +x 長，上片在 y=0 以上、下片在以下（閉合時邊緣在 y=0）
+    const stem = bounds(`item-flytrap-stem${suffix}`);
+    // 莖沿 +y 長，橫向只有莖本身和兩片小托葉
+    assert.ok(Math.abs(stem.min.y) < 0.01 && stem.max.y > 15 && Math.max(stem.max.x, -stem.min.x, stem.max.z, -stem.min.z) < 5, `item-flytrap-stem${suffix} 要是沿 +y 的細長莖`);
+    const top = bounds(`item-flytrap-top${suffix}`);
+    const bottom = bounds(`item-flytrap-bottom${suffix}`);
+    assert.ok(top.min.x > -1 && top.max.x > 10 && top.max.x < 14, `item-flytrap-top${suffix} 往 +x 長`);
+    assert.ok(top.max.y > 3 && top.min.y > -2.5 && bottom.min.y < -3 && bottom.max.y < 2.5, '上片朝上、下片朝下（睫毛刺會跨過 y=0 交錯）');
+    assert.ok(Math.abs(bounds(`item-flytrap-leaves${suffix}`).min.y) < 0.5, '底葉放在 y = 0');
   }
 });
 

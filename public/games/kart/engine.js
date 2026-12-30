@@ -47,6 +47,7 @@ export const CONFIG = {
   shieldTime: 3, // 護盾固定 3 秒，不受角色或配備影響
   trapRadius: 13,
   trapLife: 30,
+  trapLand: 0.8, // 香蕉皮從用掉到落在路面的時間（人偶出手約 0.35 秒＋飛 0.45 秒），落地前誰都踩不到
   finishGrace: 60,
   maxRaceTime: 900,
   trackWindow: 12,
@@ -68,7 +69,7 @@ export const CONFIG = {
   drumBodies: DRUM_BODIES, // 震波鼓：幾台車身長內的車會暈眩
   drumRange: BODY_LENGTH * DRUM_BODIES, // 同上換成距離
   turtleCount: 1, // 烏龜殼一次丟幾顆，都朝正前方
-  waveTime: 0.5, // 震波畫面持續多久
+  waveTime: 1, // 震波畫面持續多久（只是畫面，傷害在用掉的那一刻就判定完）
   magnetTime: 5,
   magnetRange: 260,
   magnetSpeed: 520, // 被吸的晶片比車子多快（再加上車速，才追得上）
@@ -79,6 +80,15 @@ export const CONFIG = {
   knockTime: 0.6, // 被震波鼓彈飛的龜殼飛多久消失
   knockSpeed: 300, // 彈飛時往外的速度
   knockLift: 160, // 彈飛時往上拋的速度
+  // 食人花：裝在車上，範圍內最近的車會被伸長脖子咬一口（走 hitKart，護盾擋得住）
+  flytrapTime: 6, // 裝在車上幾秒
+  flytrapGrow: 0.5, // 剛裝上去要長出來，這段時間不咬
+  flytrapRange: 130, // 咬得到多遠（兩個多車身）
+  flytrapReach: 0.2, // 脖子伸到對方車上要幾秒，伸到了才判定
+  flytrapBack: 0.35, // 咬完縮回來要幾秒
+  flytrapRest: 0.8, // 縮回來之後隔多久才能再咬
+  flytrapRepeat: 3, // 同一台車幾秒內不會再被咬
+  flytrapSlack: 20, // 伸出去的過程中對方跑遠了，多這麼多以內還咬得到，再遠就咬空
   maxTraps: 40,
   maxOrbs: 300, // 同時在場的龜殼上限，只是保險，正常不會碰到
   coinMax: 8,
@@ -163,6 +173,7 @@ function makeKart(p, slot, cfg) {
     shieldTime: 0,
     waveTime: 0,
     magnetTime: 0, // 磁力繩剩下幾秒
+    flytrap: null, // 食人花：{ left 剩幾秒, rest 還要隔幾秒才能咬, bite 正在咬的 { target, t, result }, bitAt 每台車上次被咬到的時間 }
     coins: 0,
     item: null, // 手上的道具（按道具鍵用的就是這個）
     next: null, // 備用的道具：手上的用掉後遞補上來
@@ -285,6 +296,7 @@ function hitKart(race, k, events, cause) {
   k.drifting = 0;
   k.driftTime = 0;
   k.boostTime = 0;
+  k.flytrap = null; // 自己被打暈，食人花就枯掉收起來
   k.coins = Math.max(0, k.coins - race.cfg.coinLoss);
   k.speed *= 0.3;
   events.push({ type: 'hit', id: k.id, cause });
@@ -384,6 +396,11 @@ const USE = {
   },
   magnet(race, k) {
     k.magnetTime = race.cfg.magnetTime;
+  },
+  flytrap(race, k) {
+    // 還裝著又用一次就重新計時，正在咬的照常咬完；新裝上去的先長出來才咬
+    k.flytrap ??= { left: 0, rest: race.cfg.flytrapGrow, bite: null, bitAt: new Map() };
+    k.flytrap.left = race.cfg.flytrapTime;
   },
 };
 
@@ -792,8 +809,7 @@ function updateTraps(race, dt, events) {
     tr.age += dt;
     if (tr.age > cfg.trapLife) return false;
     for (const k of race.karts) {
-      if (k.finished || k.shieldTime > 0) continue;
-      if (k.id === tr.owner && tr.age < 0.6) continue;
+      if (k.finished || k.shieldTime > 0 || tr.age < cfg.trapLand) continue; // 還在空中飛的踩不到
       if ((k.x - tr.x) ** 2 + (k.y - tr.y) ** 2 < rr * rr && k.hop < 8 && !apart(race, k, tr)) {
         hitKart(race, k, events, tr.kind);
         return false;
@@ -876,6 +892,60 @@ function updateOrbs(race, dt, events) {
   });
 }
 
+/** 食人花要咬誰：範圍內、同一層、沒完賽、沒暈眩、最近 flytrapRepeat 秒沒被咬過的車，挑最近的 */
+function flytrapTarget(race, k) {
+  const { cfg } = race;
+  let best = null;
+  let bestDist = cfg.flytrapRange;
+  for (const o of race.karts) {
+    if (o === k || o.finished || o.spinTime > 0 || apart(race, k, o)) continue;
+    if (race.time - (k.flytrap.bitAt.get(o.id) ?? -Infinity) < cfg.flytrapRepeat) continue;
+    const d = Math.hypot(o.x - k.x, o.y - k.y);
+    if (d < bestDist) {
+      best = o;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * 食人花：脖子伸 flytrapReach 秒到對方車上才判定（對方跑出範圍加 flytrapSlack 就咬空；有護盾就被彈回來），
+ * 再花 flytrapBack 秒縮回來，隔 flytrapRest 秒才找下一個；時間到或完賽就收起來（被打暈在 hitKart 收）
+ */
+function updateFlytraps(race, dt, events) {
+  const { cfg } = race;
+  for (const k of race.karts) {
+    const f = k.flytrap;
+    if (!f) continue;
+    f.left -= dt;
+    if (f.left <= 0 || k.finished) {
+      k.flytrap = null;
+      continue;
+    }
+    const b = f.bite;
+    if (b) {
+      b.t += dt;
+      if (!b.result && b.t >= cfg.flytrapReach) {
+        const o = getKart(race, b.target);
+        if (!o || o.finished || apart(race, k, o) || Math.hypot(o.x - k.x, o.y - k.y) > cfg.flytrapRange + cfg.flytrapSlack) b.result = 'miss';
+        else if (o.shieldTime > 0) b.result = 'block';
+        else b.result = hitKart(race, o, events, 'flytrap') ? 'bite' : 'miss';
+        if (b.result !== 'miss') f.bitAt.set(o.id, race.time);
+        events.push({ type: 'bite', id: k.id, target: b.target, result: b.result });
+      }
+      if (b.t >= cfg.flytrapReach + cfg.flytrapBack) {
+        f.bite = null;
+        f.rest = cfg.flytrapRest;
+      }
+    } else if (f.rest > 0) f.rest -= dt;
+    else {
+      const o = flytrapTarget(race, k);
+      if (o) f.bite = { target: o.id, t: 0, result: null };
+    }
+  }
+}
+
 /** 電腦玩家覺得現在該不該用手上的道具 */
 function botWants(race, k) {
   const { cfg } = race;
@@ -885,6 +955,8 @@ function botWants(race, k) {
       return !!rivalAhead(race, k); // 前面有人才丟
     case 'drum':
       return race.karts.some((o) => near(o, cfg.drumRange * 0.85));
+    case 'flytrap':
+      return race.karts.some((o) => near(o, cfg.flytrapRange * 1.5)); // 附近有對手才放
     case 'magnet':
       return k.coins < cfg.coinMax - 1 && race.coins.filter((c) => c.active && !apart(race, k, c) && Math.hypot(c.x - k.x, c.y - k.y) < cfg.magnetRange * 0.9).length >= 2;
     case 'banana': {
@@ -999,6 +1071,7 @@ export function step(race, dt = 1 / 60) {
   updateCoins(race, dt, events);
   updateTraps(race, dt, events);
   updateOrbs(race, dt, events);
+  updateFlytraps(race, dt, events);
 
   const active = race.karts.filter((k) => k.connected || k.bot);
   const allDone = active.length > 0 && active.every((k) => k.finished);

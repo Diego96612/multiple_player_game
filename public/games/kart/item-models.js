@@ -3,10 +3,13 @@
 import { itemModelsError, sceneryKit } from './scenery-models.js';
 
 /** 遊戲裡用到的零件（名稱對應 items.py 的 BUILDS） */
-export const ITEM_PARTS = Object.freeze(['rocket', 'magnet', 'turtle', 'drum', 'drumsticks', 'banana', 'shield', 'coin', 'box', 'box-trim', 'star']);
+export const ITEM_PARTS = Object.freeze([
+  'rocket', 'magnet', 'turtle', 'drum', 'drumsticks', 'banana', 'shield', 'coin', 'box', 'box-trim', 'star',
+  'flytrap-leaves', 'flytrap-stem', 'flytrap-head', 'flytrap-top', 'flytrap-bottom', // 食人花：底葉、莖（遊戲裡沿曲線變形）、頭座、上下兩片捕蟲葉
+]);
 
 /** 說明頁與載不到模型時的替代圖（tools/shot-items.mjs --art 產生） */
-export const ITEM_ART = Object.freeze(['rocket', 'magnet', 'turtle', 'drum', 'banana', 'shield', 'coin', 'box', 'stun']);
+export const ITEM_ART = Object.freeze(['rocket', 'magnet', 'turtle', 'drum', 'banana', 'shield', 'flytrap', 'coin', 'box', 'stun']);
 export const artUrl = (name) => new URL(`./item-art/${name}.png`, import.meta.url).href;
 
 /** 每種材質鍵的質感：粗糙度、金屬度 */

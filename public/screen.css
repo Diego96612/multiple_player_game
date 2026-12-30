@@ -290,7 +290,7 @@ select, input {
   z-index: 10;
 }
 
-/* 道具說明：六張卡片（三欄兩列）加一排規則，整頁不用捲動；給坐在電視前的人看，字要大 */
+/* 道具說明：卡片排兩列（六張以內三欄、七八張四欄）加一排規則，整頁不用捲動；給坐在電視前的人看，字要大 */
 .step-items { overflow: hidden; gap: calc(var(--dot) * 3); justify-content: flex-start; }
 .step-items > h1 { font-size: clamp(24px, 4.4vh, 48px); }
 .item-list { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: calc(var(--dot) * 4); padding: calc(var(--dot) * 2); }
@@ -310,6 +310,11 @@ select, input {
   color: var(--mist);
   overflow: hidden;
 }
+/* 七、八張：四欄，卡片比較窄，圖縮到卡片高度的八成左右、規則排成一列，說明文字才放得下 */
+.item-list:has(> :nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.item-list:has(> :nth-child(7)) .item-art { height: 82%; }
+.item-list:has(> :nth-child(7)) + .rule-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-height: 740px) { .item-list:has(> :nth-child(7)) small { font-size: 20px; } }
 .item-art { flex: none; display: grid; place-items: center; height: 100%; aspect-ratio: 1; }
 .item-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .item-art .ico { --s: min(100%, 17vh); width: var(--s); height: var(--s); }

@@ -305,12 +305,12 @@ function standSpot(track) {
 
 const LANDMARKS = {
   water: [{ type: 'lighthouse', x: 3120, y: 1440, r: 34, angle: 0 }, { type: 'palace', x: 5180, y: 1220, r: 96, angle: -0.5 }],
-  // 森林的四棟大建築都在路邊 200～260 處（要放在急彎外側輪胎牆之外，所以約 230～245）（路寬 176），正面朝向由 sites.js 的 oncoming() 算出（往來車方向轉 35 度），
+  // 森林的四棟大建築離路中心約 253～267（路緣外約 140；要放在急彎外側輪胎牆之外）（路寬 220），正面朝向由 sites.js 的 oncoming() 算出（往來車方向轉 35 度），
   // 彼此沿賽道至少差一圈的 15%；第二棟（掛「森林小屋」字牌）放在最容易看到的位置；位置挑在彎道外側、來車正前方看得到、地勢平的地方（見 tests/unit/forest-cabins.test.js）
   trees: [
-    { type: 'greattree', x: 5540, y: 215, r: 64, angle: 0 },
-    { type: 'cabin', x: 3341, y: 2320, r: 84, angle: -0.6 }, { type: 'cabin', x: 5919, y: 3185, r: 84, angle: 0.4 },
-    { type: 'cabin', x: 453, y: 590, r: 84, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
+    { type: 'greattree', x: 5546, y: 194, r: 64, angle: 0 },
+    { type: 'cabin', x: 3358, y: 2334, r: 84, angle: -0.6 }, { type: 'cabin', x: 5935, y: 3200, r: 84, angle: 0.4 },
+    { type: 'cabin', x: 434, y: 579, r: 84, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
     { type: 'tent', x: 1380, y: 2340, r: 30, angle: 2.1 }, { type: 'tent', x: 1240, y: 2620, r: 30, angle: 0.2 },
   ],
   neon: [{ type: 'wheel', x: 1320, y: 960, r: 110, angle: 0 }, { type: 'tower', x: 5120, y: 2160, r: 100, angle: 0 }, { type: 'opera', x: 1440, y: 2360, r: 150, angle: 0 }],
@@ -768,7 +768,8 @@ export function treePositions(track) {
   // 峽谷的樹只長在緩坡和台地上，不會插在峭壁上
   const gentle = deco === 'valley' ? (p) => steepness(track, p.x, p.y) < 14 : undefined;
   const sites = deco === 'trees' ? forestSites(track) : [];  // 森林：樹不長進房子，也不擋房子正面朝路的視線（2D 地圖與 3D 共用）
-  const pick = (p) => (p.d < 400 || rand(p.i, 304) < 0.42) && (!gentle || gentle(p));
+  const { half } = trackInfo(track);
+  const pick = (p) => (p.d < half + 305 || rand(p.i, 304) < 0.42) && (!gentle || gentle(p));
   // 海灣的樹離水線至少 90，照片裡的沙灘上是空的，樹都長在後面的沙丘與海岬上
   return scatter(track, { seed: 300, count: TREES[deco] * 2, clear: 42, dry: deco === 'water' ? 90 : 14, test: pick }).slice(0, TREES[deco]).map((p, i) => {
     const k = rand(i, 303);

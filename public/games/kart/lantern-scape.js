@@ -218,10 +218,10 @@ function teaRow(track, x0, y0, seed) {
 function buildTeaTerraces(ctx) {
   const { THREE, track, q, group } = ctx;
   if (q.crowd !== 1) return; // 手機畫質的三角形預算很緊，這層是額外的裝飾，跳過不影響比賽
-  const { landmarks } = trackInfo(track);
+  const { half, landmarks } = trackInfo(track);
   const anchors = scatter(track, {
     seed: 1900, count: 2600, clear: 260, box: [-200, -200, WORLD.w + 200, WORLD.h + 200],
-    test: (p) => p.d > 260 && p.d < 1000 && p.s < -40 && !landmarks.some((m) => Math.hypot(m.x - p.x, m.y - p.y) < m.r + 70),
+    test: (p) => p.d < half + 907 && p.s < -40 && !landmarks.some((m) => Math.hypot(m.x - p.x, m.y - p.y) < m.r + 70),
   });
   const rows = [];
   for (const a of anchors) {

@@ -575,6 +575,8 @@ export const PILOT_ACTIONS = Object.freeze({
 });
 /** 龜殼出手（手甩過身體正前方）的時間；這之前畫面上先不畫剛丟出的龜殼 */
 export const TURTLE_RELEASE = 0.62 * 0.41;
+/** 香蕉皮出手（手舉過肩膀快到最高、往後拋）的時間；之後飛到落地，落地時間是 engine.js 的 trapLand */
+export const BANANA_RELEASE = 0.7 * 0.5;
 /** 鼓棒落在鼓面上的時間（秒，從動作開始算）：鼓面在這時候震動、震波從這時候開始擴散 */
 export const DRUM_HITS = Object.freeze([0.9 * 0.22, 0.9 * 0.55]);
 const POSE_BONES = ['armR', 'armL', 'head', 'body'];

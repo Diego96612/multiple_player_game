@@ -3,12 +3,13 @@
 // 新增道具多寫一行就好，抽的時候照每段的總和換算
 // desc 裡的 {名稱} 會換成 CONFIG 的數字（見 describe），這樣改數值時說明不會對不上
 export const ITEMS = {
-  rocket: { name: '渦輪火箭', icon: 'rocket', desc: '立刻往前衝刺 {rocketTime} 秒，和加速板的時間會相加', weight: [11, 28, 44] },
-  magnet: { name: '磁力繩', icon: 'magnet', desc: '{magnetTime} 秒內，附近的能量晶片會自己飛過來', weight: [7, 12, 14] },
-  turtle: { name: '烏龜殼', icon: 'turtle', desc: '往前丟 {turtleCount} 顆，碰到路邊彈開，打中暈眩 {spinTime} 秒', weight: [5, 9, 14] },
-  drum: { name: '震波鼓', icon: 'drum', desc: '{drumBodies} 台車身長內的車暈眩 {spinTime} 秒，龜殼會被震飛', weight: [11, 14, 9] },
-  banana: { name: '香蕉皮', icon: 'banana', desc: '丟在車後面，踩到的人暈眩 {spinTime} 秒', weight: [43, 25, 9] },
-  shield: { name: '護盾泡泡', icon: 'shield', desc: '{shieldTime} 秒內不會被打到，道具直接穿過去', weight: [23, 12, 10] },
+  rocket: { name: '渦輪火箭', icon: 'rocket', desc: '立刻往前衝刺 {rocketTime} 秒，和加速板的時間會相加', weight: [10, 26, 40] },
+  magnet: { name: '磁力繩', icon: 'magnet', desc: '{magnetTime} 秒內，附近的能量晶片會自己飛過來', weight: [6, 10, 10] },
+  turtle: { name: '烏龜殼', icon: 'turtle', desc: '往前丟 {turtleCount} 顆，碰到路邊彈開，打中暈眩 {spinTime} 秒', weight: [5, 8, 12] },
+  drum: { name: '震波鼓', icon: 'drum', desc: '{drumBodies} 台車身長內的車暈眩 {spinTime} 秒，龜殼會被震飛', weight: [9, 11, 7] },
+  banana: { name: '香蕉皮', icon: 'banana', desc: '丟在車後面，踩到的人暈眩 {spinTime} 秒', weight: [40, 23, 9] },
+  shield: { name: '護盾泡泡', icon: 'shield', desc: '{shieldTime} 秒內不會被打到，道具直接穿過去', weight: [20, 10, 8] },
+  flytrap: { name: '食人花', icon: 'flytrap', desc: '裝在車上 {flytrapTime} 秒，伸長脖子咬附近的車，暈眩 {spinTime} 秒', weight: [10, 12, 14] },
 };
 
 /** 說明頁底下的規則：能量晶片、暈眩、道具兩格 */

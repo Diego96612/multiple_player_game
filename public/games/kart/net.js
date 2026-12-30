@@ -5,6 +5,10 @@ import { makeBoxes, makeCoins } from './engine.js';
 const TRAPS = ['banana'];
 /** 飛行道具的種類 */
 const ORBS = ['turtle'];
+/** 食人花咬下去的結果：咬到、被護盾擋住、咬空（快照裡只傳編號，-1 是還沒咬下去） */
+const BITES = ['bite', 'block', 'miss'];
+/** 剛丟出的龜殼在這麼多秒內多帶丟出幾秒與丟的人（手機畫面的出手動畫用），之後就不帶，資料量才小 */
+const THROWN = 0.6;
 
 /** 手機快照裡的短暫動作代碼（旗標第 14、15 位），0 是沒有動作 */
 const ACT_NAMES = [null, 'turtle', 'banana', 'got'];
@@ -15,6 +19,12 @@ const bitsOf = (list) => list.map((o) => (o.active ? '1' : '0')).join('');
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
+
+/** 食人花的畫面資料：剩幾秒、正在咬誰（咬了幾秒、結果）；沒裝是 null */
+const flytrapOf = (f) => f && { left: f.left, bite: f.bite && { target: f.bite.target, t: f.bite.t, result: f.bite.result } };
+/** 食人花壓成快照的一格：[剩幾秒] 或 [剩幾秒, 咬誰, 咬了幾秒, 結果編號] */
+const packFlytrap = (f) => [r1(f.left), ...(f.bite ? [f.bite.target, r3(f.bite.t), BITES.indexOf(f.bite.result)] : [])];
+const unpackFlytrap = ([left, target, t, result] = []) => ({ left, bite: target == null ? null : { target, t, result: BITES[result] ?? null } });
 
 function driftLevel(k, cfg) {
   if (!k.drifting) return -1;
@@ -61,6 +71,7 @@ export function viewFromRace(race, { rockets, acts } = {}) {
       magnetTime: k.magnetTime,
       drift: driftLevel(k, race.cfg),
       spinAngle: k.spinTime > 0 ? k.spinAngle : 0,
+      flytrap: flytrapOf(k.flytrap),
     })),
     boxes: race.boxes,
     coins: race.coins,
@@ -94,14 +105,16 @@ export function encodeSnapshot(race, { rockets, acts } = {}) {
         (boostKind(k, race.cfg) === 'big' ? 4096 : 0) |
         (k.boostTime > 0 && rockets?.has(k.id) ? 8192 : 0) |
         ((acts?.get(k.id) ?? 0) & 3) << 14;
-      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), r1(k.magnetTime)];
+      // 第 12 格是食人花，只有裝著的車才帶
+      return [k.id, r1(k.x), r1(k.y), r3(k.angle), r3(k.moveAngle), Math.round(k.speed), flags, k.spinTime > 0 ? r3(k.spinAngle) : 0, r1(k.z), r1(k.hop), r1(k.magnetTime), ...(k.flytrap ? [packFlytrap(k.flytrap)] : [])];
     }),
     b: bitsOf(race.boxes),
     c: bitsOf(race.coins),
     cf: flyCoinsOf(race.coins).map((c) => [r1(c.x), r1(c.y), Math.round(c.z || 0), c.to]),
-    tr: race.traps.map((t) => [r1(t.x), r1(t.y), Math.round(t.z || 0), Math.max(0, TRAPS.indexOf(t.kind))]),
-    // 被震波鼓彈飛的龜殼多帶第 5 個數字（彈飛了幾秒）；舊快照沒有這一格，解出來就是沒被彈飛
-    o: race.orbs.map((o) => [r1(o.x), r1(o.y), Math.round(o.z || 0), Math.max(0, ORBS.indexOf(o.kind)), ...(o.knock != null ? [r3(o.knock)] : [])]),
+    // 還沒落地的香蕉皮多帶丟出幾秒與丟的人（手機畫出飛出去的弧線）
+    tr: race.traps.map((t) => [r1(t.x), r1(t.y), Math.round(t.z || 0), Math.max(0, TRAPS.indexOf(t.kind)), ...(t.age < race.cfg.trapLand ? [r3(t.age), t.owner] : [])]),
+    // 被震波鼓彈飛的龜殼多帶第 5 個數字（彈飛了幾秒）；剛丟出的第 5 格是 null，再帶丟出幾秒與丟的人；舊快照沒有這幾格，解出來就是一般的龜殼
+    o: race.orbs.map((o) => [r1(o.x), r1(o.y), Math.round(o.z || 0), Math.max(0, ORBS.indexOf(o.kind)), ...(o.knock != null ? [r3(o.knock)] : o.age < THROWN ? [null, r3(o.age), o.owner] : [])]),
   };
 }
 
@@ -130,6 +143,7 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     spinAngle: a[7] || 0,
     z: a[8] || 0,
     hop: a[9] || 0,
+    flytrap: a[11] ? unpackFlytrap(a[11]) : null,
   }));
   const restore = (cache, bits = '') => cache.map((b, i) => ({ x: b.x, y: b.y, z: b.z, active: bits[i] !== '0' }));
   return {
@@ -139,8 +153,8 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     boxes: restore(boxCache, msg.b),
     coins: restore(coinCache, msg.c),
     flyCoins: (msg.cf || []).map(([x, y, z, to]) => ({ x, y, z, to })),
-    traps: (msg.tr || []).map(([x, y, z, kind]) => ({ x, y, z, kind: TRAPS[kind] ?? 'banana' })),
-    orbs: (msg.o || []).map(([x, y, z, kind, knock]) => ({ x, y, z, kind: ORBS[kind] ?? 'turtle', ...(knock != null ? { knock } : {}) })),
+    traps: (msg.tr || []).map(([x, y, z, kind, age, owner]) => ({ x, y, z, kind: TRAPS[kind] ?? 'banana', ...(age != null ? { age, owner } : {}) })),
+    orbs: (msg.o || []).map(([x, y, z, kind, knock, age, owner]) => ({ x, y, z, kind: ORBS[kind] ?? 'turtle', ...(knock != null ? { knock } : {}), ...(age != null ? { age, owner } : {}) })),
   };
 }
 

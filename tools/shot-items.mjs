@@ -26,6 +26,8 @@ const ART = {
   drum: { parts: ['drum', 'drumsticks'], view: [30, 30] },
   banana: { parts: ['banana'], view: [30, 16], fill: 0.9 }, // 低角度側看，黃色外皮才佔得多；四人分割時圖很小，所以填滿九成
   shield: { parts: ['shield'], view: [36, 16] },
+  // 食人花：用遊戲裡同一套組裝（flytrap.js），擺成嘴巴張開、頭朝前的樣子
+  flytrap: { plant: { open: 0.9, reach: 0.45, target: [22, 10, 6] }, parts: [], view: [58, 14] },
   coin: { parts: ['coin'], view: [22, 8] },
   box: { parts: ['box-trim', 'box'], view: [35, 26] },
   // 暈眩：三顆繞圈的星星（零件寫成「名稱@x,y,z」可以擺位置）
@@ -33,7 +35,7 @@ const ART = {
 };
 // 實際要拍的說明頁圖
 const ARTS = Object.entries(ART).filter(([n]) => !artOnly.length || artOnly.includes(n));
-const ALL = ['rocket', 'magnet', 'turtle', 'drum', 'drumsticks', 'banana', 'shield', 'coin', 'box', 'box-trim', 'star'];
+const ALL = ['rocket', 'magnet', 'turtle', 'drum', 'drumsticks', 'banana', 'shield', 'coin', 'box', 'box-trim', 'star', 'flytrap-leaves', 'flytrap-stem', 'flytrap-head', 'flytrap-top', 'flytrap-bottom'];
 
 const app = createApp({ port: 0, host: '127.0.0.1' });
 const port = await app.start();
@@ -48,8 +50,8 @@ await page.goto(`http://127.0.0.1:${port}/`);
 
 const shots = await page.evaluate(async ([jobs, level, W, H, transparent]) => {
   const at = '/games/kart/';
-  const [THREE, scenery, models] = await Promise.all([
-    import('/vendor/three/three.module.js'), import(`${at}scenery-models.js`), import(`${at}item-models.js`),
+  const [THREE, scenery, models, flytrap] = await Promise.all([
+    import('/vendor/three/three.module.js'), import(`${at}scenery-models.js`), import(`${at}item-models.js`), import(`${at}flytrap.js`),
   ]);
   await scenery.loadItemModels();
   const set = models.itemSet(THREE, level);
@@ -104,6 +106,11 @@ const shots = await page.evaluate(async ([jobs, level, W, H, transparent]) => {
         mesh.rotation.set(0, 0.35, 0.1 * mesh.position.x);
       }
       group.add(mesh);
+    }
+    if (job.plant) {
+      const plant = flytrap.createFlytrap(THREE, set);
+      plant.pose({ grow: 1, wilt: 0, reach: 0, flash: 0, ...job.plant }, 1.3, { target: job.plant.target && new THREE.Vector3(...job.plant.target) });
+      group.add(plant.group);
     }
     scene.add(group);
     const box = new THREE.Box3().setFromObject(group);

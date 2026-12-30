@@ -47,6 +47,17 @@ export const sfx = {
   drum: () => tone(110, 0.45, 'sine', 0.16, -60),
   coin: () => tone(1320, 0.07, 'triangle', 0.05, 500),
   magnet: () => tone(180, 0.5, 'sawtooth', 0.04, 260),
+  /** 食人花長出來：往上滑的軟音，像藤蔓竄出來 */
+  sprout: () => {
+    tone(220, 0.22, 'triangle', 0.07, 330);
+    setTimeout(() => tone(440, 0.16, 'sine', 0.05, 220), 120);
+  },
+  /** 食人花咬下去：短促的「喀」一聲，咬到再加一聲低沉的咬合，被護盾彈開是清脆的「叮」 */
+  chomp: (result) => {
+    tone(520, 0.05, 'square', 0.06, -300);
+    if (result === 'bite') setTimeout(() => tone(150, 0.12, 'square', 0.07, -60), 40);
+    else if (result === 'block') setTimeout(() => tone(1250, 0.12, 'triangle', 0.06, 300), 30);
+  },
   lap: () => tone(700, 0.15, 'triangle', 0.1, 200),
   finish: () => {
     tone(523, 0.15, 'square', 0.08);

@@ -7,8 +7,9 @@ import { markReflective } from './post.js';
 import { softSpot } from './textures.js';
 import { fadeNear } from './parts.js';
 import {
-  animateFlame, animatePilot, buildKart, DRUM_HIT, DRUM_HITS, PILOT_ACTIONS, pilotActionTime, rollWheels, startPilotAction, TURTLE_RELEASE,
+  animateFlame, animatePilot, BANANA_RELEASE, buildKart, DRUM_HIT, DRUM_HITS, PILOT_ACTIONS, pilotActionTime, rollWheels, startPilotAction, TURTLE_RELEASE,
 } from './kart-models.js';
+import { createFlytrap, flytrapPose, FLYTRAP_LOOK } from './flytrap.js';
 import { BOOST_POWER, createKartFx } from './kart-fx.js';
 import { cleanLoadout } from './loadout.js';
 import { itemMesh, itemSet, artUrl } from './item-models.js';
@@ -51,7 +52,23 @@ const STICK_UP = [0.6, 0.8, 0.3];
 /** 鼓棒在動作最前面與最後面淡入淡出（由細變粗）的秒數 */
 const STICK_FADE = 0.06;
 const TURTLE_SCALE = 1.2; // 烏龜殼放大到直徑約 24，平放在路上才看得清楚
-const TURTLE_FLY = 0.15; // 龜殼從手上飛到真正位置的時間（秒，只有畫面）
+/**
+ * 丟道具的畫面（秒、遊戲單位；只有畫面，規則照 engine.js）：
+ * 龜殼從手上甩出去，走 turtleFly 秒、最高 turtleArc 的弧線落到路面再旋轉滑行；不見的時候翻滾彈開、縮小 shellGone 秒；
+ * 香蕉皮從手上往後拋，走弧線（最高 bananaArc）落到車後，落地時間就是 CONFIG.trapLand，再輕輕彈一下（bananaBounce 秒）；
+ * 道具出場彈出來 popIn 秒、結束時縮小 popOut 秒；震波鼓每敲一下擴散一圈光，到震波畫面結束（CONFIG.waveTime）時擴到最大並淡掉
+ */
+const THROW = Object.freeze({ turtleFly: 0.25, turtleArc: 9, shellGone: 0.4, bananaArc: 16, bananaBounce: 0.28, popIn: 0.15, popOut: 0.35, dust: 18 });
+/** 食人花種在車上的位置（車子座標：車尾左側的車身上，不擋前方、也不碰背上的火箭與手上的磁力繩）與大小 */
+const FLYTRAP_AT = [-22, 10.5, -10.5];
+const FLYTRAP_SCALE = 0.9;
+/** 道具出場彈出來（衝過頭一點再回來）、結束時縮小：age 是出現後幾秒，out 是還剩多少（1 以上是還沒開始收） */
+const popScale = (age, out = 1) => {
+  const x = Math.min(1, Math.max(0, age / THROW.popIn)) - 1;
+  return Math.max(0, 1 + 1.7 * x ** 3 + 0.7 * x * x) * Math.max(0, Math.min(1, out));
+};
+/** 從 a 飛到 b 的拋物線（f 是 0～1，最高點比兩端連線高 arc） */
+const arcTo = (out, a, b, f, arc) => out.lerpVectors(a, b, f).setY(out.y + 4 * arc * f * (1 - f));
 
 /**
  * 一種道具的大量複製：每個材質鍵一個 InstancedMesh，數量不夠就加倍重建。
@@ -407,6 +424,14 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
   const usedAt = new Map();
   const shieldAt = new Map();
   const bubbleMat = bubbleMaterial(THREE);
+  // 丟出去的東西各自從什麼時候開始算（手機的快照只送整數格，用這個接成連續的動畫）；不見的龜殼另外留一份畫完翻滾彈開
+  const born = new Map();
+  const bornSeen = new Set();
+  let shellsBefore = [];
+  let ghosts = [];
+  let lastTime = null;
+  // 食人花：一台車一株，用到才建；記下出現、收起來的時間與正在咬的那一口從什麼時候開始
+  const plants = new Map();
   // 人偶手上的鼓棒：沿 +x 長 1（依手到鼓面的距離拉長），前端較粗的鼓槌；所有車共用
   const stickGeo = new THREE.CylinderGeometry(0.42, 0.2, 1, 7).translate(0, 0.5, 0).rotateZ(-Math.PI / 2);
   const stickMat = new THREE.MeshStandardMaterial({ color: 0x9c3424, roughness: 0.4 });
@@ -516,6 +541,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
     rocket.add(fire);
     // 磁力繩舉在頭上、開口朝車頭；前面有一圈圈往外擴的吸力波
     const magnet = add('magnet', 'held-magnet', [13, 25, 0], 0.6);
+    magnet.userData.size = 0.6;
     const pulses = [0, 1, 2].map(() => {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
       ring.rotation.y = Math.PI / 2;
@@ -530,7 +556,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
     if (pilot) {
       pilot.armR.add(magnet);
       magnet.position.copy(pilot.handR).add(new THREE.Vector3(0.6, 2.4, 0));
-      magnet.scale.setScalar(0.34);
+      magnet.userData.size = 0.34;
       drum.position.set(DRUM_AT[0], DRUM_AT[1], 0);
       drum.scale.setScalar(DRUM_SCALE);
     }
@@ -555,18 +581,24 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
   }
 
   function heldItems(k, mesh, u, time) {
-    // 護盾：車子外罩一個半透明大泡泡，最後 0.7 秒閃爍提示快結束
-    if (u.shield.material !== bubbleMat) {
-      u.shield.material = bubbleMat;
-      u.shield.scale.set(1.3, 0.95, 1.05);
+    // 護盾：車子外罩一個半透明大泡泡（每台自己一份材質，才能各自淡入淡出）；一開始脹開，最後 0.7 秒閃爍提示，最後 popOut 秒變大淡出
+    if (!u.shield.material.uniforms) {
+      u.shield.material = bubbleMat.clone();
       u.shield.renderOrder = 3;
     }
     if (k.shield && !shieldAt.has(k.id)) shieldAt.set(k.id, time);
     if (!k.shield) shieldAt.delete(k.id);
     const shieldAge = k.shield ? time - shieldAt.get(k.id) : 0;
-    const ending = shieldAge > CONFIG.shieldTime - 0.7;
-    u.shield.visible = !!k.shield && (!ending || Math.floor(time * 10) % 2 === 0);
-    bubbleMat.uniforms.time.value = time;
+    const left = CONFIG.shieldTime - shieldAge;
+    const fadeOut = Math.max(0, Math.min(1, left / THROW.popOut));
+    const blink = left < 0.7 && left > THROW.popOut ? 0.6 + 0.4 * Math.cos(time * 22) : 1;
+    u.shield.visible = !!k.shield && fadeOut > 0;
+    const grow = Math.min(1, shieldAge / THROW.popIn);
+    const swell = 0.6 + 0.4 * (1 - (1 - grow) ** 3) + (1 - fadeOut) * 0.15;
+    u.shield.scale.set(1.3 * swell, 0.95 * swell, 1.05 * swell);
+    u.shield.material.uniforms.time.value = time;
+    u.shield.material.uniforms.fade.value = fadeOut * blink * Math.min(1, grow * 2);
+    if (k.wave && !waveStart.has(k.id)) waveStart.set(k.id, time);
     if (!items) return;
     const use = usedAt.get(k.id);
     if (use && use.at == null) use.at = time;
@@ -578,11 +610,22 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
     const bottleOn = !!k.shield && shieldAge < 0.9;
     if (!rocketOn && !k.magnet && !drumOn && !bottleOn && !holders.has(k.id)) return;
     const h = holderOf(mesh, k.id);
-    h.rocket.visible = rocketOn;
-    if (rocketOn) {
-      h.fire.scale.set(0.8 + Math.sin(time * 47) * 0.2 + Math.sin(time * 29) * 0.1, 1, 1);
+    // 火箭：綁上去時彈出來，衝刺結束後火焰變小、火箭縮小 popOut 秒才收掉
+    if (rocketOn && h.rocketOn == null) h.rocketOn = time;
+    if (rocketOn) h.rocketOff = null;
+    else if (h.rocketOn != null) {
+      h.rocketOff ??= time;
+      if (time - h.rocketOff >= THROW.popOut) h.rocketOn = h.rocketOff = null;
     }
+    h.rocket.visible = h.rocketOn != null;
+    if (h.rocket.visible) {
+      const out = h.rocketOff == null ? 1 : 1 - (time - h.rocketOff) / THROW.popOut;
+      h.rocket.scale.setScalar(0.85 * popScale(time - h.rocketOn, out));
+      h.fire.scale.set((0.8 + Math.sin(time * 47) * 0.2 + Math.sin(time * 29) * 0.1) * out * out, out, out);
+    }
+    // 磁力繩：拿出來時彈出來，最後 popOut 秒縮小收起來（剩下的時間快照裡有，手機也一樣）
     h.magnet.visible = !!k.magnet;
+    if (k.magnet) h.magnet.scale.setScalar(h.magnet.userData.size * popScale(CONFIG.magnetTime - k.magnetTime, k.magnetTime / THROW.popOut));
     const pilot = u.pilot;
     if (pilot) pilot.pose = k.magnet ? 'magnet' : drumOn ? 'drum' : null;
     if (k.magnet) {
@@ -598,10 +641,12 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
     h.drum.visible = drumOn;
     // 鼓棒的顯示、朝向與粗細等人偶動作算完再由 fitSticks 決定（這裡只管鼓）
     if (drumOn && u.pilot) {
-      // 鼓棒落下的那一刻鼓面往下一沉再彈回來
+      // 鼓棒落下的那一刻鼓面往下一沉再彈回來；鼓拿出來時彈出來，震波快結束時縮小收起來
       const since = act?.name === 'drum' ? Math.min(...DRUM_HITS.map((t) => (act.t >= t ? act.t - t : Infinity))) : Infinity;
       const shake = Number.isFinite(since) ? Math.exp(-since * 16) * Math.cos(since * 60) : 0;
-      h.drum.scale.set(DRUM_SCALE * (1 + shake * 0.06), DRUM_SCALE * (1 - shake * 0.1), DRUM_SCALE * (1 + shake * 0.06));
+      const waveAge = time - (waveStart.get(k.id) ?? time);
+      const size = DRUM_SCALE * popScale(act?.name === 'drum' ? act.t : waveAge, k.wave ? (CONFIG.waveTime - waveAge) / THROW.popOut : 1);
+      h.drum.scale.set(size * (1 + shake * 0.06), size * (1 - shake * 0.1), size * (1 + shake * 0.06));
     } else if (drumOn) {
       // 一次震波敲兩下：鼓棒抬起、落下
       const hit = Math.abs(Math.sin(time * 13));
@@ -615,6 +660,59 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
       h.bottle.scale.setScalar(0.8 * pop);
       h.bottle.rotation.y = shieldAge * 4;
     }
+  }
+
+  /**
+   * 食人花（一台車一株，用到才建）：出場長出來、搖擺開合、頭轉向最近的對手、咬人時脖子伸到對方車上；
+   * 收起來（時間到、被打暈）時枯萎縮小。手機靠快照裡的食人花資料，咬的那一口從收到的秒數接著往下數
+   */
+  function plantOn(k, mesh, time, all) {
+    let pl = plants.get(k.id);
+    if (!items || (!k.flytrap && !pl?.state)) return;
+    if (!pl) {
+      const fx = createFlytrap(THREE, items);
+      const holder = new THREE.Group();
+      holder.name = 'flytrap-holder';
+      holder.position.set(...FLYTRAP_AT);
+      holder.scale.setScalar(FLYTRAP_SCALE);
+      holder.add(fx.group);
+      mesh.add(holder);
+      pl = { fx, state: null, biteStart: 0, popped: null };
+      plants.set(k.id, pl);
+    }
+    if (k.flytrap && (!pl.state || pl.state.end != null)) pl.state = { start: time, end: null, bite: null };
+    if (!k.flytrap && pl.state.end == null) pl.state.end = time;
+    if (pl.state.end != null && time - pl.state.end > FLYTRAP_LOOK.wilt) {
+      pl.state = null;
+      pl.fx.group.visible = false;
+      return;
+    }
+    const b = k.flytrap?.bite;
+    if (b && (!pl.state.bite || pl.state.bite.target !== b.target || Math.abs(time - b.t - pl.biteStart) > 0.25)) pl.biteStart = time - b.t;
+    pl.state.bite = b ? { target: b.target, t: time - pl.biteStart, result: b.result } : null;
+    const pose = flytrapPose(pl.state, time);
+    const g = pl.fx.group;
+    g.updateWorldMatrix(true, false);
+    const victim = b && karts.get(b.target);
+    const target = victim ? g.worldToLocal(tmp.copy(victim.position).setY(victim.position.y + 13)).clone() : null;
+    // 咬到的那一刻在對方車上冒小火花與葉屑（每一口只冒一次）
+    if (b?.result === 'bite' && pl.popped !== pl.biteStart && victim) {
+      pl.popped = pl.biteStart;
+      kartFx.pop('bite', [victim.position.x, victim.position.y + 14, victim.position.z]);
+    }
+    // 頭轉向最近的對手（沒完賽的別台車，三倍咬人範圍內）
+    let look = null;
+    let best = (CONFIG.flytrapRange * 3) ** 2;
+    for (const o of all) {
+      const m = karts.get(o.id);
+      if (o.id === k.id || o.finished || !m) continue;
+      const d = (o.x - k.x) ** 2 + (o.y - k.y) ** 2;
+      if (d < best) {
+        best = d;
+        look = m.position;
+      }
+    }
+    pl.fx.pose(pose, time, { target, look: look && g.worldToLocal(tmp.copy(look)) });
   }
 
   return {
@@ -694,16 +792,67 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
         dummy.scale.setScalar(0.9);
         return true;
       });
-      // 香蕉皮平放在路面，方向依位置固定；烏龜殼平放在路面上一邊轉一邊前進
+      const dt = lastTime == null ? 0 : Math.max(0, Math.min(0.1, time - lastTime));
+      lastTime = time;
+      /** 丟出去的東西從什麼時候開始算：主畫面每幀都有 age；手機的 age 只在快照裡、一秒 30 次，所以記下出手的時間自己往下數 */
+      const ageOf = (key, age) => {
+        bornSeen.add(key);
+        const b = born.get(key);
+        if (b == null || (age != null && Math.abs(time - age - b) > 0.25)) born.set(key, age == null ? -Infinity : time - age);
+        return time - born.get(key);
+      };
+      /** 人偶的拳頭（有在做這個丟的動作才算），沒有就從車尾上方丟出去 */
+      const handOf = (owner, action, out) => {
+        const mesh = karts.get(owner);
+        const p = mesh?.userData.pilot;
+        if (p && pilotActionTime(mesh, time)?.name === action) return out.copy(p.handR).applyMatrix4(p.armR.matrixWorld);
+        return mesh ? mesh.localToWorld(out.set(-14, 20, 0)) : null;
+      };
+      const from = new THREE.Vector3();
+      const to = new THREE.Vector3();
+      // 香蕉皮：人偶往後拋時從手上飛出去，走弧線落到路面（落地時間是 trapLand），輕輕彈一下再停好；方向依位置固定
       const traps = view.traps.filter((t) => (t.kind ?? 'banana') === 'banana');
       layers.banana.set(traps, (t) => {
-        dummy.position.set(t.x, heightOf(t) + 0.3, t.y);
-        dummy.rotation.set(0, ((t.x * 12.9898 + t.y * 78.233) % TAU_), 0);
+        const yaw = (t.x * 12.9898 + t.y * 78.233) % TAU_;
+        const age = ageOf(`b${t.x}|${t.y}`, t.age);
+        to.set(t.x, heightOf(t) + 0.3, t.y);
+        dummy.position.copy(to);
+        dummy.rotation.set(0, yaw, 0);
         dummy.scale.setScalar(1);
+        if (age < BANANA_RELEASE) return false;
+        // 不知道是誰丟的（手機剛好在落地那一刻才收到）就直接畫在落點
+        if (age < CONFIG.trapLand && handOf(t.owner, 'banana', from)) {
+          const f = (age - BANANA_RELEASE) / (CONFIG.trapLand - BANANA_RELEASE);
+          arcTo(dummy.position, from, to, f, THROW.bananaArc);
+          dummy.rotation.set((1 - f) * 7, yaw + (1 - f) * 4, (1 - f) * 3);
+          dummy.scale.setScalar(0.5 + 0.5 * f);
+        } else {
+          const g = Math.max(0, age - CONFIG.trapLand) / THROW.bananaBounce;
+          if (g < 1) {
+            dummy.position.y += Math.sin(Math.PI * g) * 2.4 * (1 - g);
+            dummy.scale.set(1 + 0.12 * Math.sin(Math.PI * g * 2) * (1 - g), 1 - 0.18 * Math.sin(Math.PI * g * 2) * (1 - g), 1);
+          }
+        }
         return true;
       });
+      // 烏龜殼：從人偶手上甩出去，短短一段弧線落到路面，再一邊轉一邊滑行（後面揚起小塵）；
+      // 不見的時候（打中人、過了第一名）在最後的位置翻滾彈開、縮小 shellGone 秒（只是畫面，規則裡早就沒了）
       const shells = view.orbs.filter((o) => (o.kind ?? 'turtle') === 'turtle');
-      layers.turtle.set(shells, (o, i) => {
+      const now = shells.map((o) => ({ x: o.x, y: o.y, z: heightOf(o) + 0.5, knock: o.knock != null }));
+      for (const b of shellsBefore) {
+        if (b.knock || now.some((o) => (o.x - b.x) ** 2 + (o.y - b.y) ** 2 < 70 * 70)) continue;
+        ghosts.push({ ...b, ghost: time, spin: Math.random() * TAU_ });
+      }
+      shellsBefore = now;
+      ghosts = ghosts.filter((g) => time - g.ghost < THROW.shellGone);
+      layers.turtle.set([...shells, ...ghosts], (o, i) => {
+        if (o.ghost != null) {
+          const f = (time - o.ghost) / THROW.shellGone;
+          dummy.position.set(o.x + Math.cos(o.spin) * 14 * f, o.z + 26 * f - 22 * f * f, o.y + Math.sin(o.spin) * 14 * f);
+          dummy.rotation.set(f * 9, o.spin + f * 6, f * 5);
+          dummy.scale.setScalar(TURTLE_SCALE * (1 - f * f));
+          return true;
+        }
         dummy.position.set(o.x, heightOf(o) + 0.5, o.y);
         if (o.knock != null) {
           // 被震波鼓彈開：規則裡已經往外飛、往上拋（高度在 z 裡），這裡加上翻滾，越飛越小直到消失
@@ -712,19 +861,22 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
           dummy.scale.setScalar(TURTLE_SCALE * (1 - f * f));
           return true;
         }
-        // 剛丟出的龜殼等人偶的手甩過身體前方才出現，從拳頭的位置飛到真正的位置（只影響畫面，不影響規則）
-        const owner = karts.get(o.owner);
-        if (o.age != null && o.age < TURTLE_RELEASE + TURTLE_FLY && pilotActionTime(owner, time)?.name === 'turtle') {
-          if (o.age < TURTLE_RELEASE) return false;
-          const p = owner.userData.pilot;
-          const fist = p.handR.clone().applyMatrix4(p.armR.matrixWorld);
-          const f = (o.age - TURTLE_RELEASE) / TURTLE_FLY;
-          dummy.position.lerpVectors(fist, dummy.position, f * f * (3 - 2 * f));
-          dummy.scale.setScalar(TURTLE_SCALE * (0.3 + 0.7 * f)); // 拿在手上時小小的，飛出去才變成路上的大小
-        } else dummy.scale.setScalar(TURTLE_SCALE);
         dummy.rotation.set(0, time * 11 + i * 2.1, 0);
+        dummy.scale.setScalar(TURTLE_SCALE);
+        const age = o.age == null ? Infinity : ageOf(`t${o.owner}`, o.age);
+        if (age < TURTLE_RELEASE + THROW.turtleFly) {
+          // 剛丟出：等人偶的手甩過身體前方才出現，從拳頭飛一段弧線到真正的位置（拿在手上時小小的，落地變成路上的大小）
+          if (age < TURTLE_RELEASE) return false;
+          if (handOf(o.owner, 'turtle', from)) {
+            const f = (age - TURTLE_RELEASE) / THROW.turtleFly;
+            arcTo(dummy.position, from, to.copy(dummy.position), f * f * (3 - 2 * f), THROW.turtleArc);
+            dummy.scale.setScalar(TURTLE_SCALE * (0.3 + 0.7 * f));
+          }
+        } else if (Math.random() < dt * THROW.dust) kartFx.pop('dust', [o.x, dummy.position.y, o.y]);
         return true;
       });
+      for (const key of born.keys()) if (!bornSeen.has(key)) born.delete(key);
+      bornSeen.clear();
 
       const waves = [];
       for (const k of view.karts) {
@@ -766,12 +918,13 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
           u.flags = { finished: !!k.finished, shield: !!k.shield, wave: !!k.wave, rocket: !!k.rocket, act: k.act ?? null };
         }
         heldItems(k, mesh, u, time);
+        plantOn(k, mesh, time, view.karts);
         // 四輪滾動、前輪轉向：有方向盤角度就用，手機快照沒有就用轉向速度推估
         rollWheels(mesh, k.speed || 0, k.wheel ?? swing * 0.4, time);
         // 人偶：頭跟著方向盤轉、暈眩時換螺旋眼並搖頭（沒有 Blender 人偶的角色不做事）
         animatePilot(mesh, !!(k.stun || k.spinAngle), time);
         fitSticks(k, mesh, u, time);
-        if (k.wave) waves.push([mesh, k.id]);
+        if (k.wave) waves.push([mesh, k.id, 0], [mesh, k.id, 1]); // 敲兩下，一下一圈
         u.paint.transparent = !k.connected;
         u.paint.opacity = k.connected ? 1 : 0.45;
       }
@@ -819,15 +972,15 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
       rings.forEach((ring, i) => {
         ring.visible = i < waves.length;
         if (!ring.visible) return;
-        const [mesh, id] = waves[i];
+        const [mesh, id, hit] = waves[i];
         if (!waveStart.has(id)) waveStart.set(id, time);
-        // 有人偶時震波從鼓棒第一下落在鼓面上才開始擴散，一樣在震波結束前擴到最大
-        const delay = mesh.userData.pilot ? DRUM_HITS[0] : 0;
-        const p = Math.min(1, (time - waveStart.get(id) - delay) / (CONFIG.waveTime * 0.9 - delay));
+        // 鼓棒每落下一次（沒有人偶就照固定的節奏）擴散一圈，到震波畫面結束時剛好擴到真正的範圍，一路慢慢變淡
+        const delay = mesh.userData.pilot ? DRUM_HITS[hit] : hit * 0.3;
+        const p = Math.min(1, (time - waveStart.get(id) - delay) / (CONFIG.waveTime - delay));
         ring.visible = p >= 0;
         ring.position.copy(mesh.position).y += 6;
-        ring.scale.setScalar(20 + (1 - (1 - p) * (1 - p)) * (CONFIG.drumRange - 20));
-        ring.material.opacity = 0.85 * (1 - p * 0.75);
+        ring.scale.setScalar(20 + (1 - (1 - p) ** 2) * (CONFIG.drumRange - 20));
+        ring.material.opacity = 0.85 * (1 - p) ** 0.6 * (hit ? 0.7 : 1);
       });
     },
     /**
@@ -857,6 +1010,7 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
       return true;
     },
     dispose() {
+      for (const pl of plants.values()) pl.fx.dispose();
       scene.environment?.dispose();
       scene.traverse((o) => {
         if (!o.geometry?.userData?.shared) o.geometry?.dispose?.(); // 人偶幾何各車、各場比賽共用，不丟

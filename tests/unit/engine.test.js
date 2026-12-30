@@ -654,14 +654,14 @@ const throughCorner = (track, cc, loadout, drift) => {
   return wall;
 };
 
-test('轉彎變慢後，每張地圖最急的彎：轉彎按煞車甩尾，三個 cc、最慢最快配備都不碰牆；50、150cc 只打方向也過得去', () => {
+test('轉彎變慢後，每張地圖最急的彎：三個 cc、最慢最快配備，甩尾或只打方向都不碰牆', () => {
   const bay = TRACKS.reduce((m, t) => (tightest(t).r < tightest(m).r ? t : m));
   assert.equal(bay.id, 'bay', '最急的彎在海灣');
   for (const track of TRACKS) {
     for (const cc of [50, 150, 300]) {
       for (const loadout of extremeLoadouts()) {
         assert.equal(throughCorner(track, cc, loadout, true), 0, `${track.id} ${cc}cc 甩尾`);
-        if (cc < 300 || track === bay) assert.equal(throughCorner(track, cc, loadout, false), 0, `${track.id} ${cc}cc 不甩尾`);
+        assert.equal(throughCorner(track, cc, loadout, false), 0, `${track.id} ${cc}cc 不甩尾`);
       }
     }
   }
@@ -910,15 +910,15 @@ const put = (race, k, seg, lane = 0) => {
   });
 };
 
-test('只剩六種道具，每種都有名稱、圖示、說明，設定值也只留還在用的', () => {
-  assert.deepEqual(Object.keys(ITEMS).sort(), ['banana', 'drum', 'magnet', 'rocket', 'shield', 'turtle']);
+test('七種道具（多了食人花），每種都有名稱、圖示、說明，設定值也只留還在用的', () => {
+  assert.deepEqual(Object.keys(ITEMS).sort(), ['banana', 'drum', 'flytrap', 'magnet', 'rocket', 'shield', 'turtle']);
   for (const [id, it] of Object.entries(ITEMS)) {
     assert.ok(it.name && it.icon && it.desc, id);
     assert.equal(it.weight.length, 3);
     assert.ok(!('count' in it) && !('global' in it), `${id} 不該再有次數或全場旗標`);
   }
   assert.deepEqual(Object.fromEntries(Object.entries(ITEMS).map(([id, it]) => [id, it.weight])), {
-    rocket: [11, 28, 44], magnet: [7, 12, 14], turtle: [5, 9, 14], drum: [11, 14, 9], banana: [43, 25, 9], shield: [23, 12, 10],
+    rocket: [10, 26, 40], magnet: [6, 10, 10], turtle: [5, 8, 12], drum: [9, 11, 7], banana: [40, 23, 9], shield: [20, 10, 8], flytrap: [10, 12, 14],
   });
   for (const key of ['globalCooldown', 'slipTime', 'slipGrip', 'drumTargets', 'springLift', 'cloakTime', 'pilotTime', 'stormTime', 'orbSpeed', 'orbLife', 'marbleSpeed', 'discSpeed', 'cometSpeed', 'turtlePast', 'padSize', 'turtleSpread']) {
     assert.ok(!(key in CONFIG), `${key} 應該刪掉`);
@@ -1228,9 +1228,15 @@ test('香蕉皮：丟在車後，踩到的人暈眩並消失；自己剛放的�
   runSteps(race, 5);
   assert.equal(b.spinTime, 0, '剛放的不會黏到自己');
   assert.equal(race.traps.length, 1);
-  // 別人踩上去
-  Object.assign(a, { x: tr.x, y: tr.y });
-  const hit = runSteps(race, 1);
+  // 還在空中飛（trapLand 秒內）：別人開到落點上也踩不到
+  Object.assign(a, { x: tr.x, y: tr.y, speed: 0 });
+  runSteps(race, Math.floor(CONFIG.trapLand * 60) - 6);
+  assert.ok(tr.age < CONFIG.trapLand);
+  assert.equal(a.spinTime, 0, '落地前不會害人踩到');
+  assert.equal(race.traps.length, 1);
+  // 落地了才踩到
+  Object.assign(b, { x: tr.x + 200, y: tr.y });
+  const hit = runSteps(race, 2);
   assert.ok(hit.some((e) => e.type === 'hit' && e.id === 1 && e.cause === 'banana'));
   assert.ok(a.spinTime > 0);
   assert.equal(race.traps.length, 0, '踩到就消失');
@@ -1251,7 +1257,7 @@ test('震波鼓：以自己為中心 5 台車身長（280）內、同一層的�
   assert.ok(race.karts.slice(2).every((k) => k.spinTime > 0));
   assert.equal(race.karts[0].spinTime, 0, '不會打到自己');
   assert.ok(race.karts[0].waveTime > 0);
-  runSteps(race, 40);
+  runSteps(race, Math.ceil(CONFIG.waveTime * 60) + 1);
   assert.equal(race.karts[0].waveTime, 0);
   // 範圍外的不受影響
   const far = lineUp(2, 40); // 隔 400
@@ -1898,4 +1904,169 @@ test('電腦玩家會撿第二個道具、兩格都會用；手上的條件一�
   const full = hold('banana');
   assert.ok(full < 8 && full > 4, `兩格滿 ${full} 秒`);
   assert.ok(single > 11 && single < 16, `只有一格 ${single} 秒`);
+});
+
+// ---------- 食人花 ----------
+/** 在 race 裡把 id 這台車放到 from 車的正前方 dist 處 */
+const ahead = (race, from, id, dist) => {
+  const k = race.karts.find((o) => o.id === id);
+  const x = from.x + Math.cos(from.angle) * dist;
+  const y = from.y + Math.sin(from.angle) * dist;
+  const { seg, t } = nearestOnTrack(race.track, x, y);
+  Object.assign(k, { x, y, z: from.z, seg, t, progress: seg, lastGood: { x, y, seg }, angle: from.angle, moveAngle: from.angle, speed: 0 });
+  return k;
+};
+/** 全部停住不動，只看食人花 */
+const parked = (n) => {
+  const race = lineUp(n, 40);
+  for (const k of race.karts) Object.assign(k, { speed: 0 });
+  return race;
+};
+const bites = (events) => events.filter((e) => e.type === 'bite');
+/** 跑到食人花開始伸脖子為止，回傳跑了幾步 */
+const untilBite = (race, k) => {
+  let n = 0;
+  for (; !k.flytrap?.bite && n < 600; n++) runSteps(race, 1);
+  return n;
+};
+
+test('食人花：裝在車上 flytrapTime 秒，範圍內最近的車被伸長脖子咬到（伸 flytrapReach 秒才判定），暈眩走 hitKart', () => {
+  assert.equal(CONFIG.flytrapTime, 6);
+  assert.ok(CONFIG.flytrapRange >= 2 * CONFIG.bodyLength && CONFIG.flytrapRange <= 2.6 * CONFIG.bodyLength, '約兩個多車身');
+  const race = parked(3);
+  const [a] = race.karts;
+  ahead(race, a, 2, CONFIG.flytrapRange - 10);
+  ahead(race, a, 3, 60); // 比較近的先咬
+  give(race, 1, 'flytrap');
+  assert.ok(Math.abs(a.flytrap.left - CONFIG.flytrapTime) < 1e-9);
+  // 先長出來 flytrapGrow 秒，這段時間不咬
+  const grow = untilBite(race, a);
+  assert.ok(Math.abs(grow - CONFIG.flytrapGrow * 60) <= 2, `${grow} 步才開始咬`);
+  assert.deepEqual([a.flytrap.bite.target, a.flytrap.bite.result], [3, null]);
+  const reach = Math.ceil(CONFIG.flytrapReach * 60);
+  let ev = runSteps(race, reach - 2);
+  assert.equal(bites(ev).length, 0, '伸到之前不會判定');
+  assert.equal(race.karts[2].spinTime, 0);
+  ev = runSteps(race, 3);
+  assert.deepEqual(bites(ev).map((e) => [e.id, e.target, e.result]), [[1, 3, 'bite']]);
+  assert.ok(ev.some((e) => e.type === 'hit' && e.id === 3 && e.cause === 'flytrap'));
+  assert.ok(race.karts[2].spinTime > 0);
+  // 縮回來 flytrapBack 秒，再隔 flytrapRest 秒才咬下一台（暈眩中的不咬，所以換 2 號）
+  runSteps(race, Math.ceil(CONFIG.flytrapBack * 60) + 1);
+  assert.equal(a.flytrap.bite, null);
+  runSteps(race, Math.floor(CONFIG.flytrapRest * 60) - 2);
+  assert.equal(a.flytrap.bite, null, '冷卻中');
+  runSteps(race, 3);
+  assert.equal(a.flytrap.bite?.target, 2);
+  // 時間到就收起來
+  runSteps(race, Math.ceil(CONFIG.flytrapTime * 60));
+  assert.equal(a.flytrap, null);
+});
+
+test('食人花：範圍外、別的層、完賽、暈眩中的車不咬；自己不咬自己', () => {
+  const race = parked(5);
+  const [a, b, c, d, e] = race.karts;
+  ahead(race, a, 2, CONFIG.flytrapRange + 5);
+  ahead(race, a, 3, 40);
+  c.hop = 90; // 飛在空中算不同層
+  c.vz = 1;
+  ahead(race, a, 4, 50);
+  d.finished = true;
+  ahead(race, a, 5, 60);
+  e.spinTime = 99;
+  give(race, 1, 'flytrap');
+  for (let i = 0; i < 60; i++) {
+    c.hop = 90;
+    runSteps(race, 1);
+  }
+  assert.equal(a.flytrap.bite, null);
+  assert.equal(b.spinTime, 0);
+});
+
+test('食人花：伸出去的過程中對方跑出範圍（多 flytrapSlack 寬容）就咬空；有護盾就被彈回來，不算咬到', () => {
+  const race = parked(2);
+  const [a, b] = race.karts;
+  ahead(race, a, 2, CONFIG.flytrapRange - 5);
+  give(race, 1, 'flytrap');
+  untilBite(race, a);
+  ahead(race, a, 2, CONFIG.flytrapRange + CONFIG.flytrapSlack - 2); // 跑遠一點點還咬得到
+  let ev = runSteps(race, Math.ceil(CONFIG.flytrapReach * 60) + 1);
+  assert.equal(bites(ev)[0].result, 'bite');
+  // 咬空
+  const miss = parked(2);
+  const [m] = miss.karts;
+  ahead(miss, m, 2, CONFIG.flytrapRange - 5);
+  give(miss, 1, 'flytrap');
+  untilBite(miss, m);
+  ahead(miss, m, 2, CONFIG.flytrapRange + CONFIG.flytrapSlack + 5);
+  ev = runSteps(miss, Math.ceil(CONFIG.flytrapReach * 60) + 1);
+  assert.equal(bites(ev)[0].result, 'miss');
+  assert.equal(miss.karts[1].spinTime, 0);
+  // 咬空的不算咬過，回來範圍內冷卻完就再咬
+  ahead(miss, m, 2, 60);
+  ev = runSteps(miss, Math.ceil((CONFIG.flytrapBack + CONFIG.flytrapRest + CONFIG.flytrapReach) * 60) + 4);
+  assert.equal(bites(ev)[0].result, 'bite');
+  // 護盾擋住
+  const shield = parked(2);
+  ahead(shield, shield.karts[0], 2, 60);
+  shield.karts[1].shieldTime = 2;
+  give(shield, 1, 'flytrap');
+  untilBite(shield, shield.karts[0]);
+  ev = runSteps(shield, Math.ceil(CONFIG.flytrapReach * 60) + 2);
+  assert.equal(bites(ev)[0].result, 'block');
+  assert.equal(shield.karts[1].spinTime, 0);
+  assert.ok(!ev.some((e) => e.type === 'hit'));
+  void b;
+});
+
+test('食人花：同一台車 flytrapRepeat 秒內不重複咬，過了才再咬', () => {
+  const race = parked(2);
+  const [a, b] = race.karts;
+  ahead(race, a, 2, 60);
+  give(race, 1, 'flytrap');
+  a.flytrap.left = 99;
+  const ev = [];
+  for (let i = 0; i < 60 * 8 && ev.length < 2; i++) {
+    b.spinTime = Math.min(b.spinTime, 1e-9); // 不等暈眩，只看冷卻規則
+    ev.push(...bites(runSteps(race, 1)).map((e) => ({ ...e, time: race.time })));
+  }
+  assert.equal(ev.length, 2);
+  assert.ok(ev.every((e) => e.result === 'bite'));
+  const gap = ev[1].time - ev[0].time;
+  // 3 秒一到才開始伸，伸到了才咬下去
+  const want = CONFIG.flytrapRepeat + CONFIG.flytrapReach;
+  assert.ok(Math.abs(gap - want) < 0.05, `隔了 ${gap} 秒`);
+});
+
+test('食人花：自己被打暈就枯掉收起來；再用一次重新計時；完賽也收起來', () => {
+  const race = parked(2);
+  const [a] = race.karts;
+  give(race, 1, 'flytrap');
+  runSteps(race, 30);
+  give(race, 1, 'flytrap');
+  assert.ok(Math.abs(a.flytrap.left - CONFIG.flytrapTime) < 1e-9, '重新計時');
+  race.traps.push({ kind: 'banana', x: a.x, y: a.y, z: a.z, owner: 9, age: CONFIG.trapLand });
+  runSteps(race, 1);
+  assert.ok(a.spinTime > 0);
+  assert.equal(a.flytrap, null);
+  give(race, 1, 'flytrap');
+  assert.equal(a.flytrap, null, '暈眩中不能用道具');
+  a.spinTime = 0;
+  give(race, 1, 'flytrap');
+  a.finished = true;
+  runSteps(race, 1);
+  assert.equal(a.flytrap, null);
+});
+
+test('電腦玩家的食人花：附近有對手才放', () => {
+  const race = parked(2);
+  const [a] = race.karts;
+  ahead(race, a, 2, CONFIG.flytrapRange * 3);
+  a.bot = true;
+  a.item = 'flytrap';
+  a.botBrain = { lane: 0, itemDelay: 0, hold: 0, skill: 1 };
+  assert.equal(botThink(race, a), false);
+  ahead(race, a, 2, CONFIG.flytrapRange);
+  a.botBrain.itemDelay = 0;
+  assert.equal(botThink(race, a), true);
 });
