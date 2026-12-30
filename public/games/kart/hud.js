@@ -170,20 +170,41 @@ function lamps(ctx, cx, y, size, lit, go) {
   }
 }
 
-/** 一格道具：hand 是手上那格（黃框、亮），否則是備用格（灰框）；rolling 時輪播道具圖並閃框，沒有道具也沒在抽就不畫 */
+/** 階梯圓：直徑 n 格、一格 d 像素，一列一列填，邊緣全是硬邊；clip 為真時改成設定裁切範圍 */
+function pxDisc(ctx, cx, cy, n, d, color, clip = false) {
+  const r = n / 2;
+  if (clip) ctx.beginPath();
+  else ctx.fillStyle = color;
+  for (let j = 0; j < n; j++) {
+    const dy = j + 0.5 - r;
+    const half = Math.round(Math.sqrt(r * r - dy * dy));
+    if (clip) ctx.rect(cx - half * d, cy + (j - r) * d, 2 * half * d, d);
+    else ctx.fillRect(cx - half * d, cy + (j - r) * d, 2 * half * d, d);
+  }
+  if (clip) ctx.clip();
+}
+
+/** 道具圓框的直徑（格數，一定是偶數）：圖的內容最遠離中心約 0.49 個圖寬，裡圈要留出來，外面再加 2 圈外框 */
+const discCells = (slot, b) => 2 * Math.ceil((1.1 * slot) / b / 2) + 4;
+
+/** 一格道具（圓框）：hand 是手上那格（黃框、大），否則是備用格（灰框、小）；rolling 時輪播道具圖並閃框，沒有道具也沒在抽就不畫 */
 function itemSlot(ctx, x, y, slot, b, item, rolling, beat, hand) {
   const shown = item ?? (rolling ? ITEM_IDS[beat % ITEM_IDS.length] : null);
   if (!shown) return;
   const flash = rolling && beat % 2 === 0;
-  const box = slot + 4 * b;
-  pxPanel(ctx, x, y, box, box, {
-    dot: b,
-    fill: rolling ? PAL.navy2 : PAL.navy,
-    border: rolling ? (flash ? PAL.white : PAL.violet) : hand ? PAL.yellow : PAL.ink,
-    hi: rolling ? PAL.violet : hand ? '#fff0a8' : PAL.steel,
-    lo: PAL.ink,
-  });
-  drawArt(ctx, shown, x + 2 * b, y + 2 * b + (flash ? -b : 0), slot, ITEMS[shown].icon, beat >> 1);
+  const n = discCells(slot, b);
+  const cx = x + (n * b) / 2;
+  const cy = y + (n * b) / 2;
+  pxDisc(ctx, cx + b, cy + b, n, b, 'rgba(5,8,20,0.55)');
+  pxDisc(ctx, cx, cy, n, b, PAL.ink);
+  pxDisc(ctx, cx, cy, n - 2, b, rolling ? (flash ? PAL.white : PAL.violet) : hand ? PAL.yellow : PAL.steel);
+  ctx.save();
+  pxDisc(ctx, cx, cy, n - 4, b, null, true);
+  ctx.fillStyle = rolling ? PAL.violet : hand ? '#fff0a8' : PAL.steel;
+  ctx.fillRect(x, y, n * b, n * b);
+  pxDisc(ctx, cx + b, cy + b, n - 4, b, rolling ? PAL.navy2 : PAL.navy);
+  ctx.restore();
+  drawArt(ctx, shown, Math.round(cx - slot / 2), Math.round(cy - slot / 2 + (flash ? -b : 0)), slot, ITEMS[shown].icon, beat >> 1);
 }
 
 function drawCell(ctx, race, cell, k, rank, total, time) {
@@ -221,14 +242,14 @@ function drawCell(ctx, race, cell, k, rank, total, time) {
   drawArt(ctx, 'coin', coinX + 2 * b, top + (plateH - ico) / 2, ico, 'coin', Math.floor(time * 6));
   num(ctx, String(k.coins), coinX + 2 * b + ico + b, top + plateH / 2, d, full ? PAL.yellow : PAL.white);
 
-  // 道具兩格：手上的是大格（黃框），備用的是右下的小格（灰框）；正在抽的格子輪播道具圖
+  // 道具兩格：手上的是大圓框（黃框），備用的是右下的小圓框（灰框）；正在抽的格子輪播道具圖
   const boxY = top + plateH + 2 * b;
   const slot = Math.max(32, Math.round((ico * 1.75) / 8) * 8); // 道具圖放大，分割畫面最小格也要看得清楚
-  const box = slot + 4 * b;
   const small = Math.max(24, Math.round((slot * 0.6) / 8) * 8);
+  const box = discCells(slot, b) * b;
   const handRolling = !k.item && k.rolls.length > 0;
   itemSlot(ctx, left, boxY, slot, b, k.item, handRolling, beat, true);
-  itemSlot(ctx, left + box + b, boxY + box - small - 4 * b, small, b, k.next, k.rolls.length > (k.item ? 0 : 1), beat + 3, false);
+  itemSlot(ctx, left + box + b, boxY + box - discCells(small, b) * b, small, b, k.next, k.rolls.length > (k.item ? 0 : 1), beat + 3, false);
 
   // 右上：圈數；跑最後一圈時外框閃爍
   const lapStr = `${Math.min(k.lap, race.cfg.laps)}/${race.cfg.laps}`;

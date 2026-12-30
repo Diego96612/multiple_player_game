@@ -85,7 +85,7 @@ test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回�
   await a.waitForSelector('#padView:not([hidden])');
   await b.waitForSelector('#padView:not([hidden])');
 
-  // 等開跑，然後小華按右轉 + 甩尾，確認主畫面收到
+  // 等開跑，然後小華按右轉，確認主畫面收到（油門固定自動）
   await screen.waitForFunction(() => window.__party.game?.race.phase === 'race');
   const right = await b.$('[data-key="right"]');
   const box = await right.boundingBox();
@@ -97,11 +97,6 @@ test('主畫面用 QR Code 讓手機加入，隊長用手機開賽，跑完回�
   });
   await b.mouse.up();
   await screen.waitForFunction(() => window.__party.game?.race.karts.find((x) => x.name === '小華')?.input.steer === 0);
-
-  // 關掉自動油門後就不會自己前進
-  await c.click('#autoGasBtn');
-  await screen.waitForFunction(() => window.__party.game?.race.karts.find((x) => x.name === '大雄')?.input.gas === false);
-  assert.equal(await c.isVisible('#gasBtn'), true);
 
   // 手機上的名次與圈數會更新
   await a.waitForFunction(() => /第 \d+ 名/.test(document.getElementById('rankText').textContent));

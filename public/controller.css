@@ -179,6 +179,7 @@ input {
 }
 
 /* ---------- 手把 ---------- */
+/* 直拿橫拿同一種排法：上面一列狀態，中間左邊煞車、右邊道具（貼著中線），下面左轉佔左半、右轉佔右半 */
 .pad {
   position: fixed;
   inset: 0;
@@ -186,34 +187,21 @@ input {
   gap: 10px;
   padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   touch-action: none;
-  grid-template-areas: "top" "actions" "steer";
-  grid-template-rows: auto 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto minmax(0, 0.5fr) minmax(0, 1fr);
+  grid-template-areas: "top top" "brake item" "left right";
 }
 
-@media (orientation: landscape) {
-  .pad {
-    grid-template-areas: "top top" "steer actions";
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto 1fr;
-  }
-}
-
-/* 手機畫面模式：3D 畫面在最底層，按鈕半透明疊在上面 */
+/* 手機畫面模式：3D 畫面在最底層，按鈕半透明疊在上面，上方留一大塊給路 */
 .view3d-canvas { display: none; }
 .pad.view3d .view3d-canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; image-rendering: auto; }
 .pad.view3d > :not(canvas):not(.big-count) { position: relative; z-index: 1; }
-.pad.view3d { grid-template-areas: "top" "." "actions" "steer"; grid-template-rows: auto 1.2fr 0.55fr 0.55fr; background: #000; }
-@media (orientation: landscape) {
-  .pad.view3d {
-    grid-template-areas: "top top" ". ." "steer actions";
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto 1fr 48%;
-  }
-}
-.pad.view3d .btn { border-image: none; border: calc(var(--dot) * 2) solid rgba(244, 246, 255, 0.75); background: rgba(20, 27, 58, 0.34); box-shadow: none; }
+.pad.view3d { grid-template-rows: auto minmax(0, 0.9fr) minmax(0, 0.7fr) minmax(0, 0.62fr); grid-template-areas: "top top" ". ." "brake item" "left right"; background: #000; }
+.pad.view3d .btn { border-image: none; border: calc(var(--dot) * 2) solid rgba(244, 246, 255, 0.75); background: rgba(20, 27, 58, 0.26); box-shadow: none; }
 .pad.view3d .btn.on { background: rgba(76, 201, 240, 0.5); }
 .pad.view3d .pad-top { border-image: none; border: calc(var(--dot) * 2) solid rgba(244, 246, 255, 0.6); background: rgba(11, 16, 32, 0.6); }
 .pad.view3d .big-count { z-index: 2; }
+.pad.view3d .item { --fill: 1.15; }
 
 .pad-top {
   --bw: 2;
@@ -241,12 +229,6 @@ input {
   .pad-top .net i { width: 5px; }
   .pad-top .net b { display: inline; }
 }
-.pad-top .net ~ .toggle { margin-left: 0; }
-.toggle { white-space: nowrap; margin-left: auto; padding: 4px 10px; font-size: 14px; min-height: 40px; }
-.toggle[aria-pressed="true"] { --frame: var(--nine-primary-s); color: var(--ink); }
-
-.steer { grid-area: steer; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; }
 
 .btn {
   --bw: 3;
@@ -268,33 +250,45 @@ input {
 }
 .btn.on { --frame: var(--nine-btn-down); transform: translate(var(--dot), var(--dot)); box-shadow: none; }
 .btn .px { --tc: var(--white); font-size: 30px; }
-.steer .btn .ico { --s: 80px; }
-.item { --frame: var(--nine-card); }
+[data-key="left"] { grid-area: left; }
+[data-key="right"] { grid-area: right; }
+.steer-btn .ico { --s: 80px; }
 .coins { display: inline-flex; align-items: center; gap: 4px; font-size: 20px; font-weight: 900; white-space: nowrap; }
 .coins .ico { --s: 32px; }
-.item #itemIcon { --s: 64px; }
-/* 道具圖片：縮小時要平滑，所以不能套 pixelated */
-.item #itemArt { width: 96px; height: 96px; object-fit: contain; image-rendering: auto; }
 .coins .coin-art { width: 32px; height: 32px; object-fit: contain; image-rendering: auto; }
-.item small { font-size: 15px; color: var(--mist); font-weight: 700; margin-top: 2px; }
+
+/* 煞車：轉彎時按著就是甩尾，原本甩尾鍵的蓄力顏色（lv0、lv1、lv2）改顯示在這一格；窄的放不下說明就省略 */
+.brake { grid-area: brake; container-type: size; gap: 2px; }
+.brake .px { --tc: #ffb3b3; font-size: clamp(36px, 18cqh, 52px); }
+.brake small { display: none; font-size: 16px; color: var(--mist); font-weight: 700; }
+@container (min-height: 76px) and (min-width: 150px) { .brake small { display: block; } }
+.brake.lv0 { --frame: var(--nine-card); }
+.brake.lv1 { --frame: var(--nine-on); }
+.brake.lv2 { --frame: var(--nine-primary); }
+.brake.lv2 .px, .brake.lv2 small { --tc: var(--ink); color: var(--ink); }
+
+/* 道具：可按範圍是整個區塊，裡面一個大圓框放手上的，一個約六成大的小圓框放下一個。
+   圓框是階梯圓（硬邊、整數像素），--c 是一格的像素數，大圓 16 格、小圓 10 格，由區塊大小決定；
+   直拿時兩個圓上下疊（寬度不夠並排），橫拿時並排。--fill 大於 1 表示圓框可以稍微蓋過區塊上下緣（3D 模式） */
+.item { grid-area: item; --frame: var(--nine-card); container-type: size; display: grid; justify-content: center; align-content: center; justify-items: center; --fill: 0.99; --rows: 27; --cols: 16; --c: round(down, min(calc(100cqh * var(--fill) / var(--rows)), calc(100cqw * 0.92 / var(--cols))), 1px); }
 .item.ready { --frame: var(--nine-on); }
-.item.ready small { color: var(--yellow); }
-.item.rolling #itemIcon, .item.rolling #itemArt { animation: roll 0.24s steps(2) infinite; }
-/* 下一個道具：道具按鈕右上角的小格，比手上的小、灰框，一看就知道按下去用的是大的那個 */
-.next-slot { position: absolute; top: calc(var(--dot) * 2); right: calc(var(--dot) * 2); width: 44px; height: 44px; display: grid; place-items: center; background: var(--ink); border: calc(var(--dot) * 1) solid var(--steel); pointer-events: none; }
-.next-slot #nextArt { width: 36px; height: 36px; object-fit: contain; image-rendering: auto; }
-.next-slot #nextIcon { --s: 32px; }
-.next-slot.rolling #nextArt, .next-slot.rolling #nextIcon { animation: roll 0.24s steps(2) infinite; }
-/* 有下一個道具時，手上的大圖往左讓出右上角，窄手機直拿也不會被小格蓋到 */
-.item:has(> .next-slot:not([hidden])) > :is(#itemArt, #itemIcon) { translate: -22px 0; }
+
+.disc { --rim: var(--steel); --hi: var(--steel); --fill-bg: var(--navy); --p0: var(--p16); --p1: var(--p14); --p2: var(--p12); position: relative; display: grid; place-items: center; width: calc(16 * var(--c)); height: calc(16 * var(--c)); background: var(--ink); clip-path: var(--p0); pointer-events: none; }
+.disc::before, .disc::after { content: ""; position: absolute; }
+.disc::before { inset: var(--c); background: var(--rim); clip-path: var(--p1); }
+.disc::after { inset: calc(var(--c) * 2); background: var(--fill-bg); box-shadow: inset var(--c) var(--c) 0 var(--hi); clip-path: var(--p2); }
+.disc > * { position: relative; z-index: 1; }
+.disc .item-art { width: calc(12 * var(--c)); height: calc(12 * var(--c)); object-fit: contain; image-rendering: auto; }
+.disc .ico { --s: calc(12 * var(--c)); }
+.next-slot { margin-top: var(--c); --p0: var(--p10); --p1: var(--p8); --p2: var(--p6); width: calc(10 * var(--c)); height: calc(10 * var(--c)); }
+.next-slot .item-art { width: calc(6 * var(--c)); height: calc(6 * var(--c)); }
+.next-slot .ico { --s: calc(6 * var(--c)); }
+.item.ready #itemDisc { --rim: var(--yellow); --hi: #fff0a8; }
+.item.rolling #itemDisc, .next-slot.rolling { --rim: var(--violet); --hi: var(--violet); --fill-bg: var(--navy-2); }
+.item.rolling #itemDisc::before, .next-slot.rolling::before { animation: flash 0.24s steps(1) infinite; }
+.item.rolling #itemIcon, .item.rolling #itemArt, .next-slot.rolling .item-art, .next-slot.rolling .ico { animation: roll 0.24s steps(2) infinite; }
 @keyframes roll { 50% { transform: translateY(calc(var(--dot) * -2)); } }
-.drift.lv0 { --frame: var(--nine-card); }
-.drift.lv1 { --frame: var(--nine-on); }
-.drift.lv2 { --frame: var(--nine-primary); }
-.drift.lv2 .px { --tc: var(--ink); }
-.brake .px { --tc: #ffb3b3; font-size: 24px; }
-.gas .px { --tc: #b3ffcc; font-size: 24px; }
-.actions:has(#gasBtn[hidden]) .brake { grid-column: span 2; }
+@keyframes flash { 50% { background: var(--white); } }
 
 .big-count {
   position: absolute;
@@ -321,7 +315,7 @@ input {
   z-index: 20;
 }
 
-/* 窄手機直向：頂列要放下名次、圈數、能量晶片和自動油門 */
+/* 窄手機直向：頂列要放下名次、圈數、連線品質和能量晶片 */
 @media (max-width: 420px) {
   .pad-top { gap: 6px; padding: 4px 6px; }
   .rank { font-size: 18px; }
@@ -329,18 +323,17 @@ input {
   .coins { font-size: 16px; }
   .coins .ico { --s: 24px; }
   .coins .coin-art { width: 24px; height: 24px; }
-  .toggle { padding: 4px 6px; font-size: 12px; }
 }
 
-/* 橫拿的矮螢幕：圖示縮小，兩排按鈕才放得下 */
+/* 橫拿的矮螢幕：圖示縮小，三排才放得下；道具區塊約占按鍵區的 40%，兩個圓並排 */
 @media (orientation: landscape) and (max-height: 460px) {
-  .steer .btn .ico { --s: 64px; }
-  .item #itemIcon { --s: 48px; }
-  .item #itemArt { width: 64px; height: 64px; }
-  .item small { display: none; }
-  .next-slot { width: 36px; height: 36px; }
-  .next-slot #nextArt { width: 30px; height: 30px; }
-  .next-slot #nextIcon { --s: 24px; }
-  .btn .px { font-size: 24px; }
+  .steer-btn .ico { --s: 64px; }
+  .pad { grid-template-rows: auto minmax(0, 0.66fr) minmax(0, 1fr); }
+  .pad.view3d { grid-template-rows: auto minmax(0, 1fr) 24% 28%; }
+  .item { --rows: 16; --cols: 28; grid-auto-flow: column; align-items: end; }
+  .item { --fill: 0.95; }
+  .next-slot { margin-top: 0; margin-left: calc(var(--c) * 2); }
+  .btn { min-height: 0; }
+  .brake .px { font-size: clamp(30px, 34cqh, 44px); }
   .pad-top { padding-block: 2px; }
 }

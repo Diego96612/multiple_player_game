@@ -74,8 +74,8 @@ const state = {
   renaming: false,
   view: 'join',
   lobby: null,
-  autoGas: store.get('party.autoGas', '1') === '1',
-  keys: { left: false, right: false, gas: false, brake: false, drift: false },
+  keys: { left: false, right: false, brake: false },
+  drift: false, // 煞車按著、而且按下時或按著的期間轉過彎：一直到放開煞車才結束
   lastSent: '',
   stopped: false,
   // 連線品質：每隔幾秒量一次 手機 → 伺服器 → 主畫面 → 伺服器 → 手機 的往返時間
@@ -154,12 +154,13 @@ function sendRaw(obj) {
 
 function sendControls(force = false) {
   const k = state.keys;
+  // 油門固定自動；轉彎時按煞車就是甩尾，兩個都按時由引擎決定，速度太低才當煞車
   const ctl = {
     t: 'ctl',
     s: (k.right ? 1 : 0) - (k.left ? 1 : 0),
-    g: (state.autoGas || k.gas) && !k.brake,
+    g: !k.brake || state.drift,
     b: k.brake,
-    d: k.drift,
+    d: state.drift,
   };
   const key = JSON.stringify(ctl);
   if (!force && key === state.lastSent) return;
@@ -418,11 +419,25 @@ function keyAt(x, y) {
 function refreshKeys() {
   const active = new Set(pointers.values());
   for (const k of Object.keys(state.keys)) state.keys[k] = active.has(k);
+  const { left, right, brake } = state.keys;
+  state.drift = brake && (state.drift || left || right);
+  $('brakeText').textContent = state.drift ? '甩尾' : '煞車';
   for (const el of document.querySelectorAll('.pad [data-key]')) el.classList.toggle('on', active.has(el.dataset.key));
   sendControls();
 }
 
+/** 階梯圓的裁切範圍：直徑 n 格、一列一列的硬邊，座標用百分比，所以大小怎麼變都是同一個形狀 */
+function discPath(n) {
+  const r = n / 2;
+  const half = Array.from({ length: n }, (_, j) => Math.round(Math.sqrt(r * r - (j + 0.5 - r) ** 2)));
+  const pct = (v) => `${+((v / n) * 100).toFixed(3)}%`;
+  const right = half.flatMap((h, j) => [`${pct(r + h)} ${pct(j)}`, `${pct(r + h)} ${pct(j + 1)}`]);
+  const left = half.flatMap((h, j) => [`${pct(r - h)} ${pct(j)}`, `${pct(r - h)} ${pct(j + 1)}`]).reverse();
+  return `polygon(${[...right, ...left].join(',')})`;
+}
+
 function setupPad() {
+  for (const n of [6, 8, 10, 12, 14, 16]) document.documentElement.style.setProperty(`--p${n}`, discPath(n));
   const pad = $('padView');
   pad.addEventListener('pointerdown', (e) => {
     const key = keyAt(e.clientX, e.clientY);
@@ -438,7 +453,7 @@ function setupPad() {
   pad.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
     const key = keyAt(e.clientX, e.clientY);
-    // 只讓方向鍵可以滑動切換，避免誤觸道具
+    // 只讓左右轉可以滑動切換，避免誤觸煞車與道具
     const prev = pointers.get(e.pointerId);
     if (key && key !== prev && (key === 'left' || key === 'right') && (prev === 'left' || prev === 'right')) {
       pointers.set(e.pointerId, key);
@@ -454,7 +469,7 @@ function setupPad() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // 鍵盤也能玩（電腦上測試用）
-  const keyMap = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'gas', ArrowDown: 'brake', ' ': 'drift', Shift: 'drift' };
+  const keyMap = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'brake', ' ': 'brake', Shift: 'brake' };
   window.addEventListener('keydown', (e) => {
     if (state.view !== 'pad') return;
     if (e.key === 'z' || e.key === 'Z' || e.key === 'Enter') sendRaw({ t: 'item' });
@@ -469,21 +484,6 @@ function setupPad() {
     const k = keyMap[e.key];
     if (k && pointers.delete(`kb-${k}`)) refreshKeys();
   });
-
-  const autoBtn = $('autoGasBtn');
-  const renderAuto = () => {
-    autoBtn.setAttribute('aria-pressed', String(state.autoGas));
-    autoBtn.textContent = `自動油門：${state.autoGas ? '開' : '關'}`;
-    $('gasBtn').hidden = state.autoGas;
-  };
-  autoBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-  autoBtn.addEventListener('click', () => {
-    state.autoGas = !state.autoGas;
-    store.set('party.autoGas', state.autoGas ? '1' : '0');
-    renderAuto();
-    sendControls(true);
-  });
-  renderAuto();
 
   // 保險：每秒重送一次目前狀態
   setInterval(() => {
@@ -560,12 +560,12 @@ function renderRace(d) {
   next.hidden = !d.next && !d.nextRolling;
   next.classList.toggle('rolling', !!d.nextRolling);
   showCoinArt();
-  $('itemName').textContent = d.item ? d.itemName : d.rolling ? '抽道具中…' : '道具';
+  itemBtn.setAttribute('aria-label', d.item ? `使用道具：${d.itemName}` : '使用道具');
   // 收集到的能量晶片
   $('coinText').textContent = String(d.coins || 0);
-  const drift = $('driftBtn');
-  drift.classList.remove('lv0', 'lv1', 'lv2');
-  if (d.drift >= 0) drift.classList.add(`lv${d.drift}`);
+  const brake = $('brakeBtn');
+  brake.classList.remove('lv0', 'lv1', 'lv2');
+  if (d.drift >= 0) brake.classList.add(`lv${d.drift}`);
 }
 
 function bigCount(text, ms = 800) {

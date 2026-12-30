@@ -279,9 +279,12 @@ test('手把顯示備用道具、剩餘次數和能量晶片，小手機放得�
   assert.ok(slot.x >= btn.x && slot.x + slot.width <= btn.x + btn.width + 1 && slot.y >= btn.y && slot.y + slot.height <= btn.y + btn.height + 1, '小格在道具按鈕裡面');
   assert.equal(await phone.textContent('#coinText'), '10');
   const top = await phone.locator('.pad-top').boundingBox();
-  const toggle = await phone.locator('#autoGasBtn').boundingBox();
-  assert.ok(toggle.x + toggle.width <= top.x + top.width + 1, '頂列不可以擠出去');
-  assert.ok(toggle.height < 45, '自動油門按鈕不可以被擠成好幾行');
+  const coins = await phone.locator('.pad-top .coins').boundingBox();
+  assert.ok(coins.x + coins.width <= top.x + top.width + 1, '頂列不可以擠出去');
+  // 道具框是圓的：大圓比小圓大，兩個都是正圓
+  const big = await phone.locator('#itemDisc').boundingBox();
+  assert.equal(big.width, big.height);
+  assert.ok(big.width > slot.width && slot.width === slot.height, '手上的大、備用的小');
   await phone.screenshot({ path: process.env.PAD_SHOT || undefined });
   await push({ ...sample, item: null, next: null, coins: 0 });
   await phone.waitForFunction(() => document.getElementById('coinText').textContent === '0');

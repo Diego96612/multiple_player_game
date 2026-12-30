@@ -5,7 +5,7 @@ import { CHARACTERS, PARTS, DEFAULT_LOADOUT } from '../../public/games/kart/load
 import { TRACKS, TRACK_DEFS, getTrack, nearestOnTrack, buildTrack, SAMPLE_SPACING, WORLD, PAD } from '../../public/games/kart/tracks.js';
 import { coinSegs, extremeLoadouts, jumpZones, layoutProblems } from './layout-rules.js';
 import {
-  BOX_ROW,
+  BOX_ROW, makeBoxes,
   CONFIG, ITEMS, makeRng, angleDiff, pickItem, gridSlot, createRace, step, setInput, useItem,
   setConnected, standings, results, getKart, addLateKart, finishRace, botThink, jumpFlight,
 } from '../../public/games/kart/engine.js';
@@ -208,6 +208,85 @@ test('甩尾夠久放開會加速（藍火 → 橘火）', () => {
   setInput(race, 1, { gas: true });
   const ev4 = runSteps(race, 1);
   assert.ok(!ev4.some((e) => e.type === 'boost'));
+});
+
+test('轉彎時按煞車就是甩尾：煞車和甩尾一起按，可以甩尾就照甩尾走、不減速，油門照常；放開才結束', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  k.speed = CONFIG.maxSpeed * 0.9;
+  setInput(race, 1, { gas: true, brake: true, drift: true, steer: 1 });
+  const ev = runSteps(race, 1);
+  assert.ok(ev.some((e) => e.type === 'drift'));
+  assert.equal(k.drifting, 1);
+  assert.ok(k.speed >= CONFIG.maxSpeed * 0.9, '開始甩尾那一步不減速，油門照常');
+  for (let i = 0; i < 20; i++) {
+    const before = k.speed;
+    step(race);
+    assert.ok(k.speed >= before - 1e-9 || k.speed >= CONFIG.maxSpeed - 1e-9, '甩尾中不減速');
+  }
+  // 甩尾中方向放回中間也照甩尾走（手機只有放開煞車才結束）
+  setInput(race, 1, { gas: true, brake: true, drift: true, steer: 0 });
+  const before = k.speed;
+  runSteps(race, 5);
+  assert.equal(k.drifting, 1);
+  assert.ok(k.speed >= before - 1e-9);
+  k.driftTime = CONFIG.driftLevel2 + 0.1;
+  setInput(race, 1, { gas: true, steer: 1 });
+  assert.ok(runSteps(race, 1).some((e) => e.type === 'boost' && e.level === 2), '放開煞車才結束，照樣有甩尾加速');
+});
+
+test('轉彎時按煞車就是甩尾：太慢或在草地上不能甩尾，就當煞車；只按煞車沒轉彎照舊是煞車', () => {
+  const brakes = (setup, input) => {
+    const race = lineUp(1);
+    const k = race.karts[0];
+    setup(k);
+    const before = k.speed;
+    setInput(race, 1, { gas: true, ...input });
+    const ev = step(race);
+    return { slowed: k.speed < before - CONFIG.brakeDecel / 60 * 0.9, drift: ev.some((e) => e.type === 'drift') };
+  };
+  const both = { brake: true, drift: true, steer: 1 };
+  assert.deepEqual(brakes((k) => (k.speed = CONFIG.driftMinSpeed * 0.8), both), { slowed: true, drift: false }, '太慢');
+  assert.deepEqual(brakes((k) => Object.assign(k, { speed: CONFIG.maxSpeed * 0.9, offroad: true }), both), { slowed: true, drift: false }, '草地上');
+  assert.deepEqual(brakes((k) => (k.speed = CONFIG.maxSpeed * 0.9), { brake: true }), { slowed: true, drift: false }, '只按煞車');
+  assert.deepEqual(brakes((k) => (k.speed = CONFIG.maxSpeed * 0.9), { brake: true, steer: 1 }), { slowed: true, drift: false }, '電腦版：轉彎按煞車但沒按甩尾鍵');
+  assert.deepEqual(brakes((k) => (k.speed = CONFIG.maxSpeed * 0.9), { drift: true, steer: 0.1 }), { slowed: false, drift: false }, '方向太小不甩尾也不煞車');
+});
+
+test('空中按煞車也算特技，落地有加速，空中不會因為煞車掉速度', () => {
+  for (const input of [{ brake: true }, { brake: true, drift: true, steer: 1 }]) {
+    const race = lineUp(1);
+    const k = race.karts[0];
+    const { x, y } = k;
+    Object.assign(k, { speed: CONFIG.maxSpeed, hop: 1, vz: 200 });
+    setInput(race, 1, { gas: true, ...input });
+    const ev = [];
+    for (let i = 0; i < 120 && (k.hop > 0 || k.vz > 0); i++) {
+      Object.assign(k, { x, y }); // 只看速度，不要飛去撞護欄
+      ev.push(...step(race));
+      if (k.hop > 0) assert.ok(k.speed >= CONFIG.maxSpeed - 1e-6, '空中不減速');
+    }
+    assert.ok(ev.some((e) => e.type === 'trick'), JSON.stringify(input));
+    assert.ok(ev.some((e) => e.type === 'boost' && e.level === 1), '落地加速');
+  }
+});
+
+test('電腦玩家要煞車時不送甩尾，煞車才煞得住', () => {
+  const race = createRace({ track: TRACKS[0], players: P(1, true), seed: 1 });
+  skipCountdown(race);
+  runSteps(race, 200); // 先開一段，車頭大致朝著要去的方向
+  const k = race.karts[0];
+  k.botBrain.skill = 1;
+  k.angle += 2; // 方向差很多
+  k.speed = 250;
+  botThink(race, k);
+  assert.equal(k.input.brake, true);
+  assert.equal(k.input.drift, false);
+  // 不用煞車的急彎照樣會甩尾
+  k.angle -= 1.2; // 差約 0.8 弧度
+  botThink(race, k);
+  assert.equal(k.input.brake, false);
+  assert.equal(k.input.drift, true);
 });
 
 test('跑出賽道會變慢', () => {
@@ -522,6 +601,72 @@ test('轉向：輕點只微調，按住漸漸轉過去，放開很快回正，�
   assert.ok(CONFIG.turnRateFast < CONFIG.turnRate);
 });
 
+test('轉向比試玩前慢約 15%：方向盤打到底約 1/3 秒，全速按住 1 秒轉 50～65 度（原本約 73 度）', () => {
+  assert.ok(Math.abs(1 / CONFIG.steerIn - 1 / 3) < 0.04, `打到底要 ${1 / CONFIG.steerIn} 秒`);
+  const race = createRace({ track: TRACKS[0], players: P(1), seed: 1 });
+  race.phase = 'race';
+  const k = race.karts[0];
+  const p = race.track.pts[60];
+  Object.assign(k, { angle: 0, moveAngle: 0, speed: CONFIG.maxSpeed });
+  for (let i = 0; i < 60; i++) {
+    setInput(race, 1, { gas: true, steer: 1 });
+    Object.assign(k, { x: p.x, y: p.y, seg: 60 }); // 只量轉向，不要撞到護欄
+    step(race);
+  }
+  const deg = (k.angle * 180) / Math.PI;
+  assert.ok(deg > 50 && deg < 65, `轉了 ${deg} 度`);
+});
+
+/** 每張地圖最急的彎：前後各 12 個取樣點的轉角換算半徑，取最小的 */
+const tightest = (track) => {
+  let best = { r: Infinity, seg: 0 };
+  for (let i = 0; i < track.n; i++) {
+    const turn = Math.abs(angleDiff(track.pts[(i - 12 + track.n) % track.n].angle, track.pts[(i + 12) % track.n].angle));
+    const r = (24 * track.spacing) / Math.max(turn, 1e-6);
+    if (r < best.r) best = { r, seg: i };
+  }
+  return best;
+};
+
+/** 玩家開法：油門按到底，朝中心線前方的點打方向；drift 時轉得大就按煞車（手機會同時送甩尾），甩尾中方向還朝同一邊就一直按著 */
+const throughCorner = (track, cc, loadout, drift) => {
+  const race = createRace({ track, players: [{ ...P(1)[0], loadout }], cc, seed: 1 });
+  race.phase = 'race';
+  race.boxes = [];
+  race.coins = [];
+  const k = race.karts[0];
+  const walls = barriers(track);
+  const s0 = (tightest(track).seg - 70 + track.n) % track.n;
+  const p = track.pts[s0];
+  Object.assign(k, { x: p.x, y: p.y, z: p.z, seg: s0, progress: s0, angle: p.angle, moveAngle: p.angle, lastX: p.x, lastY: p.y, speed: k.cfg.maxSpeed });
+  let wall = 0;
+  for (let f = 0; f < 60 * 6; f++) {
+    const t = track.pts[(nearestOnTrack(track, k.x, k.y, k.seg, 12).seg + 14) % track.n];
+    const steer = Math.max(-1, Math.min(1, angleDiff(k.angle, Math.atan2(t.y - k.y, t.x - k.x)) * 2.4));
+    const hard = drift && (k.drifting ? steer * k.drifting > 0.2 : Math.abs(steer) > 0.6);
+    setInput(race, 1, { steer, gas: true, brake: hard, drift: hard });
+    if (step(race).some((e) => e.type === 'respawn')) wall += 100;
+    const near = nearestOnTrack(track, k.x, k.y, k.seg, 12);
+    const q = track.pts[near.seg];
+    const side = (k.x - near.x) * q.nx + (k.y - near.y) * q.ny < 0 ? 0 : 1;
+    if (near.dist >= walls[side][near.seg] - 12.5) wall++;
+  }
+  return wall;
+};
+
+test('轉彎變慢後，每張地圖最急的彎：轉彎按煞車甩尾，三個 cc、最慢最快配備都不碰牆；50、150cc 只打方向也過得去', () => {
+  const bay = TRACKS.reduce((m, t) => (tightest(t).r < tightest(m).r ? t : m));
+  assert.equal(bay.id, 'bay', '最急的彎在海灣');
+  for (const track of TRACKS) {
+    for (const cc of [50, 150, 300]) {
+      for (const loadout of extremeLoadouts()) {
+        assert.equal(throughCorner(track, cc, loadout, true), 0, `${track.id} ${cc}cc 甩尾`);
+        if (cc < 300 || track === bay) assert.equal(throughCorner(track, cc, loadout, false), 0, `${track.id} ${cc}cc 不甩尾`);
+      }
+    }
+  }
+});
+
 const soloAt = (track, seg, extra = {}) => {
   const race = createRace({ track, players: P(1), seed: 1 });
   race.phase = 'race';
@@ -773,9 +918,9 @@ test('只剩六種道具，每種都有名稱、圖示、說明，設定值也�
     assert.ok(!('count' in it) && !('global' in it), `${id} 不該再有次數或全場旗標`);
   }
   assert.deepEqual(Object.fromEntries(Object.entries(ITEMS).map(([id, it]) => [id, it.weight])), {
-    rocket: [4, 16, 30], turtle: [6, 20, 30], magnet: [8, 18, 22], drum: [14, 16, 10], banana: [34, 15, 4], shield: [34, 15, 4],
+    rocket: [11, 28, 44], magnet: [7, 12, 14], turtle: [5, 9, 14], drum: [11, 14, 9], banana: [43, 25, 9], shield: [23, 12, 10],
   });
-  for (const key of ['globalCooldown', 'slipTime', 'slipGrip', 'drumTargets', 'springLift', 'cloakTime', 'pilotTime', 'stormTime', 'orbSpeed', 'orbLife', 'marbleSpeed', 'discSpeed', 'cometSpeed', 'turtlePast', 'padSize']) {
+  for (const key of ['globalCooldown', 'slipTime', 'slipGrip', 'drumTargets', 'springLift', 'cloakTime', 'pilotTime', 'stormTime', 'orbSpeed', 'orbLife', 'marbleSpeed', 'discSpeed', 'cometSpeed', 'turtlePast', 'padSize', 'turtleSpread']) {
     assert.ok(!(key in CONFIG), `${key} 應該刪掉`);
   }
   const race = createRace({ track: TRACKS[0], players: P(2) });
@@ -795,7 +940,7 @@ test('道具機率：落後越多越容易拿到追趕道具，領先的多半�
   const mid = count(5, 10);
   const last = count(9, 10);
   for (const id of ['rocket', 'turtle', 'magnet']) assert.ok(last[id] > mid[id] * 0.9 && last[id] > first[id] * 1.5, `${id} 越後面越容易抽到`);
-  for (const id of ['banana', 'shield']) assert.ok(first[id] > mid[id] && mid[id] > last[id] && first[id] > last[id] * 4, `${id} 越前面越容易抽到`);
+  for (const id of ['banana', 'shield']) assert.ok(first[id] > mid[id] && mid[id] > last[id] && first[id] > last[id] * 2, `${id} 越前面越容易抽到`);
   for (const id of Object.keys(ITEMS)) assert.ok(first[id] + mid[id] + last[id] > 0, `${id} 永遠抽不到`);
   // 抽到的比例要跟 weight 一致
   for (const [zone, got] of [[0, first], [1, mid], [2, last]]) {
@@ -810,7 +955,8 @@ test('道具兩格：手上一格、備用一格，抽的時候也佔一格；�
   const race = lineUp(1);
   const k = race.karts[0];
   const roll = Math.ceil(CONFIG.itemRollTime * 60) + 2;
-  const box = () => ({ x: k.x, y: k.y, z: k.z, active: true, respawn: 0 });
+  let row = 0;
+  const box = () => ({ x: k.x, y: k.y, z: k.z, row: row++, active: true, respawn: 0 }); // 每個都是不同排
   // 第一個箱子進手上
   const first = box();
   race.boxes = [first];
@@ -845,29 +991,91 @@ test('道具兩格：手上一格、備用一格，抽的時候也佔一格；�
   assert.equal(third.active, false);
 });
 
-test('道具兩格：同時碰到兩個箱子，兩格都空就拿兩個，剩一格只拿一個（另一個留著）', () => {
+/** 在 k 前方 ahead 個賽道點擺一排道具箱（和真的地圖一樣用 makeBoxes 排），k 偏離中心線 lane */
+const boxRowAhead = (race, k, ahead, lane) => {
+  const { track } = race;
+  race.boxes = makeBoxes({ ...track, boxes: [(k.seg + ahead + 0.5) / track.n] });
+  put(race, k, k.seg, lane);
+  return race.boxes;
+};
+const gap = (track) => track.width / 3.8; // 同一排相鄰兩個箱子的間距
+
+test('一個道具箱一個道具：車身同時碰到同一排兩個箱子，只拿離車子中心最近的，另一個留給別人', () => {
+  const race = lineUp(2);
+  const [a, b] = race.karts;
+  const boxes = boxRowAhead(race, a, 0, 3); // 夾在中間兩個箱子之間，偏一邊一點
+  const near = boxes.reduce((m, o) => (Math.hypot(o.x - a.x, o.y - a.y) < Math.hypot(m.x - a.x, m.y - a.y) ? o : m));
+  const other = boxes.find((o) => o !== near && Math.hypot(o.x - a.x, o.y - a.y) < CONFIG.hullWidth / 2 + CONFIG.boxRadius);
+  assert.ok(other, '另一個箱子也碰得到');
+  let ev = runSteps(race, 1);
+  assert.equal(ev.filter((e) => e.type === 'roll').length, 1, '兩格都空也只拿一個');
+  assert.equal(near.active, false);
+  assert.equal(other.active, true, '另一個留在原地');
+  // 停在原地等抽完，車身一直碰著那一排，也不會再拿
+  ev = runSteps(race, Math.ceil(CONFIG.itemRollTime * 60) + 2);
+  assert.equal(ev.filter((e) => e.type === 'roll').length, 0);
+  assert.ok(ITEMS[a.item] && a.next === null);
+  // 別人開過來拿得到留下的那個
+  Object.assign(b, { x: other.x, y: other.y, z: other.z, seg: a.seg, progress: a.progress, angle: a.angle, moveAngle: a.angle });
+  ev = runSteps(race, 1);
+  assert.ok(ev.some((e) => e.type === 'roll' && e.id === 2));
+  assert.equal(other.active, false);
+});
+
+test('一個道具箱一個道具：開過同一排的過程中後面才碰到第二個也不拿，離開那一排才算下一次', () => {
   const race = lineUp(1);
   const k = race.karts[0];
-  const pair = () => [-1, 1].map((s) => ({ x: k.x - Math.sin(k.angle) * s * 8, y: k.y + Math.cos(k.angle) * s * 8, z: k.z, active: true, respawn: 0 }));
-  race.boxes = pair();
-  let ev = runSteps(race, 1);
-  assert.equal(ev.filter((e) => e.type === 'roll').length, 2);
-  assert.ok(race.boxes.every((b) => !b.active));
-  ev = runSteps(race, Math.ceil(CONFIG.itemRollTime * 60) + 2);
-  assert.equal(ev.filter((e) => e.type === 'item').length, 2);
-  assert.ok(ITEMS[k.item] && ITEMS[k.next]);
-  // 只剩一格
-  k.next = null;
-  race.boxes = pair();
-  ev = runSteps(race, 1);
-  assert.equal(ev.filter((e) => e.type === 'roll').length, 1);
-  assert.equal(race.boxes.filter((b) => b.active).length, 1, '另一個箱子留給別人');
-  // 兩格可以是一樣的道具
+  const g = gap(race.track);
+  const boxes = boxRowAhead(race, k, 0, -g / 2); // 正對第二個箱子
+  const p = race.track.pts[k.seg];
+  const slide = (dx) => Object.assign(k, { x: k.x + p.nx * dx, y: k.y + p.ny * dx });
+  assert.equal(runSteps(race, 1).filter((e) => e.type === 'roll').length, 1);
+  // 在這一排裡一路往旁邊滑過另外三個箱子，每一步都碰得到箱子
+  let rolls = 0;
+  for (let moved = 0; moved < g * 2; moved += 4) {
+    slide(4);
+    rolls += runSteps(race, 1).filter((e) => e.type === 'roll').length;
+  }
+  assert.equal(rolls, 0, '同一排不會拿第二個');
+  assert.equal(boxes.filter((o) => o.active).length, BOX_ROW - 1);
+  // 往前離開那一排，再回來就算下一次（兩格還有一格空）
+  const fwd = (d) => Object.assign(k, { x: k.x + Math.cos(k.angle) * d, y: k.y + Math.sin(k.angle) * d });
+  fwd(CONFIG.hullLength / 2 + CONFIG.boxRadius + 2);
+  assert.equal(runSteps(race, 1).filter((e) => e.type === 'roll').length, 0);
+  fwd(-(CONFIG.hullLength / 2 + CONFIG.boxRadius + 2));
+  assert.equal(runSteps(race, 1).filter((e) => e.type === 'roll').length, 1, '離開再回來可以拿');
+});
+
+test('一個道具箱一個道具：高速或掉幀一步跨過整排，也只拿一個，拿的是第一次碰到時最近的那個', () => {
+  const ahead = CONFIG.hullLength / 2 + CONFIG.boxRadius + 2; // 退到剛好還沒碰到的地方
+  for (const [dt, speed, cross] of [[1 / 60, CONFIG.maxSpeed * 1.6], [1 / 8, CONFIG.maxSpeed], [1 / 4, CONFIG.maxSpeed * 2, true]]) {
+    const race = lineUp(1);
+    const k = race.karts[0];
+    const boxes = boxRowAhead(race, k, 0, 3);
+    Object.assign(k, { x: k.x - Math.cos(k.angle) * ahead, y: k.y - Math.sin(k.angle) * ahead, speed });
+    setInput(race, 1, { gas: true });
+    const near = boxes.reduce((m, o) => (Math.hypot(o.x - k.x, o.y - k.y) < Math.hypot(m.x - k.x, m.y - k.y) ? o : m));
+    let rolls = 0;
+    let jump = 0; // 拿到的那一步走了多遠
+    for (let t = 0; t < CONFIG.boxRespawn - 0.5; t += dt) { // 箱子重新出現之前就看結果
+      const [x0, y0] = [k.x, k.y];
+      const got = step(race, dt).filter((e) => e.type === 'roll').length;
+      if (got) jump = Math.hypot(k.x - x0, k.y - y0);
+      rolls += got;
+    }
+    assert.equal(rolls, 1, `每步 ${dt} 秒`);
+    assert.equal(near.active, false, `每步 ${dt} 秒拿最近的`);
+    if (cross) assert.ok(jump > ahead * 2, '這一步從排前跨到排後');
+  }
+});
+
+test('道具兩格：不同排的箱子才會各拿一個，兩格可以是一樣的道具', () => {
   const same = lineUp(1);
   same.rng = () => 0;
   const s = same.karts[0];
-  same.boxes = [0, 1].map(() => ({ x: s.x, y: s.y, z: s.z, active: true, respawn: 0 }));
-  runSteps(same, Math.ceil(CONFIG.itemRollTime * 60) + 3);
+  same.boxes = [0, 1].map((row) => ({ x: s.x, y: s.y, z: s.z, row, active: true, respawn: 0 }));
+  const ev = runSteps(same, Math.ceil(CONFIG.itemRollTime * 60) + 3);
+  assert.equal(ev.filter((e) => e.type === 'roll').length, 2);
   assert.ok(s.item && s.item === s.next);
 });
 
@@ -985,11 +1193,11 @@ test('護盾泡泡：不受任何攻擊，龜殼和香蕉皮直接穿過去，�
   assert.equal(b.spinTime, 0);
   // 龜殼：放在護盾車身上
   give(race, 1, 'turtle');
-  assert.equal(race.orbs.length, 3);
+  assert.equal(race.orbs.length, CONFIG.turtleCount);
   const shells = [...race.orbs];
   for (const o of race.orbs) Object.assign(o, { x: b.x, y: b.y, z: b.z, seg: b.seg, progress: b.progress, t: 0 });
   let ev = runSteps(race, 1);
-  assert.equal(race.orbs.length, 3, '龜殼穿過去，沒有消失');
+  assert.equal(race.orbs.length, CONFIG.turtleCount, '龜殼穿過去，沒有消失');
   assert.ok(shells.every((o) => race.orbs.includes(o)));
   assert.equal(b.spinTime, 0);
   assert.ok(b.shieldTime > 0, '護盾沒有破');
@@ -1057,13 +1265,17 @@ test('震波鼓：以自己為中心 5 台車身長（280）內、同一層的�
   assert.deepEqual(got, [3]);
 });
 
-test('烏龜殼：一次朝前扇形丟 3 顆（中間一顆、左右各約 12 度），直線飛，不追蹤', () => {
+test('烏龜殼：一次丟 1 顆，朝車頭正前方直線飛，不追蹤', () => {
+  assert.equal(CONFIG.turtleCount, 1);
   const race = lineUp(2, 40);
   const [a] = race.karts;
+  a.angle += 0.3; // 車頭和賽道切線不同向，龜殼也要照車頭，不會歪
   const ev = give(race, 1, 'turtle');
   assert.ok(ev.some((e) => e.type === 'use' && e.item === 'turtle'));
-  assert.equal(race.orbs.length, 3);
-  assert.deepEqual(race.orbs.map((o) => Math.round(angleDiff(a.angle, o.angle) * 180 / Math.PI)).sort((x, y) => x - y), [-12, 0, 12]);
+  assert.equal(race.orbs.length, 1);
+  assert.equal(race.orbs[0].angle, a.angle);
+  const [o] = race.orbs;
+  assert.ok(Math.abs(angleDiff(a.angle, Math.atan2(o.y - a.y, o.x - a.x))) < 1e-9, '從車頭正前方丟出');
   assert.ok(race.orbs.every((o) => o.owner === 1 && o.kind === 'turtle'));
   // 對手在側邊，龜殼也不會轉過去追
   const p = race.track.pts[a.seg];
@@ -1079,14 +1291,13 @@ test('烏龜殼：每顆打中一個人就消失，被打中的人暈眩，不�
   const [a, b, c] = race.karts;
   give(race, 1, 'turtle');
   const shells = [...race.orbs];
-  // 中間那顆放到 b 身上，b、c 重疊也只打一個人
+  // 龜殼放到 b 身上，b、c 重疊也只打一個人
   Object.assign(c, { x: b.x, y: b.y });
   const mid = shells.find((o) => Math.abs(angleDiff(a.angle, o.angle)) < 0.01);
   Object.assign(mid, { x: b.x, y: b.y, z: b.z, seg: b.seg, progress: b.progress, t: 0 });
   const ev = runSteps(race, 1);
   assert.equal(ev.filter((e) => e.type === 'hit' && e.cause === 'turtle').length, 1);
   assert.ok(!race.orbs.includes(mid), '打中就消失');
-  assert.ok(shells.filter((o) => o !== mid).every((o) => race.orbs.includes(o)), '另外兩顆還在飛');
   assert.ok(b.spinTime > 0 || c.spinTime > 0);
   assert.equal(a.spinTime, 0);
   // 丟的人自己停在龜殼上也不會被打
@@ -1207,7 +1418,7 @@ test('烏龜殼：追到第一名的平行位置沒打中就消失，同一排�
   far.karts[1].shieldTime = 999;
   give(far, 1, 'turtle');
   runSteps(far, 60 * 2);
-  assert.equal(far.orbs.length, 3, '兩秒還追不到 2000 單位外的第一名');
+  assert.equal(far.orbs.length, CONFIG.turtleCount, '兩秒還追不到 2000 單位外的第一名');
   assert.ok(!('turtlePast' in CONFIG));
 });
 
@@ -1218,7 +1429,7 @@ test('烏龜殼：丟的人自己是第一名，跑 turtleSolo 秒後消失', ()
   give(race, 2, 'turtle');
   assert.ok(race.orbs.every((o) => o.solo));
   runSteps(race, Math.floor(CONFIG.turtleSolo * 60) - 3);
-  assert.equal(race.orbs.length, 3, '時間還沒到');
+  assert.equal(race.orbs.length, CONFIG.turtleCount, '時間還沒到');
   runSteps(race, 5);
   assert.equal(race.orbs.length, 0);
   assert.equal(lead.spinTime, 0);
@@ -1298,7 +1509,7 @@ test('震波鼓：範圍內同一層的龜殼（不管誰丟的）往外彈飛�
   const before = new Map(race.orbs.map((o) => [o, Math.hypot(o.x - drummer.x, o.y - drummer.y)]));
   give(race, 1, 'drum');
   const knocked = race.orbs.filter((o) => o.knock != null);
-  assert.equal(knocked.length, 4, '別人丟的三顆加上自己的一顆');
+  assert.equal(knocked.length, CONFIG.turtleCount + 1, '別人丟的加上自己的一顆');
   assert.equal(high.knock, undefined);
   assert.ok(thrower.spinTime > 0, '震波照常打到範圍內的車');
   const z0 = knocked.map((o) => o.z);
@@ -1321,16 +1532,16 @@ test('烏龜殼：很多人同時丟，別人的龜殼不會無故消失；超�
   for (const k of race.karts) k.shieldTime = 999;
   for (const k of race.karts) give(race, k.id, 'turtle');
   const all = [...race.orbs];
-  assert.equal(all.length, 90);
-  assert.ok(CONFIG.maxOrbs >= 90);
+  assert.equal(all.length, 30 * CONFIG.turtleCount);
+  assert.ok(CONFIG.maxOrbs >= all.length);
   runSteps(race, 3);
   assert.ok(all.every((o) => race.orbs.includes(o)), '3 秒內沒有被收掉');
   const small = lineUp(2, 3);
-  small.cfg = { ...small.cfg, maxOrbs: 4 };
+  small.cfg = { ...small.cfg, maxOrbs: CONFIG.turtleCount * 2 - 1 };
   give(small, 1, 'turtle');
   const first = [...small.orbs];
   give(small, 2, 'turtle');
-  assert.equal(small.orbs.length, 4);
+  assert.equal(small.orbs.length, small.cfg.maxOrbs);
   assert.ok(first.every((o) => small.orbs.includes(o)));
 });
 

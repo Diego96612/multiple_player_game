@@ -1,13 +1,14 @@
 // 道具清單：名稱、圖示（pixel-icons.js 裡的像素圖示名稱）、說明、拿到的機率
-// weight = [前段班, 中段班, 後段班]，落後越多越容易拿到追趕用的道具
+// weight = [前段班, 中段班, 後段班]，是相對比例（目前每段加總 100，剛好是百分比），落後越多越容易拿到追趕用的道具；
+// 新增道具多寫一行就好，抽的時候照每段的總和換算
 // desc 裡的 {名稱} 會換成 CONFIG 的數字（見 describe），這樣改數值時說明不會對不上
 export const ITEMS = {
-  rocket: { name: '渦輪火箭', icon: 'rocket', desc: '立刻往前衝刺 {rocketTime} 秒，和加速板的時間會相加', weight: [4, 16, 30] },
-  magnet: { name: '磁力繩', icon: 'magnet', desc: '{magnetTime} 秒內，附近的能量晶片會自己飛過來', weight: [8, 18, 22] },
-  turtle: { name: '烏龜殼', icon: 'turtle', desc: '一次丟 {turtleCount} 顆，碰到路邊會彈開，打中的人暈眩 {spinTime} 秒', weight: [6, 20, 30] },
-  drum: { name: '震波鼓', icon: 'drum', desc: '{drumBodies} 台車身長內的車暈眩 {spinTime} 秒，龜殼會被震飛', weight: [14, 16, 10] },
-  banana: { name: '香蕉皮', icon: 'banana', desc: '丟在車後面，踩到的人暈眩 {spinTime} 秒', weight: [34, 15, 4] },
-  shield: { name: '護盾泡泡', icon: 'shield', desc: '{shieldTime} 秒內不會被打到，道具直接穿過去', weight: [34, 15, 4] },
+  rocket: { name: '渦輪火箭', icon: 'rocket', desc: '立刻往前衝刺 {rocketTime} 秒，和加速板的時間會相加', weight: [11, 28, 44] },
+  magnet: { name: '磁力繩', icon: 'magnet', desc: '{magnetTime} 秒內，附近的能量晶片會自己飛過來', weight: [7, 12, 14] },
+  turtle: { name: '烏龜殼', icon: 'turtle', desc: '往前丟 {turtleCount} 顆，碰到路邊彈開，打中暈眩 {spinTime} 秒', weight: [5, 9, 14] },
+  drum: { name: '震波鼓', icon: 'drum', desc: '{drumBodies} 台車身長內的車暈眩 {spinTime} 秒，龜殼會被震飛', weight: [11, 14, 9] },
+  banana: { name: '香蕉皮', icon: 'banana', desc: '丟在車後面，踩到的人暈眩 {spinTime} 秒', weight: [43, 25, 9] },
+  shield: { name: '護盾泡泡', icon: 'shield', desc: '{shieldTime} 秒內不會被打到，道具直接穿過去', weight: [23, 12, 10] },
 };
 
 /** 說明頁底下的規則：能量晶片、暈眩、道具兩格 */
@@ -37,7 +38,7 @@ export function pickItem(placeIndex, total, rng) {
   return ITEM_IDS[0];
 }
 
-/** 說明頁用：六種道具（含圖片路徑與已換好數字的說明），再加上晶片、暈眩、道具兩格這幾條規則 */
+/** 說明頁用：每種道具（含圖片路徑與已換好數字的說明），再加上晶片、暈眩、道具兩格這幾條規則 */
 export function itemCards(cfg) {
   const make = (id, it) => ({ id, name: it.name, icon: it.icon, art: `/games/kart/item-art/${id}.png`, desc: describe(it.desc, cfg) });
   return {

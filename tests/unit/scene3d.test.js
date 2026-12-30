@@ -638,7 +638,7 @@ test('道具動作進比賽：用道具人偶就動、龜殼等手甩出去才�
     for (const o of race.orbs) o.age += 1 / 60;
     run(1);
   }
-  assert.equal(world.itemLayers.turtle.count(), 3, '手甩出去後三顆一起出現');
+  assert.equal(world.itemLayers.turtle.count(), CONFIG.turtleCount, '手甩出去後才出現');
   // 敲鼓：雙手各握一根鼓棒，震波在第一下落下之前不出現
   b.waveTime = CONFIG.waveTime;
   world.used(2, 'drum');

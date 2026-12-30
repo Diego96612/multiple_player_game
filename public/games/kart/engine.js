@@ -19,9 +19,9 @@ export const CONFIG = {
   reverseMax: 90,
   coastDecel: 170,
   offroadFactor: 0.45,
-  turnRate: 1.95, // 低速時每秒最多轉幾弧度
-  turnRateFast: 1.45, // 全速時更穩，不會一按就轉太多
-  steerIn: 4, // 方向盤打到底約 0.25 秒，輕點一下只會微調
+  turnRate: 1.66, // 低速時每秒最多轉幾弧度（試玩回饋嫌太靈敏，從 1.95 降約 15%）
+  turnRateFast: 1.23, // 全速時更穩，不會一按就轉太多（從 1.45 降約 15%）
+  steerIn: 3, // 方向盤打到底約 1/3 秒，輕點一下只會微調
   steerOut: 10, // 放開按鈕回正比較快
   driftTurnRate: 2.45,
   gripNormal: 14,
@@ -67,13 +67,12 @@ export const CONFIG = {
   bodyLength: BODY_LENGTH, // 一台車的車身長
   drumBodies: DRUM_BODIES, // 震波鼓：幾台車身長內的車會暈眩
   drumRange: BODY_LENGTH * DRUM_BODIES, // 同上換成距離
-  turtleCount: 3, // 烏龜殼一次丟幾顆
+  turtleCount: 1, // 烏龜殼一次丟幾顆，都朝正前方
   waveTime: 0.5, // 震波畫面持續多久
   magnetTime: 5,
   magnetRange: 260,
   magnetSpeed: 520, // 被吸的晶片比車子多快（再加上車速，才追得上）
   turtleSpeed: 1.75, // 烏龜殼是極速的幾倍
-  turtleSpread: (12 * Math.PI) / 180, // 左右兩顆偏幾度
   turtleTilt: (60 * Math.PI) / 180, // 龜殼和賽道切線最多差幾度，才不會倒退
   turtleRadius: 9, // 龜殼的碰撞半徑
   turtleSolo: 2, // 丟的人自己是第一名：龜殼跑這麼多秒就消失
@@ -169,6 +168,7 @@ function makeKart(p, slot, cfg) {
     next: null, // 備用的道具：手上的用掉後遞補上來
     rolls: [], // 正在抽的道具還要幾秒，一個佔一格（最多同時抽兩個）
     onPads: new Set(), // 現在車身碰著哪幾塊加速板（同一塊踩著不重複加時間）
+    boxRows: new Set(), // 拿過箱子、車身還碰著的那幾排道具箱（離開那一排才能再拿）
     lastX: slot.x, // 上一步的位置：加速板從這裡掃到現在的位置，跑很快也不會漏
     lastY: slot.y,
     seg: slot.seg,
@@ -188,14 +188,15 @@ function makeKart(p, slot, cfg) {
 /** 一排道具箱幾個；箱子邊長約 32、會自轉，間距要大於對角線 46 才不會互相穿插 */
 export const BOX_ROW = 4;
 
+/** 道具箱：每排 BOX_ROW 個橫排在路上，row 是第幾排（同一排一台車只拿得到一個） */
 export function makeBoxes(track) {
   const boxes = [];
-  for (const f of track.boxes) {
+  for (const [row, f] of track.boxes.entries()) {
     const i = Math.floor(f * track.n) % track.n;
     const p = track.pts[i];
     for (let c = 0; c < BOX_ROW; c++) {
       const off = (c - (BOX_ROW - 1) / 2) * (track.width / 3.8);
-      boxes.push({ x: p.x + p.nx * off, y: p.y + p.ny * off, z: p.z, active: true, respawn: 0 });
+      boxes.push({ x: p.x + p.nx * off, y: p.y + p.ny * off, z: p.z, row, active: true, respawn: 0 });
     }
   }
   return boxes;
@@ -303,12 +304,11 @@ function dropBehind(race, k, kind) {
   if (race.traps.length > race.cfg.maxTraps) race.traps.shift(); // 太多就收掉最舊的
 }
 
-/** 烏龜殼：朝前扇形丟三顆（中間一顆，左右各偏 turtleSpread）；丟的人自己是第一名時記下來，龜殼只跑 turtleSolo 秒 */
+/** 烏龜殼：朝車頭正前方丟 turtleCount 顆；丟的人自己是第一名時記下來，龜殼只跑 turtleSolo 秒 */
 function throwTurtles(race, k) {
-  const { turtleSpread, turtleCount, maxOrbs } = race.cfg;
+  const { turtleCount, maxOrbs } = race.cfg;
   const solo = standings(race).find((o) => !o.finished) === k;
   for (let i = 0; i < turtleCount; i++) {
-    const off = (i - (turtleCount - 1) / 2) * turtleSpread; // 左右對稱扇形
     if (race.orbs.length >= maxOrbs) return;
     race.orbs.push({
       kind: 'turtle',
@@ -316,7 +316,7 @@ function throwTurtles(race, k) {
       y: k.y + Math.sin(k.angle) * 22,
       z: k.z,
       seg: k.seg,
-      angle: k.angle + off,
+      angle: k.angle,
       owner: k.id,
       age: 0,
       progress: k.progress, // 沿賽道累計走了多遠（單位是賽道點）
@@ -336,7 +336,7 @@ function dash(race, k) {
   k.speed = Math.max(k.speed, k.cfg.maxSpeed);
 }
 
-/** 點 (x, y) 到車身輪廓（車長 hullLength、寬 hullWidth 的長方形）的距離，在車身裡面是 0 */
+/** 點 (x, y) 到車身輪廓（中心 k.x、k.y，朝 k.angle，車長 hullLength、寬 hullWidth 的長方形）的距離，在車身裡面是 0 */
 function hullDist(cfg, k, x, y) {
   const c = Math.cos(k.angle);
   const s = Math.sin(k.angle);
@@ -531,12 +531,13 @@ function driveKart(race, k, dt, events) {
   const reach = (back ? cfg.steerOut : cfg.steerIn) * dt;
   k.wheel += clamp(inp.steer - k.wheel, -reach, reach);
 
-  // 飛在空中：按甩尾鍵做特技，落地就有加速
-  if (k.hop > 0 || k.vz > 0) {
+  // 飛在空中：按甩尾鍵或煞車做特技，落地就有加速
+  const air = k.hop > 0 || k.vz > 0;
+  if (air) {
     k.hop += k.vz * dt;
     // 往下掉時重力打折，飛得比較飄
     k.vz -= cfg.gravity * (k.vz < 0 ? cfg.airFall : 1) * dt;
-    if (inp.drift && !k.trick) {
+    if ((inp.drift || inp.brake) && !k.trick) {
       k.trick = true;
       events.push({ type: 'trick', id: k.id });
     }
@@ -562,12 +563,16 @@ function driveKart(race, k, dt, events) {
     const lift = boosting ? cfg.boostFactor : 1;
     const drag = k.offroad && !boosting ? cfg.offroadFactor : 1;
     const maxS = cfg.maxSpeed * (1 + k.coins * cfg.coinSpeed) * lift * drag;
+    // 甩尾：按住甩尾鍵 + 轉向 + 速度夠快；手機在轉彎中按煞車會同時送煞車和甩尾，
+    // 正在甩尾或可以開始甩尾就照甩尾走、不減速，否則（太慢、草地上）才當煞車；空中的煞車是特技，也不減速
+    const canDrift = Math.abs(inp.steer) > 0.3 && k.speed > cfg.driftMinSpeed && !k.offroad && k.hop === 0;
+    const brake = inp.brake && !air && !(inp.drift && (k.drifting || canDrift));
 
     if (boosting) {
       k.speed = Math.min(maxS, k.speed + cfg.accel * 3 * dt);
-    } else if (inp.gas && !inp.brake) {
+    } else if (inp.gas && !brake) {
       if (k.speed < maxS) k.speed = Math.min(maxS, k.speed + cfg.accel * dt);
-    } else if (inp.brake) {
+    } else if (brake) {
       if (k.speed > 0) k.speed = Math.max(0, k.speed - cfg.brakeDecel * dt);
       else k.speed = Math.max(-cfg.reverseMax, k.speed - cfg.accel * 0.5 * dt);
     } else {
@@ -576,8 +581,7 @@ function driveKart(race, k, dt, events) {
     }
     if (k.speed > maxS) k.speed = Math.max(maxS, k.speed - cfg.overDecel * dt);
 
-    // 甩尾：按住甩尾鍵 + 轉向 + 速度夠快
-    if (inp.drift && !k.drifting && Math.abs(inp.steer) > 0.3 && k.speed > cfg.driftMinSpeed && !k.offroad && k.hop === 0) {
+    if (inp.drift && !k.drifting && canDrift) {
       k.drifting = Math.sign(inp.steer);
       k.driftTime = 0;
       events.push({ type: 'drift', id: k.id });
@@ -688,25 +692,43 @@ function collideKarts(race) {
   }
 }
 
+/**
+ * 道具箱：車身碰到就抽，一排最多拿一個。從上一步的位置掃到這一步，第一次碰到箱子的那個位置，
+ * 同時碰到好幾個就拿離車子中心最近的，其他留給別人；拿過之後車身還碰著那一排就不能再拿，離開才算下一次。
+ * 兩格（含正在抽的）都滿了不會抽，箱子也留著
+ */
 function updateBoxes(race, dt, events) {
   const { cfg } = race;
   for (const box of race.boxes) {
-    if (!box.active) {
-      box.respawn -= dt;
-      if (box.respawn <= 0) box.active = true;
-      continue;
-    }
-    for (const k of race.karts) {
-      // 兩格（含正在抽的）都滿了，經過道具箱不會再抽，箱子留給別人；同時碰到兩個箱子、還有兩格空的就兩個都拿
-      if (k.finished || slotsUsed(k) >= cfg.itemSlots) continue;
-      if (hullDist(cfg, k, box.x, box.y) <= cfg.boxRadius && !apart(race, k, box)) {
-        box.active = false;
-        box.respawn = cfg.boxRespawn;
-        k.rolls.push(cfg.itemRollTime);
-        events.push({ type: 'roll', id: k.id });
-        break;
+    if (!box.active && (box.respawn -= dt) <= 0) box.active = true;
+  }
+  for (const k of race.karts) {
+    if (k.finished) continue;
+    const samples = Math.max(1, Math.ceil(Math.hypot(k.x - k.lastX, k.y - k.lastY) / 6));
+    const free = slotsUsed(k) < cfg.itemSlots;
+    let rows; // 這個位置車身碰到的排（掃完是最後一個位置的）
+    let took = null;
+    for (let s = 0; s <= samples; s++) {
+      const f = s / samples;
+      const car = { x: k.lastX + (k.x - k.lastX) * f, y: k.lastY + (k.y - k.lastY) * f, angle: k.angle };
+      rows = new Set();
+      let best = null;
+      for (const box of race.boxes) {
+        if (hullDist(cfg, car, box.x, box.y) > cfg.boxRadius || apart(race, k, box)) continue;
+        rows.add(box.row);
+        const d = Math.hypot(box.x - car.x, box.y - car.y);
+        if (box.active && !k.boxRows.has(box.row) && (!best || d < best.d)) best = { box, d };
       }
+      if (free && !took && best) took = best.box;
     }
+    if (took) {
+      took.active = false;
+      took.respawn = cfg.boxRespawn;
+      k.boxRows.add(took.row);
+      k.rolls.push(cfg.itemRollTime);
+      events.push({ type: 'roll', id: k.id });
+    }
+    for (const row of k.boxRows) if (!rows.has(row)) k.boxRows.delete(row);
   }
 }
 
@@ -910,11 +932,13 @@ export function botThink(race, k) {
   const steer = clamp(diff * 2.4, -1, 1);
   const sharp = Math.abs(diff) > 0.45;
   const airborne = k.hop > 0 && brain.skill > 0.92;
+  const brake = Math.abs(diff) > 1.3 && k.speed > 150;
   const input = {
     steer,
     gas: Math.abs(diff) < 1.3 || k.speed < 80,
-    brake: Math.abs(diff) > 1.3 && k.speed > 150,
-    drift: airborne || (sharp && k.speed > 170 && brain.skill > 0.9),
+    brake,
+    // 要煞車時不送甩尾：煞車和甩尾同時按會被當成甩尾、不減速
+    drift: airborne || (sharp && !brake && k.speed > 170 && brain.skill > 0.9),
   };
   if (k.speed < 20 && race.phase === 'race' && Math.abs(diff) > 2) {
     // 卡住了就倒車一下

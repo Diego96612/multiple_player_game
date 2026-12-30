@@ -100,7 +100,7 @@ test('外網手機：量連線品質、開賽、放開按鍵的訊息掉了也�
     const k = window.__party.game.race.karts[0].input;
     return k.steer === 0 && k.gas === false;
   }, null, { timeout: 8000 });
-  // 網路恢復：每秒重送的目前狀態補上（自動油門開著，方向放開）
+  // 網路恢復：每秒重送的目前狀態補上（油門固定自動，方向放開）
   await phone.evaluate(() => {
     WebSocket.prototype.send = window.__realSend;
   });

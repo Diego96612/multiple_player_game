@@ -153,8 +153,8 @@ const names = await page.evaluate(async (o) => {
     world.used(1, o.action);
     world.act(1, o.action); // got、cheer 不是用道具，要用 act 才會開始（其他動作這行會被當成重複而略過）
     world.update(view1, T + 0.001); // 從這一刻開始算動作時間
-    // 丟龜殼：把剛丟出的三顆龜殼放進快照（age 就是動作秒數），畫面上才看得到龜殼從手上飛出去
-    if (o.action === 'turtle') view1.orbs = [-1, 0, 1].map((n) => ({ kind: 'turtle', x: k.x + 22, y: k.y + n * 14, z: k.z, owner: 1, age: cell.t }));
+    // 丟龜殼：把剛丟出的龜殼放進快照（age 就是動作秒數），畫面上才看得到龜殼從手上飛出去
+    if (o.action === 'turtle') view1.orbs = [{ kind: 'turtle', x: k.x + 22, y: k.y, z: k.z, owner: 1, age: cell.t }];
     world.update(view1, T + cell.t);
     // 只留這台車與燈光，其他場景（天空、道具箱、晶片）藏起來，才看得清楚動作；要在最後一次 update 之後藏，不然會被改回來
     for (const c of scene.children) if (c !== mesh && !c.isLight && c.name !== 'fly-turtle') c.visible = false;
