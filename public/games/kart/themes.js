@@ -9,7 +9,7 @@ import { buildForestScape } from './forest-scape.js';
 import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
-import { buildLanternScape, installLanternWalls } from './lantern-scape.js';
+import { buildLanternScape, installLanternWalls, roundLantern } from './lantern-scape.js';
 import { HOUSE_LOOKS, installHouseMaterials } from './house-materials.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
@@ -538,13 +538,24 @@ export function buildFireworks({ THREE, group, tick, q }, spots) {
   });
 }
 
+/**
+ * 天燈山城離路最近、用 Blender 精緻版（每棟上限 24,000 面）的老街房屋棟數；其餘與手機用 Blender 的 -low 版（500～900 面）。
+ * 廟、塔、涼亭各一座也算進去，「棟數 × 每棟面數」合計要在 200 萬面以內，單元測試會拿模型檔的實際面數檢查。
+ */
+export const FINE_OLDHOUSES = Object.freeze({ high: 66, mid: 28 });
+
 export function buildLantern(ctx) {
-  const { THREE, track, q, group, tick, lanternGeo } = ctx;
+  const { THREE, track, q, group, tick } = ctx;
+  // 燈籠串與廟前的燈籠用 24 段、有竹骨稜線的圓燈籠（近看不會是多邊形）
+  const lanternGeo = roundLantern(THREE, q.crowd === 1);
   // 牆面、屋瓦照片材質的鉤子要在蓋任何房子之前先掛上去（見 lantern-scape.js），
-  // kit.js 的材質是蓋的當下就決定、蓋好以後才掛鉤子來不及換
+  // kit.js 的材質是蓋的當下就決定、蓋好以後才掛鉤子來不及換；
+  // house_kit 的材質鍵（白灰牆、石作、灰瓦、舊木、玻璃……）再疊上去，其他鍵（紅磚、陶瓦、粗石）交回老街的鉤子
   installLanternWalls(ctx);
+  installHouseMaterials(ctx, HOUSE_LOOKS.lantern);
   const fine = q.crowd === 1;
-  const built = (name, make) => builtKit(THREE, fine, name, make);
+  // 地標：電視用精緻版，手機用 Blender 的 -low 版，兩個都沒載到才退回程式拼的版本
+  const built = (name, make) => (fine && sceneryKit(THREE, name)) || sceneryKit(THREE, `${name}-low`) || make();
   const { half, landmarks } = trackInfo(track);
   const { pts, n } = track;
   const glow = glowing(THREE);
@@ -553,8 +564,8 @@ export function buildLantern(ctx) {
       const o = object(ctx, built('temple', () => templeKit(THREE, { fine })), 'temple');
       o.position.set(m.x, m.z, m.y);
       o.rotation.y = m.angle;
-      // 前簷下一排紅燈籠（Blender 版的屋簷比較高也比較淺）
-      const solid = fine && sceneryKit(THREE, 'temple') !== null;
+      // 前簷下一排紅燈籠（Blender 版的屋簷比較高也比較淺，精緻版與 -low 版的屋簷位置一樣）
+      const solid = (fine && sceneryKit(THREE, 'temple') !== null) || sceneryKit(THREE, 'temple-low') !== null;
       const [c, s] = [Math.cos(m.angle), Math.sin(m.angle)];
       const lights = [];
       for (let i = 0; i < 9; i++) {
@@ -576,24 +587,27 @@ export function buildLantern(ctx) {
     }
   }
 
-  // 沿路的老街房屋：磚造民宅、半木構茶樓、騎樓街屋
+  // 沿路的老街房屋：紅磚老屋、灰瓦白牆茶樓、山腳窄高街屋
   const lots = plots(track, { seed: 850, count: 10400, clear: 58, gap: 78, max: fine ? 220 : 70, box: [-240, -240, WORLD.w + 240, WORLD.h + 240], test: (p) => p.d < 240 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.93 + p.k * 0.17 }));
+  // 程式拼的備用版（模型檔載不到時）的主色
   const palettes = [[0x9a5440, 0x8a4a38, 0xa65e46, 0x7c4234], [0xe4d8bc, 0xd8ccae, 0xd2c6b0, 0xdcd0b6], [0xd4c9b0, 0xb4bea8, 0xc8bca2, 0xc2c2b2]];
-  // Blender 版的主色：第二種換成深色木頭，第三種是紅磚色系
-  const modelPalettes = [palettes[0], [0x6a4630, 0x5a3a28, 0x74503a, 0x4e3324], [0xa65a42, 0x9a4e3a, 0xb0664a, 0x8e4836]];
-  // 精緻模型的棟數維持原本的上限，離路最近的那些才用，其餘用面數少的程式版
-  const close = nearestFew(lots, q.detail > 1 ? 110 : 42);
+  // Blender 版：紅磚、白灰牆都是照片材質，本身就有顏色，主色只給接近白的淺色做每棟的色差（不然顏色乘兩次會太飽和）；
+  // 輔色是茶樓的深紅木窗扇、街屋的木陽台
+  const modelPalettes = [[0xffffff, 0xf6ece4, 0xfff4ea, 0xece6e2], [0xffffff, 0xf8f4ea, 0xf2f0ea, 0xfaf2e2], [0xfff8ea, 0xf4f0e6, 0xf8ecd8, 0xeef0ec]];
+  const accents = [[0xffffff], [0xffffff, 0xf0d8d0, 0xe8e0d8], [0xffffff, 0xf2e4d0, 0xe0d8cc]];
+  // 離路最近的幾棟用 Blender 精緻版，其餘（和手機）用 Blender 的 -low 版，兩種外形、顏色、窗的位置一致
+  const close = nearestFew(lots, fine ? FINE_OLDHOUSES[q.detail > 1 ? 'high' : 'mid'] : 0);
   for (const style of [0, 1, 2]) {
     const list = lots.filter((_, i) => i % 3 === style);
-    const plain = (keen = fine) => oldHouseKit(THREE, style, { fine: keen, night: true });
-    const model = builtKit(THREE, fine, `oldhouse${style}`, () => null);
-    if (model) {
-      place(ctx, model, list.filter(close), { tint: (p) => pick(modelPalettes[style], p.k), name: 'teahouses' });
-      place(ctx, plain(false), list.filter((p) => !close(p)), { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
-    } else {
-      place(ctx, plain(), list, { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' });
-    }
+    const kits = houseKits(THREE, fine, `oldhouse${style}`, (keen) => oldHouseKit(THREE, style, { fine: keen, night: true }));
+    const fromModel = sceneryKit(THREE, `oldhouse${style}-low`) !== null;
+    const paint = fromModel
+      ? { tint: (p) => pick(modelPalettes[style], p.k), accent: (p) => pick(accents[style], rand(Math.round(p.x), 7)), name: 'teahouses' }
+      : { tint: (p) => pick(palettes[style], p.k), name: 'teahouses' };
+    // 近的依離路距離排序（第 0 棟是最近的，截圖工具用 teahouses:oldhouse0 挑得到）
+    for (const m of place(ctx, kits.near, list.filter(close).sort((a, b) => a.d - b.d), paint)) m.userData.kit = `oldhouse${style}`;
+    for (const m of place(ctx, kits.far, list.filter((p) => !close(p)), paint)) m.userData.kit = `oldhouse${style}-far`;
   }
 
   // 橫跨老街的燈籠串：兩側木柱拉繩，燈籠最低處離路面 100 以上

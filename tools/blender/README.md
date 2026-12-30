@@ -40,7 +40,14 @@ node tools/shot-post.mjs out.png bay high 0 0 houses:villa0   # 有後製（最�
 5. `lettering.py`：照 `strokes.py` 的筆畫，在 Blender 裡做成立體筆刷或霓虹燈管。
 6. `signs.py`：五條賽道的大門、龍門架（含橫幅字）、看板架，以及一個字一塊的字牌。海灣是彩色衝浪板、森林是圓木切片、天燈山城是紅燈籠、裂谷是粗木板烙印字、霓虹是圓形燈牌。字牌樣式是自己設計的；大門和架子的外形參考實景照片，照片沒有放進專案。文字內容來自 `public/games/kart/sign-text.js`，尺寸由 `forge.js` 依賽道算出；共用工具在 `scene_common.py`。
 7. `bay.py`：海灣的白牆屋三款（villa0 拱形門廊＋鑄鐵弧形陽台的兩層四坡頂、villa1 一樓勾縫配木捲簾的三層方樓、villa2 人字頂加彎曲實心外梯）與海邊小店（架高木平台、深色木店面、波浪垂邊條紋布棚）用 `house_kit.py` 重畫，陽傘、碼頭、燈塔、修道院沿用舊做法；佔地範圍、門面方向、主色與輔色對齊舊版。精緻版打包成 `models/bay.bin`，`-low` 版另外打包成 `models/bay-low.bin`。
-8. `lantern.py`：天燈山城的老街房屋三款、寺廟、寶塔、涼亭、石燈籠、燈籠柱，打包成 `models/lantern.bin`。翹角瓦頂 `curved_roof`、燕尾脊 `swallow_ridge`、格子窗 `lattice` 都在這支。
+8. `lantern.py`：天燈山城的老街房屋三款、寺廟、寶塔、涼亭用 `house_kit.py` 重畫（精緻版進 `models/lantern.bin`、`-low` 版進 `models/lantern-low.bin`），石燈籠、燈籠柱沿用舊流程（只把折角改成 24 段）。
+   - oldhouse0 閩南式紅磚老屋（橘紅筒瓦、白灰燕尾脊、步口廊舊木柱、舊木格扇門、石框直櫺窗、右邊山牆朝街的護龍、「小吃」招牌）；oldhouse1 灰瓦長苔白牆茶樓（一樓整排深紅格扇門、樓上挑出、綠色花磚窗、深紅木窗扇往外推、灰瓦腰簷、屋脊兩端上捲、「茶樓」招牌）；oldhouse2 山腳三戶窄高街屋（高度、牆色、窗板顏色都不同，每層深出挑木陽台、木欄杆、花盆、晾衣，山牆朝街、木托架撐著深出簷、「芋圓」招牌）。
+   - temple：三層石台基（一塊塊花崗石）、石階與御路浮雕、望柱蓮苞石欄杆、石獅與龍柱（雕塑式隱函數，見下面）、香爐；斗拱 `bracket()`、彩繪額枋 `painted_beam()`、鎏金雀替 `queti()`、朱漆門與門釘 `temple_door()`、石雕圓窗；重簷歇山 `poly_roof()` 鋪橘紅筒瓦、燕尾脊上一對龍與火焰寶珠 `temple_ridge()`。pagoda：七層八角、每面石框拱窗、角柱與斗拱、綠琉璃翹角簷與欄杆。pavilion：六角、朱漆柱、彩繪額枋、掛落、美人靠、綠琉璃攢尖頂。
+   - 自己的工具（不在 house_kit 裡，因為只有這張地圖用）：`Gable`／`gable_roof_l()` 凹曲人字頂（屋脊與簷口兩端微翹，`gable_fill()` 照屋面曲線補山牆）、`pent_roof()` 腰簷、`lay_tiles()` 在曲面上鋪筒瓦（瓦當與筒瓦同寬、瓦當間的滴水、苔）、`eave_under()` 簷下與椽頭、`swallow_tail()` 燕尾、`lattice_door()`／`bar_window()`／`casement()`／`flower_brick_window()`／`french_door()` 門窗、`timber_balcony()` 木陽台、`blob()` metaball 雕塑（屋脊上的龍、御路浮雕）、`lion_sdf()`／`dragon_sdf()` 雕塑式隱函數（借用 `pilots.py` 的 `ellipsoid`、`cone`、`chain`、`torus`、`blend`、`carve`、`sculpt`，那支檔案沒有改；`rbox` 圓角方塊、`curl` 螺髮、`bounded` 讓小零件只在附近才計算）、`inset_edge()` 封簷板往屋內收、`interior()` 窗後的室內、`glyphs()` 把 `lettering.py` 的筆畫字搬進 house_kit 的零件表、`red_lantern()` 24 段有竹骨稜線的燈籠。
+   - 材質：白灰牆 `wall`、石作 `ashlar`、灰瓦 `roof`（`greytile` 槽位）、舊木 `timber`、油漆木作 `paint`、鎏金 `iron` 走 `house-materials.js` 的 `HOUSE_LOOKS.lantern`；紅磚 `brick`、橘紅陶瓦 `oldtile`、粗石 `stone` 交回 `lantern-scape.js` 的牆面鉤子；寶塔與涼亭的綠瓦是程式材質 `tile`（顏色就是頂點色）。照片材質的頂點色一律是中性淺色加逐片色差。簷下用油漆木作，不貼木紋照片（近看會一粒粒白點）。
+   - 面數：老街房屋每棟 24,000 以內、-low 500～900；廟、塔、涼亭各 90,000 以內（-low 給手機，12,000 以內）。遊戲端精緻版棟數是 `themes.js` 的 `FINE_OLDHOUSES`。試做只建一棟：`KART_ONLY=oldhouse1 npm run forge -- --scene=lantern`；`LANTERN_TEST=1 KART_ONLY=liontest`（或 `dragontest`）只建一隻石獅（或一根龍柱）。
+   - 石獅：蹲坐、厚胸、大而方的頭、張口露齒（獠牙、門牙、舌頭）、凸眼粗眉扁鼻、頭頂頭後與頸後一排排螺髮、項圈鈴鐺、一爪踩繡球一爪護小獅、背脊與腿的肌肉。龍柱：龍身由細尾到粗腹再收到頸、一圈圈鱗甲刻溝、背上一排圓鰭、四腳三爪抓柱、龍頭有角鬚凸眼張口獠牙、柱上淺浮雕的雲；前廊只有中門兩側一對龍柱（左右盤的方向相反，各約 5,800 面）。整座廟建一次約 75 秒。
+   - 封簷板（連簷）一律用 `inset_edge()` 收進簷口線後面、頂面壓在屋面板下：瓦當與滴水掛在簷口線前面，放在簷口線上的話滴水會從板子裡穿出來。門窗石框的內緣比挖洞多蓋 0.15，不然切面和框共面會閃成鋸齒。
 9. `valley.py`：裂谷峭壁的礦場（坑口、卸礦平台、井架、鐵軌、木棧台木架）、營地（帆布帳、營地雜物）、吊橋（原木塔、橋板）和天然石拱，大多做成可重複擺放的模組，打包成 `models/valley.bin`，礦場、營地、吊橋這幾款（以及礦車、營火、長椅、獨木舟）另外有手機與中低畫質用的 `-low` 版，打包成 `models/valley-low.bin`。石拱只烘陰影，岩層顏色在遊戲端依高度上色，才接得上旁邊的岩壁。做法（建在 `house_kit.py` 之上，只在 `valley.py` 裡另外寫了這張地圖要用的工具，沒有動共用的檔案）：
     - 木料：`beam()` 是鋸過的舊方木（八邊形斷面倒角、手鋸的微彎與微扭、沿長度切段，兩端有年輪切口）；`log()` 是原木（圓周 16 段、樹皮縱溝、疙瘩與乾裂的縫、微彎、切口有五圈年輪加放射裂紋）。灰化、裂縫、泥污、雨痕都烘在頂點色（顏色是接近中性的淺色加色差，顏色由照片材質決定，不然會乘兩次變飽和）。
     - 接頭：`bolt()` 六角螺栓加墊圈、`nail()` 鐵釘頭、`strap()` 鐵片；每個螺栓與鐵釘都用 `stain()` 登記一條鏽水痕，烘焙頂點色時順著下方的木料或鐵皮染成鏽褐色（`valley.py` 在載入時換掉 `hk.weathering`，木料、鏽鐵、浪板、帆布、毛石各有自己的風化函式，不改 `house_kit.py`）。
@@ -99,6 +106,8 @@ hk.run({"house": house}, OTHERS)                      # 精緻版 → <場景>.s
 - **同一支函式建兩個版本**：`hk.is_low()` 為真時每個工具自動省面（窗變成平的拱邊＋深色玻璃、瓦片只剩屋面板、欄杆剩扶手與兩支柱子），位置、顏色、窗的位置和精緻版一樣。`forge.js --scene=<場景>` 把 `<場景>.low.json` 打包成自己的 `models/<場景>-low.bin`，每張地圖一個檔，五張地圖可以同時做。
 - **陶瓦顏色**：顏色由照片材質決定，頂點色一律用 `TILE_NEUTRAL`（中性淺暖色）加 `TILE_TONES` 逐片色差（偏黃、偏粉、偏灰）；不要再給紅橘色，不然紅色會乘兩次變成飽和的大紅。
 - **抹灰牆的遮蔽**：有 `weather` 的零件預設遮蔽強度 1/3、光線只找 3.5，避免窗框、陽台旁邊烘出一團黑霧；要改用 `emit(..., ao=, ao_range=)`。
+
+天燈山城是照這個步驟接的第二張地圖（`lantern.py`、`HOMES_LOW.lantern`、`HOUSE_LOOKS.lantern`、`FINE_OLDHOUSES`），可以對照著看。
 
 ### 新地圖怎麼接（以森林 `trees` 為例）
 

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { HOMES_LOW, loadHomeModels, loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-models.js';
 import { HOUSE_KINDS, HOUSE_LOOKS, glassMaterial, houseMaterials, installHouseMaterials } from '../../public/games/kart/house-materials.js';
 import { photoDual } from '../../public/games/kart/photo-triplanar.js';
-import { FINE_HOMES, FINE_LODGES, FINE_SHOPS } from '../../public/games/kart/themes.js';
+import { FINE_HOMES, FINE_LODGES, FINE_OLDHOUSES, FINE_SHOPS } from '../../public/games/kart/themes.js';
 import { TEXTURE_SET } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
@@ -258,4 +258,91 @@ test('森林接上 house_kit：高、低畫質建場景都不丟錯，精緻版�
   }
   assert.ok(Math.max(...seen.high) > Math.max(...seen.low) * 2, '高畫質要有精緻版木屋');
   assert.ok(Math.max(...seen.low) < 900, '手機只用 -low 版');
+});
+
+// ---------- 天燈山城（tools/blender/lantern.py → lantern.bin 精緻版、lantern-low.bin 低面數版） ----------
+const OLDHOUSES = ['oldhouse0', 'oldhouse1', 'oldhouse2'];
+const LANDMARKS = ['temple', 'pagoda', 'pavilion'];
+// 天燈山城沿用 lantern-scape.js 牆面鉤子的鍵：紅磚、橘紅陶瓦、粗石牆基；琉璃瓦（寶塔、涼亭的綠瓦）是程式材質
+const LANTERN_KEYS = new Set(['brick', 'oldtile', 'stone', 'tile', 'glow']);
+
+test('天燈山城三款老街房屋：精緻版每棟 24,000 面以內、-low 版 500～900 面；廟、塔、涼亭各在 90,000 面以內，兩個檔案都在大小上限內', async () => {
+  await loadSceneryModels();
+  for (const name of OLDHOUSES) {
+    const high = triangles(name);
+    const low = triangles(`${name}-low`);
+    assert.ok(high > 5000 && high <= 24000, `${name} 精緻版 ${high} 面`);
+    assert.ok(low >= 500 && low <= 900, `${name}-low ${low} 面`);
+  }
+  for (const name of LANDMARKS) {
+    const high = triangles(name);
+    assert.ok(high > 10000 && high < 90000, `${name} 精緻版 ${high} 面`);
+    // 地標的 -low 版給手機用，一張地圖各只有一座
+    assert.ok(triangles(`${name}-low`) <= 12000, `${name}-low ${triangles(`${name}-low`)} 面`);
+  }
+  assert.ok(fs.statSync(modelFile('lantern')).size <= 5 * 1024 * 1024, 'lantern.bin 要在 5 MB 以內');
+  assert.ok(fs.statSync(modelFile(HOMES_LOW.lantern)).size <= 300 * 1024, 'lantern-low.bin 要在 300 KB 以內（手機也會下載）');
+});
+
+test('天燈山城精緻版合計（老街房屋棟數 × 面數，加上廟、塔、涼亭各一座）不超過 200 萬面，高畫質比中畫質多', async () => {
+  await loadSceneryModels();
+  const house = Math.max(...OLDHOUSES.map(triangles));
+  const marks = LANDMARKS.reduce((sum, name) => sum + triangles(name), 0);
+  for (const tier of ['high', 'mid']) {
+    const total = FINE_OLDHOUSES[tier] * house + marks;
+    assert.ok(total <= 2_000_000, `${tier} 合計 ${total} 面`);
+  }
+  assert.ok(FINE_OLDHOUSES.high > FINE_OLDHOUSES.mid);
+});
+
+test('天燈山城精緻版與 -low 版外形一致，佔地沿用舊版、正面朝 +z', async () => {
+  await loadSceneryModels();
+  for (const name of [...OLDHOUSES, ...LANDMARKS]) {
+    const a = bounds(name);
+    const b = bounds(`${name}-low`);
+    const sa = a.getSize(new THREE.Vector3());
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Math.abs(a.min[axis] - b.min[axis]) < sa[axis] * 0.08 + 1, `${name} ${axis} 最小值差太多：${a.min[axis]} / ${b.min[axis]}`);
+      assert.ok(Math.abs(a.max[axis] - b.max[axis]) < sa[axis] * 0.08 + 1, `${name} ${axis} 最大值差太多：${a.max[axis]} / ${b.max[axis]}`);
+    }
+  }
+  for (const name of OLDHOUSES) {
+    const sa = bounds(name).getSize(new THREE.Vector3());
+    assert.ok(sa.x < 70 && sa.z < 70, `${name} 太大：${sa.x.toFixed(1)} × ${sa.z.toFixed(1)}`);
+  }
+});
+
+test('天燈山城三款房子明顯不同；材質鍵都有對應材質，窗有玻璃或暗的室內，牆吃主色', async () => {
+  await loadSceneryModels();
+  const heights = OLDHOUSES.map((n) => Math.round(bounds(n).max.y));
+  assert.equal(new Set(heights).size, 3, `三棟的高度一樣：${heights}`);
+  for (const name of [...OLDHOUSES, ...LANDMARKS]) {
+    const keys = Object.keys(sceneryKit(THREE, name).geometries());
+    for (const k of keys) {
+      const kind = k.replace(/[*^]$/, '').split('/')[0];
+      assert.ok(HOUSE_KINDS[kind] || LANTERN_KEYS.has(kind), `${name} 用了沒有對應材質的鍵 ${k}`);
+    }
+    if (name !== 'pavilion') assert.ok(keys.some((k) => k.startsWith('room')), `${name} 的窗後面要有室內`);   // 涼亭四面敞開，沒有窗
+  }
+  for (const name of OLDHOUSES) assert.ok(Object.keys(sceneryKit(THREE, name).geometries()).some((k) => k.endsWith('*')), `${name} 的牆要吃主色`);
+  assert.ok(Object.keys(sceneryKit(THREE, 'oldhouse0').geometries()).includes('oldtile'), '紅磚老屋要鋪橘紅陶瓦');
+  assert.ok(Object.keys(sceneryKit(THREE, 'oldhouse1').geometries()).includes('roof'), '茶樓要鋪灰瓦');
+});
+
+test('手機只下載天燈山城的 lantern-low.bin 也拿得到老街房屋與地標的 -low 版', async () => {
+  await loadHomeModels('lantern');
+  for (const name of [...OLDHOUSES, ...LANDMARKS]) assert.ok(sceneryKit(THREE, `${name}-low`), `少了 ${name}-low`);
+});
+
+test('天燈山城用高、低畫質建場景都不丟錯：近的用精緻版、遠的與手機用 -low 版', async () => {
+  await loadSceneryModels();
+  const track = TRACKS.find((t) => t.theme.deco === 'lantern');
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  for (const quality of ['high', 'low']) {
+    const { scene } = createKartScene(THREE, { track, players: P, quality });
+    const kits = new Set();
+    scene.traverse((o) => { if (o.isInstancedMesh && o.name === 'teahouses' && o.count > 0) kits.add(o.userData.kit); });
+    for (const style of [0, 1, 2]) assert.ok(kits.has(`oldhouse${style}-far`), `${quality} 沒有遠處的 oldhouse${style}`);
+    if (quality === 'high') for (const style of [0, 1, 2]) assert.ok(kits.has(`oldhouse${style}`), `高畫質沒有近處的 oldhouse${style}`);
+  }
 });

@@ -9,6 +9,55 @@ import { material } from './materials.js';
 import { instances, pick } from './parts.js';
 import * as tex from './textures.js';
 import * as plant from './plants.js';
+import { mergeParts } from './models.js';
+
+// --- 圓燈籠（燈籠串、廟前的燈籠） -------------------------------------------
+
+/**
+ * 天燈山城的紅燈籠：和 models.js 的 lantern() 一樣大（半徑 5.9、高約 10.4），但燈身改成 24 段，
+ * 每隔一段往外鼓一點做出 12 根縱向的竹骨稜線，上下木蓋、金圈也是 24 段，近看不會是多邊形。
+ * 手機（fine 為 false）沿用面數少的版本
+ * @param {any} THREE
+ * @param {boolean} [fine]
+ */
+export function roundLantern(THREE, fine = true) {
+  const seg = fine ? 24 : 10;
+  const line = fine
+    ? [[0.6, -5.2], [2.4, -5.05], [3.9, -4.4], [5.0, -3.3], [5.65, -1.8], [5.9, 0], [5.65, 1.8], [5.0, 3.3], [3.9, 4.4], [2.4, 5.05], [0.6, 5.2]]
+    : [[0.6, -5.2], [4.6, -3.4], [5.9, 0], [4.6, 3.4], [0.6, 5.2]];
+  const pos = [];
+  const index = [];
+  for (const [r, y] of line) {
+    const bulge = 1 - Math.abs(y) / 5.4;
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const rib = fine ? 1 + 0.04 * bulge * (i % 2 === 0 ? 1 : -0.4) : 1;
+      pos.push(Math.cos(a) * r * rib, y, Math.sin(a) * r * rib);
+    }
+  }
+  for (let j = 0; j < line.length - 1; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * seg + i;
+      const b = j * seg + ((i + 1) % seg);
+      index.push(a, b + seg, a + seg, a, b, b + seg);
+    }
+  }
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  body.setIndex(index);
+  body.computeVertexNormals();
+  const parts = [
+    { geo: body, color: 0xff4a2a, shade: (_x, y) => 1.08 - Math.abs(y) * 0.05 },
+    { geo: new THREE.CylinderGeometry(3.2, 3.6, 1.8, seg), at: [0, 5.6, 0], color: 0x2a1a12 },
+    { geo: new THREE.CylinderGeometry(3.6, 3.2, 1.8, seg), at: [0, -5.6, 0], color: 0x2a1a12 },
+    { geo: new THREE.CylinderGeometry(3.7, 3.7, 0.4, seg), at: [0, 4.6, 0], color: 0xe6b84a },
+    { geo: new THREE.CylinderGeometry(3.7, 3.7, 0.4, seg), at: [0, -4.6, 0], color: 0xe6b84a },
+    { geo: new THREE.CylinderGeometry(0.35, 0.35, 2.2, 6), at: [0, 7.4, 0], color: 0x2a1a12 },
+    { geo: new THREE.CylinderGeometry(0.2, 0.5, 4.6, fine ? 8 : 4), at: [0, -9.2, 0], color: 0xd8301e },
+  ];
+  if (fine) parts.push({ geo: new THREE.CylinderGeometry(0.9, 0.9, 0.9, 8), at: [0, -6.4, 0], color: 0xe6b84a });
+  return mergeParts(THREE, parts);
+}
 
 // --- 老街房屋的牆面與瓦頂照片材質 -------------------------------------------
 
@@ -26,7 +75,8 @@ function lanternWallMaterials(ctx) {
     stone: photoDual(ctx, kit, { wall: 'stonewall', flat: 'stonewall', wallSize: 34, flatSize: 34, tint: [1.02, 0.98, 0.92], bump: 2.0 }),
     brick: photoDual(ctx, kit, { wall: 'redbrick', flat: 'redbrick', wallSize: 22, flatSize: 22, bump: 1.6 }),
     plaster: photoDual(ctx, kit, { wall: 'washstone', flat: 'washstone', wallSize: 50, flatSize: 50, bump: 1.2 }),
-    oldtile: photoDual(ctx, kit, { wall: 'rooftile', flat: 'rooftile', wallSize: 20, flatSize: 20, bump: 1.8 }),
+    // 陶瓦照片本身已經是紅褐色，tint 補綠補藍拉回曬過的橘褐陶土色（和海灣的 roof 一樣），頂點色只給中性淺色，紅色不會乘兩次
+    oldtile: photoDual(ctx, kit, { wall: 'rooftile', flat: 'rooftile', wallSize: 20, flatSize: 20, tint: [2.0, 2.7, 4.6], bump: 1.6 }),
   };
   const mats = {
     stone: made.stone ?? material(ctx, 'stone'),

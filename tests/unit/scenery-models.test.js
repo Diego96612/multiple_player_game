@@ -103,9 +103,11 @@ test('天燈山城的八個模型都載得到，老街房屋面數有節制', as
       triangles += g.index.count / 3;
       assert.ok(g.attributes.position.array.every(Number.isFinite));
     }
+    // 老街房屋重畫成 house_kit 擬真版後，上限照「房子重新畫」的規格改成每棟 24,000 面（和海灣一樣），
+    // 精緻版只給離路最近的 FINE_OLDHOUSES 棟用，其餘是 500～900 面的 -low 版（house-materials.test.js 會檢查合計）
     if (name.startsWith('oldhouse')) {
       assert.ok(triangles > 1500, `${name} 太少：${triangles}`);
-      assert.ok(triangles < 14000, `${name} 會大量複製，太多：${triangles}`);
+      assert.ok(triangles <= 24000, `${name} 會大量複製，太多：${triangles}`);
     }
   }
 });

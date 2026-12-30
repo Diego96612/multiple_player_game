@@ -29,6 +29,16 @@ export const HOUSE_LOOKS = Object.freeze({
     roof: { slot: 'rooftile', size: 24, tint: [2.0, 2.7, 4.6], bump: 1.6 },
     timber: { slot: 'woodplank', size: 26, tint: [1.0, 0.96, 0.9], bump: 1.2 },
   },
+  lantern: {
+    // 老街茶樓、街屋、寺廟的白灰牆（廟的紅牆是頂點色）：雨痕、牆腳髒污比海灣重一點，山城比較潮濕
+    wall: { slot: 'washstone', size: 40, tint: [1.02, 1.0, 0.97], bump: 1.0, weather: { streak: 0.3, dirt: 0.42, blotch: 0.14, dirtHeight: 10, top: 60 } },
+    // 花崗石：窗框、柱珠、台階、石獅、龍柱（同一張洗石子圖縮小，偏灰）
+    ashlar: { slot: 'washstone', size: 16, tint: [0.92, 0.92, 0.9], bump: 1.4 },
+    // 灰瓦：照片本身是偏暗的灰色筒瓦，tint 提亮到雨後的青灰色；頂點色給中性淺灰加逐片色差與一點苔綠
+    roof: { slot: 'greytile', size: 22, tint: [1.45, 1.45, 1.42], bump: 1.4 },
+    // 舊木：凹凸壓低，簷下、柱子近看才不會一粒粒白點
+    timber: { slot: 'woodplank', size: 30, tint: [1.02, 0.95, 0.86], bump: 0.7 },
+  },
   // 裂谷礦場與營地（tools/blender/valley.py）：材質鍵借用現有的幾個，不另外加新種類：
   // paint＝原木樹皮、timber＝鋸過的灰化舊木、roof＝波浪鐵皮、iron＝生鏽鐵件、ashlar＝毛石與碎石；
   // 頂點色都是接近中性的淺色加色差，顏色由照片決定，tint 只做整體微調
