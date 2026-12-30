@@ -1,5 +1,5 @@
 // 後製管線（電視 high／mid 用；手機 low 直接畫到畫布，不走這裡）
-// HDR 半浮點畫面＋MSAA＋深度 → SSR（只有 high）→ 雲影 → God rays → 小範圍泛光 → 速度感（徑向模糊、色散、暗角）→ ACES 輸出
+// HDR 半浮點畫面＋MSAA＋深度 → SSR（只有 high）→ 清掉壞像素（NaN、Inf）＋雲影 → God rays → 小範圍泛光 → 速度感（徑向模糊、色散、暗角）→ ACES 輸出
 // 分割畫面：每一格各自走一次整條管線，最後畫到畫布上的那一格
 import { chain } from './materials.js';
 import { moodAt } from './daylight.js';
@@ -48,6 +48,17 @@ const VERTEX = `
 // 每個像素不同的固定雜訊（交錯梯度雜訊），用來錯開取樣、消除色階
 const IGN = 'float ign( vec2 p ) { return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }';
 
+// 壞像素（NaN、Inf）判斷。不可以只靠 x != x 或 min／clamp：Windows 的 Chrome 走 ANGLE 轉成 HLSL，
+// 編譯器預設假設沒有 NaN，會把 x != x 最佳化成 false，min( NaN, 60.0 ) 也會直接回傳 60，
+// 一個 NaN 就這樣變成亮度 60，再被泛光糊成一大塊白。所以直接看位元：指數 8 位全是 1 就是 NaN 或 Inf，
+// 這是整數運算，不會被當成浮點數最佳化掉；isnan／isinf 一起留著當雙保險。
+// 有些驅動寫進半浮點時會把 Inf 存成最大值 65504，所以大到不可能是光源的值（16384 以上）也算壞的
+const SANE = `
+  bool badPixel( vec4 c ) {
+    uvec4 e = floatBitsToUint( c ) & 0x7f800000u;
+    return any( equal( e, uvec4( 0x7f800000u ) ) ) || any( isnan( c ) ) || any( isinf( c ) ) || any( greaterThan( abs( c ), vec4( 16384.0 ) ) );
+  }`;
+
 // 從深度還原位置、法線（SSR 和雲影共用）
 const DEPTH = `
   uniform sampler2D tDepth;
@@ -81,6 +92,7 @@ const SSR = `
   varying vec2 vUv;
   ${DEPTH}
   ${IGN}
+  ${SANE}
   // 在畫面上沿反射方向走，找到被擋住的地方；回傳 rgb 顏色、a 可信度（0 = 沒找到）
   vec4 trace( vec3 p, vec3 r ) {
     float len = max( 1.5, - p.z * 0.012 );
@@ -108,6 +120,7 @@ const SSR = `
         vec3 col = texture2D( tColor, uv ).rgb;
         // 取到無效的像素（NaN、負值，例如某個材質算壞的點）就當作沒找到，
         // 不然垂直模糊會把它拉成一整排黑色直條
+        if ( badPixel( vec4( col, 1.0 ) ) ) return vec4( 0.0 );
         if ( !( col.r >= 0.0 && col.g >= 0.0 && col.b >= 0.0 && col.r < 65000.0 && col.g < 65000.0 && col.b < 65000.0 ) ) return vec4( 0.0 );
         return vec4( col, edge * ( 1.0 - float( i ) / uSteps * 0.5 ) );
       }
@@ -117,8 +130,9 @@ const SSR = `
   void main() {
     vec4 c = texture2D( tColor, vUv );
     float d = texture2D( tDepth, vUv ).x;
-    float refl = clamp( 1.0 - c.a, 0.0, 1.0 );
     gl_FragColor = vec4( 0.0 );
+    if ( badPixel( c ) ) return;
+    float refl = clamp( 1.0 - c.a, 0.0, 1.0 );
     if ( d >= 1.0 || refl <= 0.02 ) return;
     vec3 p = viewAt( vUv, d );
     vec3 world = ( uCamWorld * vec4( p, 1.0 ) ).xyz;
@@ -138,7 +152,9 @@ const SSR = `
     gl_FragColor = vec4( mix( sky, hit.rgb, hit.a ) * amount, amount );
   }`;
 
-// 全解析度：疊上 SSR、乘上雲影
+// 全解析度：先把壞像素清掉，再疊上 SSR、角落陰影、乘上雲影。
+// 這一步每一格都會跑，後面的泛光、光束、最後合成都只讀它的結果，所以壞像素在這裡擋一次就好
+// （SSR 在它前面，讀場景時自己也會擋）
 const GRADE = `
   uniform sampler2D tColor, tSsr;
   uniform vec2 uFog;
@@ -147,6 +163,28 @@ const GRADE = `
   varying vec2 vUv;
   ${CLOUD_GLSL}
   ${DEPTH}
+  ${SANE}
+  // 合理的亮度上限：比這更亮的，泛光和 ACES 之後看起來都一樣
+  const float HDR_MAX = 60.0;
+  // 壞像素用上下左右正常像素的平均補，四個都壞就當成黑色；一般像素只多一次位元檢查
+  vec4 cleanAt( ivec2 p ) {
+    vec4 c = texelFetch( tColor, p, 0 );
+    if ( badPixel( c ) ) {
+      ivec2 last = textureSize( tColor, 0 ) - 1;
+      vec4 sum = vec4( 0.0 );
+      float n = 0.0;
+      for ( int i = 0; i < 4; i++ ) {
+        ivec2 o = i == 0 ? ivec2( 1, 0 ) : i == 1 ? ivec2( - 1, 0 ) : i == 2 ? ivec2( 0, 1 ) : ivec2( 0, - 1 );
+        vec4 s = texelFetch( tColor, clamp( p + o, ivec2( 0 ), last ), 0 );
+        if ( !badPixel( s ) ) {
+          sum += s;
+          n += 1.0;
+        }
+      }
+      c = n > 0.0 ? sum / n : vec4( 0.0, 0.0, 0.0, 1.0 );
+    }
+    return vec4( clamp( c.rgb, 0.0, HDR_MAX ), clamp( c.a, 0.0, 1.0 ) );
+  }
   #ifdef POST_AO
   float aoHash( vec2 p ) {
     return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
@@ -179,7 +217,7 @@ const GRADE = `
   }
   #endif
   void main() {
-    vec4 c = texture2D( tColor, vUv );
+    vec4 c = cleanAt( ivec2( gl_FragCoord.xy ) );
     float d = texture2D( tDepth, vUv ).x;
     vec3 col = c.rgb;
     if ( d < 1.0 ) {
@@ -203,7 +241,9 @@ const GRADE = `
         col *= 1.0 - uShade * smoothstep( 0.0, 0.75, cover ) * ( 1.0 - smoothstep( uFog.x, uFog.y, length( p ) ) );
       }
     }
-    gl_FragColor = vec4( col, 1.0 );
+    // SSR、角落陰影、雲影自己算壞了，就退回清過的原色
+    if ( badPixel( vec4( col, 1.0 ) ) ) col = c.rgb;
+    gl_FragColor = vec4( clamp( col, 0.0, HDR_MAX ), 1.0 );
   }`;
 
 // 半解析度：rgb = 泛光要用的亮部，a = 光束的來源（天空上靠近太陽的亮處）
@@ -215,7 +255,7 @@ const BRIGHT = `
   void main() {
     vec3 c = texture2D( tColor, vUv + uTexel * vec2( - 1.0, - 1.0 ) ).rgb + texture2D( tColor, vUv + uTexel * vec2( 1.0, - 1.0 ) ).rgb
       + texture2D( tColor, vUv + uTexel * vec2( - 1.0, 1.0 ) ).rgb + texture2D( tColor, vUv + uTexel ).rgb;
-    c = min( c * 0.25, vec3( 60.0 ) );
+    c *= 0.25;
     float l = max( c.r, max( c.g, c.b ) );
     float knee = uThreshold * 0.5;
     float soft = clamp( l - uThreshold + knee, 0.0, 2.0 * knee );
@@ -311,7 +351,7 @@ const FINAL = `
  * @param {any} o.track
  * @param {any} o.scene 要畫的場景
  * @param {any} o.sky 場景裡的天空（createKartScene 回傳的 sky），會改成體積雲
- * @returns {{enabled:boolean, render:(scene:any, camera:any, cell?:{x?:number,y?:number,w?:number,h?:number,speed?:number})=>void, setLevel:(fx:{ssr?:boolean,rays?:number,clouds?:number})=>void, setSize:()=>void, dispose:()=>void}}
+ * @returns {{enabled:boolean, render:(scene:any, camera:any, cell?:{x?:number,y?:number,w?:number,h?:number,speed?:number})=>void, setLevel:(fx:{ssr?:boolean,rays?:number,clouds?:number,msaa?:number})=>void, setSize:()=>void, dispose:()=>void}}
  */
 export function createPost(THREE, renderer, { quality = 'high', track, scene: world, sky }) {
   const high = quality === 'high';
@@ -319,7 +359,7 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
   // 需要能畫到半浮點貼圖；不支援、或畫質是 low，就直接畫到畫布
   const enabled = !!renderer.capabilities?.isWebGL2 && !!renderer.extensions?.has?.('EXT_color_buffer_float') && quality !== 'low';
   const cloudSteps = high ? 40 : 26;
-  const level = { ssr: high, rays: 1, clouds: 1 };
+  const level = { ssr: high, rays: 1, clouds: 1, msaa: 1 };
   const size = new THREE.Vector2();
   if (enabled) {
     useVolumeClouds(THREE, sky, cloudSteps);
@@ -383,8 +423,8 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
       const opt = { type: THREE.HalfFloatType, depthBuffer: false };
       const rt = (k) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w / k)), Math.max(1, Math.round(h / k)), opt);
       t = {
-        // 高畫質用 8 倍 MSAA，招牌邊緣、欄杆、電線這種細長的東西鋸齒差很多；中畫質維持 4 倍
-        scene: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: high ? 8 : 4, depthTexture: new THREE.DepthTexture(w, h) }),
+        // 高畫質用 8 倍 MSAA，招牌邊緣、欄杆、電線這種細長的東西鋸齒差很多；中畫質維持 4 倍。跑不順時自動調節會減半
+        scene: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: (high ? 8 : 4) * level.msaa, depthTexture: new THREE.DepthTexture(w, h) }),
         grade: rt(1), halfA: rt(2), halfB: rt(2), quarterA: rt(4), quarterB: rt(4), rays: rt(4), ssrA: rt(2), ssrB: rt(2),
       };
       sets.set(key, t);
@@ -446,35 +486,32 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
       renderer.render(scene, camera);
       renderer.autoClear = false;
 
-      // SSR 與雲影
-      let src = t.scene.texture;
+      // 清壞像素、SSR、角落陰影與雲影：清壞像素一定要做，所以這一步每格都跑
       const shade = mood.shade;
       const ssr = high && level.ssr;
       // 角落陰影和 SSR 共用同一個開關：跑不順時自動調節會先關掉這一層
       const ao = high && level.ssr;
-      if (ssr || ao || shade > 0.001) {
-        depth.tDepth.value = t.scene.depthTexture;
-        depth.uProj.value = camera.projectionMatrix;
-        depth.uProjInv.value = camera.projectionMatrixInverse;
-        depth.uCamWorld.value = camera.matrixWorld;
-        depth.uView.value = camera.matrixWorldInverse;
-        depth.uTexel.value.set(1 / W, 1 / H);
-        if (ssr) {
-          ssrPass.uniforms.tColor.value = t.scene.texture;
-          pass(ssrPass, t.ssrA);
-          blurTo(t.ssrA, t.ssrB, 0, 1.5);
-          blurTo(t.ssrB, t.ssrA, 0, 3);
-        }
-        const g = grade.uniforms;
-        g.tColor.value = t.scene.texture;
-        g.tSsr.value = t.ssrA.texture;
-        g.uFog.value.set(scene.fog?.near ?? 1e5, scene.fog?.far ?? 2e5);
-        g.uSsr.value = ssr ? 1 : 0;
-        g.uAo.value.x = ao ? 0.55 : 0;
-        g.uShade.value = shade;
-        pass(grade, t.grade);
-        src = t.grade.texture;
+      depth.tDepth.value = t.scene.depthTexture;
+      depth.uProj.value = camera.projectionMatrix;
+      depth.uProjInv.value = camera.projectionMatrixInverse;
+      depth.uCamWorld.value = camera.matrixWorld;
+      depth.uView.value = camera.matrixWorldInverse;
+      depth.uTexel.value.set(1 / W, 1 / H);
+      if (ssr) {
+        ssrPass.uniforms.tColor.value = t.scene.texture;
+        pass(ssrPass, t.ssrA);
+        blurTo(t.ssrA, t.ssrB, 0, 1.5);
+        blurTo(t.ssrB, t.ssrA, 0, 3);
       }
+      const g = grade.uniforms;
+      g.tColor.value = t.scene.texture;
+      g.tSsr.value = t.ssrA.texture;
+      g.uFog.value.set(scene.fog?.near ?? 1e5, scene.fog?.far ?? 2e5);
+      g.uSsr.value = ssr ? 1 : 0;
+      g.uAo.value.x = ao ? 0.55 : 0;
+      g.uShade.value = shade > 0.001 ? shade : 0;
+      pass(grade, t.grade);
+      const src = t.grade.texture;
 
       // 太陽在畫面上的位置；在背後或離畫面太遠就淡出
       const sun = sky.material.uniforms.uSun.value;
@@ -524,10 +561,12 @@ export function createPost(THREE, renderer, { quality = 'high', track, scene: wo
       renderer.setScissorTest(scissor);
       renderer.autoClear = autoClear;
     },
-    /** 自動降級用：ssr 開關、rays 光束取樣比例、clouds 雲步數比例 */
+    /** 自動降級用：ssr 開關、rays 光束取樣比例、clouds 雲步數比例、msaa 反鋸齒倍數比例（變了要重建畫面緩衝） */
     setLevel(fx) {
+      const msaa = level.msaa;
       Object.assign(level, fx);
       if (enabled) useVolumeClouds(THREE, sky, cloudSteps * level.clouds);
+      if (level.msaa !== msaa) this.setSize();
     },
     /** 畫布大小或解析度變了：舊的緩衝下次用到時重建 */
     setSize() {

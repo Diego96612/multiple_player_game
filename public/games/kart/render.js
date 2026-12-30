@@ -574,7 +574,7 @@ function drawStandings(ctx, order, race, x, w, h) {
     ctx.fillStyle = '#9aa3c7';
     const status = k.finished ? '完賽' : `${k.lap}/${race.cfg.laps}`;
     ctx.fillText(status, x + w - 16, y + rowH / 2);
-    const item = k.item ?? (k.rolling ? 'box' : '');
+    const item = k.item ?? (k.rolls.length ? 'box' : '');
     if (item) drawArt(ctx, item, x + w - 16 - ctx.measureText(status).width - 28, y + rowH / 2 - 10, 20, item === 'box' ? 'question' : ITEMS[item].icon);
   });
 }

@@ -2,7 +2,7 @@
 import { WORLD } from './tracks.js';
 import { standings, getKart } from './engine.js';
 import { ITEMS, ITEM_IDS } from './items.js';
-import { PAL, drawArt, drawIcon, preloadArt, label, labelWidth, pixelate, pxPanel, pxText, pxTextWidth } from '../../pixel.js';
+import { PAL, drawArt, drawIcon, makeCanvas, preloadArt, label, labelWidth, pixelate, pxPanel, pxText, pxTextWidth } from '../../pixel.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clip = (name, max = 8) => (name.length > max ? `${name.slice(0, max - 1)}…` : name);
@@ -78,16 +78,34 @@ export function drawMinimap(ctx, race, layer, rect, highlight = new Set(), time 
   }
 }
 
+const checkers = new Map();
+/** 棋盤底的圖樣（每種格子大小做一次） */
+function checker(ctx, tile) {
+  if (!checkers.has(tile)) {
+    const c = makeCanvas(tile * 2, tile * 2);
+    const g = c?.getContext('2d');
+    if (g) {
+      g.fillStyle = PAL.navy;
+      g.fillRect(0, 0, tile * 2, tile * 2);
+      g.fillStyle = '#18204a';
+      g.fillRect(0, 0, tile, tile);
+      g.fillRect(tile, tile, tile, tile);
+    }
+    checkers.set(tile, g ? ctx.createPattern(c, 'repeat') : null);
+  }
+  return checkers.get(tile);
+}
+
 /** 3 人時多出來的那一格：小地圖 + 排行 */
 function drawSpare(ctx, race, layer, rect, humans, time) {
   const d = clamp(Math.round(Math.min(rect.w, rect.h * 1.6) / 230), 2, 5);
-  ctx.fillStyle = PAL.navy;
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.fillStyle = '#18204a'; // 棋盤抖動底
-  const tile = d * 3;
-  for (let y = 0; y * tile < rect.h; y++) {
-    for (let x = (y % 2); x * tile < rect.w; x += 2) ctx.fillRect(rect.x + x * tile, rect.y + y * tile, Math.min(tile, rect.w - x * tile), Math.min(tile, rect.h - y * tile));
-  }
+  // 棋盤抖動底：做成一塊重複的圖樣一次填滿（原本每幀要畫兩千多個小方塊）
+  ctx.save();
+  ctx.translate(rect.x, rect.y);
+  ctx.fillStyle = checker(ctx, d * 3) ?? PAL.navy;
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillRect(0, 0, rect.w, rect.h);
+  ctx.restore();
   const mapH = rect.h * 0.58;
   drawMinimap(ctx, race, layer, { x: rect.x + 16, y: rect.y + 14, w: rect.w - 32, h: mapH - 14 }, humans, time);
   const order = standings(race);
@@ -152,6 +170,22 @@ function lamps(ctx, cx, y, size, lit, go) {
   }
 }
 
+/** 一格道具：hand 是手上那格（黃框、亮），否則是備用格（灰框）；rolling 時輪播道具圖並閃框，沒有道具也沒在抽就不畫 */
+function itemSlot(ctx, x, y, slot, b, item, rolling, beat, hand) {
+  const shown = item ?? (rolling ? ITEM_IDS[beat % ITEM_IDS.length] : null);
+  if (!shown) return;
+  const flash = rolling && beat % 2 === 0;
+  const box = slot + 4 * b;
+  pxPanel(ctx, x, y, box, box, {
+    dot: b,
+    fill: rolling ? PAL.navy2 : PAL.navy,
+    border: rolling ? (flash ? PAL.white : PAL.violet) : hand ? PAL.yellow : PAL.ink,
+    hi: rolling ? PAL.violet : hand ? '#fff0a8' : PAL.steel,
+    lo: PAL.ink,
+  });
+  drawArt(ctx, shown, x + 2 * b, y + 2 * b + (flash ? -b : 0), slot, ITEMS[shown].icon, beat >> 1);
+}
+
 function drawCell(ctx, race, cell, k, rank, total, time) {
   preloadArt([...ITEM_IDS, 'coin']);
   const unit = Math.min(cell.w, cell.h * 1.6);
@@ -187,22 +221,14 @@ function drawCell(ctx, race, cell, k, rank, total, time) {
   drawArt(ctx, 'coin', coinX + 2 * b, top + (plateH - ico) / 2, ico, 'coin', Math.floor(time * 6));
   num(ctx, String(k.coins), coinX + 2 * b + ico + b, top + plateH / 2, d, full ? PAL.yellow : PAL.white);
 
+  // 道具兩格：手上的是大格（黃框），備用的是右下的小格（灰框）；正在抽的格子輪播道具圖
   const boxY = top + plateH + 2 * b;
   const slot = Math.max(32, Math.round((ico * 1.75) / 8) * 8); // 道具圖放大，分割畫面最小格也要看得清楚
   const box = slot + 4 * b;
-  const rolling = !k.item && k.rolling;
-  const shown = k.item ?? (rolling ? ITEM_IDS[beat % ITEM_IDS.length] : null);
-  if (shown) {
-    const flash = rolling && beat % 2 === 0;
-    pxPanel(ctx, left, boxY, box, box, {
-      dot: b,
-      fill: rolling ? PAL.navy2 : PAL.navy,
-      border: rolling ? (flash ? PAL.white : PAL.violet) : PAL.yellow,
-      hi: rolling ? PAL.violet : '#fff0a8',
-      lo: PAL.ink,
-    });
-    drawArt(ctx, shown, left + 2 * b, boxY + 2 * b + (rolling && flash ? -b : 0), slot, ITEMS[shown].icon, beat >> 1);
-  }
+  const small = Math.max(24, Math.round((slot * 0.6) / 8) * 8);
+  const handRolling = !k.item && k.rolls.length > 0;
+  itemSlot(ctx, left, boxY, slot, b, k.item, handRolling, beat, true);
+  itemSlot(ctx, left + box + b, boxY + box - small - 4 * b, small, b, k.next, k.rolls.length > (k.item ? 0 : 1), beat + 3, false);
 
   // 右上：圈數；跑最後一圈時外框閃爍
   const lapStr = `${Math.min(k.lap, race.cfg.laps)}/${race.cfg.laps}`;

@@ -126,6 +126,8 @@ test('外網手機：量連線品質、開賽、放開按鍵的訊息掉了也�
   });
   await screen.waitForFunction(() => window.__party.game.race.karts[0].connected === true, null, { timeout: 15_000 });
   await screen.waitForFunction(() => window.__party.game.race.karts[0].input.steer === 1, null, { timeout: 5000 });
+  await phone.waitForTimeout(1500); // 重連後補送的開賽訊息不可以把還按著的方向清掉
+  assert.equal((await kartOf(screen, '行動網路')).steer, 1, '重連後方向還按著');
   const back = await kartOf(screen, '行動網路');
   assert.equal(back.id, first.id, '同一台車');
   assert.equal(await screen.evaluate(() => window.__party.game.race.karts.filter((k) => k.name === '行動網路').length), 1);

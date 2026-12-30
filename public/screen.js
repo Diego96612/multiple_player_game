@@ -13,6 +13,8 @@ import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
 import { installTheme, pixelate, setIcon } from './pixel.js';
 import { NET_LABELS, cleanQuality } from './net-quality.js';
+import { installFpsPanel } from './fps-panel.js';
+import { awake } from './awake.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -268,7 +270,22 @@ function updateSettings(patch) {
   renderLobby();
 }
 
+// 比賽中、或大廳有人就保持螢幕亮著；大廳沒人超過 30 分鐘就放手，有人加入再開
+const AWAKE_IDLE_MS = 30 * 60_000;
+let awakeIdle = 0;
+function syncAwake() {
+  if (state.phase !== 'lobby' || connectedPlayers().length) {
+    clearTimeout(awakeIdle);
+    awakeIdle = 0;
+    awake.start();
+  } else if (!awakeIdle) {
+    awake.start();
+    awakeIdle = setTimeout(() => awake.stop(), AWAKE_IDLE_MS);
+  }
+}
+
 function renderLobby() {
+  syncAwake();
   const list = $('playerList');
   list.innerHTML = '';
   const players = connectedPlayers();
@@ -348,6 +365,7 @@ function broadcastLobby() {
 
 function setPhase(phase) {
   state.phase = phase;
+  syncAwake();
   $('lobby').hidden = phase !== 'lobby';
   $('raceView').hidden = phase !== 'race' && phase !== 'podium' && phase !== 'results';
   $('resultsView').hidden = phase !== 'results';
@@ -622,6 +640,7 @@ function connect() {
 // ---------- 啟動 ----------
 async function init() {
   installTheme();
+  installFpsPanel(); // 按 F 顯示幀數
   buildTrackButtons();
   $('lapsSelect').addEventListener('change', (e) => updateSettings({ laps: e.target.value }));
   $('botsSelect').addEventListener('change', (e) => updateSettings({ bots: e.target.value }));

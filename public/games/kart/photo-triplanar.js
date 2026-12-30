@@ -83,7 +83,10 @@ const TRIPLANAR_FRAGMENT = `
     // 坡度設上限：窄邊、斜看的地方 det 很小，高度差一跳法線就會翻過去，反射出天空變成白點
     float steep = length( grad );
     grad *= min( 1.0, abs( det ) * 0.6 / max( steep, 1e-9 ) );
-    return normalize( abs( det ) * n - grad );
+    // 側面看過去的窄面 det 會是 0 或溢位，normalize 零向量、Inf 都是 NaN，就退回原本的法線
+    vec3 b = abs( det ) * n - grad;
+    float l = dot( b, b );
+    return l > 1e-24 && l < 1e30 ? b * inversesqrt( l ) : n;
   }
 `;
 const TRIPLANAR_BLEND = `

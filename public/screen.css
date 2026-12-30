@@ -342,3 +342,21 @@ select, input {
   .topbar { flex-wrap: wrap; gap: 10px; }
   .late-join { display: none; }
 }
+
+/* 幀數顯示（主畫面按 F 開關）：左下角一行小字，不擋 HUD */
+.fps-panel {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: 0 6px;
+  font: 700 11px/15px ui-monospace, Consolas, "Noto Sans TC", monospace;
+  color: var(--mist);
+  background: rgba(11, 16, 32, 0.85);
+  border-top: 2px solid var(--steel);
+  border-right: 2px solid var(--steel);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.fps-panel b { color: var(--mint); }
+.fps-panel b.low { color: var(--yellow); }

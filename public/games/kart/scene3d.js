@@ -14,6 +14,7 @@ import { cleanLoadout } from './loadout.js';
 import { itemMesh, itemSet, artUrl } from './item-models.js';
 import { CONFIG } from './engine.js';
 import { hdriKit } from './hdri.js';
+import { ease, gpuKind, gpuName } from './frame-pace.js';
 import { useHdriSky } from './sky.js';
 
 /** 名字標籤依鏡頭距離的大小（寬:高 = 4:1） */
@@ -25,7 +26,10 @@ export function labelScale(dist) {
 
 
 const TAU_ = Math.PI * 2;
-const BOX_SCALE = 24 / 26.6; // 道具箱邊長約 24（模型外緣 26.6）；碰撞半徑不變
+// 道具箱邊長約 32（模型外緣 26.6），比原本的 24 大 1.35 倍，遠處才看得出來；碰撞半徑不變。
+// 離地高度跟著放大（原本 17）：轉成斜的、又浮到最低時，外框最低的角離路面約 1，箱頂約 45，比跟車鏡頭（56）低，不擋視線
+const BOX_SCALE = (24 / 26.6) * 1.35;
+const BOX_LIFT = 24;
 /** 用道具時人偶做的動作（磁力繩是一直舉著，另外處理） */
 const ITEM_ACTIONS = new Set(['turtle', 'banana', 'drum', 'rocket', 'shield']);
 /**
@@ -204,53 +208,70 @@ export function setupRenderer(THREE, renderer, track, quality = 'high') {
 
 /** 這台電腦是不是沒有顯示卡（瀏覽器用 CPU 模擬），是的話全特效會慢到不能玩 */
 export function isSoftwareRenderer(renderer) {
-  const gl = renderer?.getContext?.();
-  if (!gl) return false;
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+  return gpuKind(gpuName(renderer?.getContext?.())) === 'software';
 }
 
 /**
- * 自動降級的階梯：0 全開；1 關 SSR；2 光束取樣和雲的步數減少；3 以後每一級解析度 ×0.85，最低 0.6
+ * 自動降級的階梯：0 全開；1 關 SSR（連同角落陰影）；2 光束取樣和雲的步數減少；3 反鋸齒倍數減半；
+ * 4 以後每一級解析度 ×0.85，最低 min
  * @param {number} level 等級
  * @param {number} max 最高解析度倍率
+ * @param {number} [min] 最低解析度倍率
  */
-export function effectLevel(level, max) {
-  const min = Math.min(0.6, max);
-  return { ssr: level < 1, rays: level < 2 ? 1 : 0.5, clouds: level < 2 ? 1 : 0.6, ratio: Math.max(min, max * 0.85 ** Math.max(0, level - 2)) };
+export function effectLevel(level, max, min = 0.6) {
+  const low = Math.min(min, max);
+  return { ssr: level < 1, rays: level < 2 ? 1 : 0.5, clouds: level < 2 ? 1 : 0.6, msaa: level < 3 ? 1 : 0.5, ratio: Math.max(low, max * 0.85 ** Math.max(0, level - 3)) };
 }
 
 /** 最多可以降到第幾級（再降解析度也不會變） */
-export function lowestLevel(max) {
-  let level = 2;
-  while (effectLevel(level, max).ratio > Math.min(0.6, max) + 1e-9) level++;
+export function lowestLevel(max, min = 0.6) {
+  let level = 3;
+  while (effectLevel(level, max, min).ratio > Math.min(min, max) + 1e-9) level++;
+  return level;
+}
+
+/** 為了 120 幀最多降到第幾級：解析度不低於螢幕的 1 倍、也不低於上限的六成；再往下降只為了守住 60 幀 */
+export function softLevel(max, min = 0.6) {
+  let level = 3;
+  while (level < lowestLevel(max, min) && effectLevel(level + 1, max, min).ratio >= Math.max(1, max * 0.6)) level++;
+  return level;
+}
+
+/** 開賽從哪一級開始：獨立顯示卡從最高開始；其他先關 SSR、降光束和反鋸齒，解析度不超過螢幕本身，避免開頭幾秒很卡 */
+export function startLevel(kind, max, min = 0.6) {
+  if (kind === 'discrete') return 0;
+  let level = 3;
+  while (effectLevel(level, max, min).ratio > 1 + 1e-9) level++;
   return level;
 }
 
 /**
- * 依最近一段時間的速度決定等級：太慢馬上降一級（慢得離譜就一次降三級）；連續兩次都很順、而且離上次變動夠久才升一級。
- * 剛升級沒多久又變慢，下次就要等更久才再升，避免來回跳
+ * 依最近一段時間的幀數決定等級（門檻跟著目標幀數走）：
+ * 低於目標 92%（60 → 55 幀、120 → 110 幀）馬上降一級，慢得離譜（不到目標的 3.5 分之一）一次降三級；
+ * 連續兩次都達到目標 97% 以上、而且離上次變動夠久才升一級。
+ * 垂直同步時幀數只會是 60、30 這種跳階，達到目標時看不出還有沒有餘裕，所以升級是「試試看」：
+ * 剛升級沒多久又變慢就退回，下次要等加倍的時間（最多 2 分鐘）才再試，不會來回跳
  * @param {{level:number, calm:number, since:number, wait:number, rose:boolean}} s 目前狀態
  * @param {number} ms 這段時間平均一幀幾毫秒
  * @param {number} top 最多降到第幾級
  * @param {number} [span] 這段時間幾秒
+ * @param {number} [target] 目標幀數
+ * @param {number} [soft] 降到這一級以後目標只剩 60 幀，畫面不會為了追 120 幀變糊
  */
-export function tuneLevel(s, ms, top, span = 1.5) {
+export function tuneLevel(s, ms, top, span = 1.5, target = 60, soft = top) {
+  const fps = 1000 / ms;
+  const want = (level) => (level >= soft ? Math.min(60, target) : target);
   const next = { ...s, since: s.since + span };
-  if (ms > 24 && s.level < top) {
-    if (s.rose && next.since <= 8) next.wait = Math.min(60, s.wait * 2);
-    return { ...next, level: Math.min(top, s.level + (ms > 60 ? 3 : 1)), since: 0, calm: 0, rose: false };
+  if (fps < want(s.level) * 0.92 && s.level < top) {
+    if (s.rose && next.since <= 8) next.wait = Math.min(120, s.wait * 2);
+    return { ...next, level: Math.min(top, s.level + (fps < want(s.level) / 3.5 ? 3 : 1)), since: 0, calm: 0, rose: false };
   }
-  if (ms >= 17.5) return { ...next, calm: 0 };
+  if (fps < want(Math.max(0, s.level - 1)) * 0.97) return { ...next, calm: 0 };
   next.calm = s.calm + 1;
   if (next.calm >= 2 && next.since >= s.wait && s.level > 0) return { ...next, level: s.level - 1, since: 0, calm: 0, rose: true };
   return next;
 }
 
-/**
- * 每 1.5 秒看一次速度，等級變了就呼叫 apply(解析度倍率, 特效設定)
- * effects = false（手機）時只調解析度；true（電視後製）時先關 SSR、再降光束和雲，最後才降解析度
- */
 /**
  * 畫面最多畫到螢幕像素的幾倍。
  * 一般桌機的 devicePixelRatio 是 1，照著它畫就永遠只有 1 倍，鋸齒全靠 MSAA 撐。
@@ -265,20 +286,38 @@ export function maxPixelRatio(quality, dpr = 1) {
   return quality === 'high' ? Math.min(2, Math.max(1.5, d)) : Math.min(1.5, d);
 }
 
-export function createResolutionTuner(max, apply, { effects = false } = {}) {
-  const skip = effects ? 0 : 2;
-  const top = lowestLevel(max) - skip;
-  let state = { level: 0, calm: 0, since: 0, wait: 6, rose: false };
+/**
+ * 每 1.5 秒看一次幀數，等級變了就呼叫 apply(解析度倍率, 特效設定)
+ * effects = false（手機）時只調解析度；true（電視後製）時照 effectLevel 的順序降
+ * @param {number} max 最高解析度倍率
+ * @param {(ratio:number, fx:object)=>void} apply
+ * @param {{effects?:boolean, min?:number, start?:number, target?:number|(()=>number)}} [o]
+ *   min 最低解析度倍率、start 開始的等級、target 目標幀數（可以給函式，螢幕更新率量出來以後會變）
+ */
+export function createResolutionTuner(max, apply, { effects = false, min = 0.6, start = 0, target = 60 } = {}) {
+  const skip = effects ? 0 : 3;
+  const top = lowestLevel(max, min) - skip;
+  const soft = softLevel(max, min) - skip;
+  let state = { level: Math.min(top, start), calm: 0, since: 0, wait: 6, rose: false };
   let time = 0;
   let frames = 0;
   let last = 0;
-  const now = () => effectLevel(state.level + skip, max);
+  const now = () => effectLevel(state.level + skip, max, min);
   return {
     get ratio() {
       return now().ratio;
     },
     get level() {
       return state.level;
+    },
+    /** 最多可以降到第幾級 */
+    top,
+    /** 目前的特效設定（同 apply 的第二個參數） */
+    get fx() {
+      return now();
+    },
+    get target() {
+      return typeof target === 'function' ? target() : target;
     },
     /** dt 是真正經過的秒數（不要截斷，不然越慢反而降得越慢） */
     frame(dt) {
@@ -290,7 +329,7 @@ export function createResolutionTuner(max, apply, { effects = false } = {}) {
       frames++;
       if (time < 1.5) return;
       const before = state.level;
-      state = tuneLevel(state, (time / frames) * 1000, top, time);
+      state = tuneLevel(state, (time / frames) * 1000, top, time, this.target, soft);
       time = 0;
       frames = 0;
       if (state.level !== before) apply(now().ratio, now());
@@ -336,7 +375,9 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
   const X_AXIS = new THREE.Vector3(1, 0, 0);
   if (!items) console.error('道具模型（models/items.bin）沒載到：道具改畫成平面圖示，比賽照常進行');
   const layers = {
-    boxes: itemLayer(THREE, scene, items, ['box-trim', 'box'], 'item-boxes', { art: 'box', size: 26, shadow: true, dummy }),
+    // 道具箱的光暈另外一層，排在道具箱前面：同樣是半透明，先畫才會在玻璃後面
+    boxHalo: itemLayer(THREE, scene, items, ['box-halo'], 'item-box-halo', { dummy }),
+    boxes: itemLayer(THREE, scene, items, ['box-trim', 'box'], 'item-boxes', { art: 'box', size: 35, shadow: true, dummy }),
     coins: itemLayer(THREE, scene, items, ['coin'], 'coins', { art: 'coin', size: 17, dummy }),
     flyCoins: itemLayer(THREE, scene, items, ['coin'], 'fly-coin', { art: 'coin', size: 17, dummy }),
     banana: itemLayer(THREE, scene, items, ['banana'], 'trap-banana', { art: 'banana', size: 26, shadow: true, dummy }),
@@ -628,13 +669,15 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
       map.update(time);
       daylight.update(time);
       // 道具箱：浮在路面上方慢慢轉，看得到六面的問號；被吃掉的不畫
-      layers.boxes.set(view.boxes, (b, i) => {
+      const boxAt = (b, i) => {
         if (!b.active) return false;
-        dummy.position.set(b.x, baseOf(b) + 17 + Math.sin(time * 2 + i) * 1.5, b.y);
+        dummy.position.set(b.x, baseOf(b) + BOX_LIFT + Math.sin(time * 2 + i) * 1.5, b.y);
         dummy.rotation.set(Math.sin(time * 0.7 + i) * 0.16, time * 0.55 + i * 0.9, Math.cos(time * 0.6 + i) * 0.16);
         dummy.scale.setScalar(BOX_SCALE);
         return true;
-      });
+      };
+      layers.boxHalo.set(view.boxes, boxAt);
+      layers.boxes.set(view.boxes, boxAt);
       // 能量晶片：直立旋轉
       layers.coins.set(view.coins ?? [], (c, i) => {
         if (!c.active) return false;
@@ -662,6 +705,13 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
       const shells = view.orbs.filter((o) => (o.kind ?? 'turtle') === 'turtle');
       layers.turtle.set(shells, (o, i) => {
         dummy.position.set(o.x, heightOf(o) + 0.5, o.y);
+        if (o.knock != null) {
+          // 被震波鼓彈開：規則裡已經往外飛、往上拋（高度在 z 裡），這裡加上翻滾，越飛越小直到消失
+          const f = Math.min(1, o.knock / CONFIG.knockTime);
+          dummy.rotation.set(o.knock * 15, time * 11 + i * 2.1, o.knock * 9);
+          dummy.scale.setScalar(TURTLE_SCALE * (1 - f * f));
+          return true;
+        }
         // 剛丟出的龜殼等人偶的手甩過身體前方才出現，從拳頭的位置飛到真正的位置（只影響畫面，不影響規則）
         const owner = karts.get(o.owner);
         if (o.age != null && o.age < TURTLE_RELEASE + TURTLE_FLY && pilotActionTime(owner, time)?.name === 'turtle') {
@@ -682,13 +732,15 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
         if (!mesh) continue;
         const u = mesh.userData;
         const base = heightOf(k);
+        // 這一幀跟上一幀隔了多久（傾斜、抬頭的平滑要跟著真正的時間走，幀數變高也不會變快）
+        const step = Math.max(1 / 240, Math.min(0.1, time - (u.time ?? time - 1 / 60)));
         const lift = rampLift(track, k.x, k.y, base);
         const cos = Math.cos(k.angle);
         const sin = Math.sin(k.angle);
         // 車頭跟著坡度抬起；飛在空中時保持水平
         const rise = k.hop > 0 ? 0 : groundAt(k.x + cos * 14, k.y + sin * 14, base) - groundAt(k.x - cos * 14, k.y - sin * 14, base) + (lift > 0 ? 5 : 0);
         const pitch = Math.atan2(Math.max(-16, Math.min(16, rise)), 28);
-        u.pitch = (u.pitch ?? pitch) + (pitch - (u.pitch ?? pitch)) * 0.25;
+        u.pitch = (u.pitch ?? pitch) + (pitch - (u.pitch ?? pitch)) * ease(17, step);
         mesh.position.set(k.x, base + lift + (k.hop || 0), k.y);
         mesh.rotation.set(0, -k.angle, u.pitch, 'YXZ');
         u.shadow.position.y = 1 - (k.hop || 0);
@@ -697,11 +749,11 @@ export function createKartScene(THREE, { track, players, quality = 'high', items
         animateFlame(mesh, !!k.boost, BOOST_POWER[k.boostKind] ?? 1, time);
         // 轉彎時車身往外傾，甩尾更明顯
         let swing = k.angle - (u.angle ?? k.angle);
-        swing = Math.atan2(Math.sin(swing), Math.cos(swing)) / Math.max(1 / 240, time - (u.time ?? time - 1 / 60));
+        swing = Math.atan2(Math.sin(swing), Math.cos(swing)) / step;
         u.angle = k.angle;
         u.time = time;
         const tilt = Math.max(-0.2, Math.min(0.2, swing * (k.drift >= 0 ? 0.075 : 0.05)));
-        u.tilt = (u.tilt ?? 0) + (tilt - (u.tilt ?? 0)) * 0.15;
+        u.tilt = (u.tilt ?? 0) + (tilt - (u.tilt ?? 0)) * ease(9.75, step);
         u.body.rotation.x = k.spinAngle ? 0 : u.tilt;
         // 快照裡看得出來的事：完賽歡呼、開護盾、敲鼓、火箭（主畫面另外由 used() 觸發，重複的不會重來）
         if (u.pilot) {
@@ -853,10 +905,10 @@ export function updateChaseCamera(cam, kart, dt, { dist = 100, height = 56, look
   let d = kart.angle - ud.yaw;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
-  ud.yaw += d * Math.min(1, dt * follow);
+  ud.yaw += d * ease(follow, dt);
   // 加速時視野瞬間拉寬，衝刺感更強
   const rush = kart.boost || kart.boostTime > 0 ? 1 : 0;
-  ud.rush = (ud.rush ?? 0) + (rush - (ud.rush ?? 0)) * Math.min(1, dt * (rush ? 9 : 3.5));
+  ud.rush = (ud.rush ?? 0) + (rush - (ud.rush ?? 0)) * ease(rush ? 9 : 3.5, dt);
   if (ud.fov) {
     cam.fov = ud.fov + ud.rush * 9;
     cam.updateProjectionMatrix();
@@ -874,7 +926,7 @@ export function updateChaseCamera(cam, kart, dt, { dist = 100, height = 56, look
   // 高度慢慢跟上，過坡頂和跳台時畫面才不會跳
   const wantLift = Math.max(base, at(x, z)) + hop * 0.45;
   const wantLook = lerpTo(base, Math.max(base - 14, Math.min(base + 14, at(tx, tz))), 0.8) + hop * 0.7;
-  const k = ud.lift == null || Math.abs(wantLift - ud.lift) > 60 ? 1 : Math.min(1, dt * 9);
+  const k = ud.lift == null || Math.abs(wantLift - ud.lift) > 60 ? 1 : ease(9, dt);
   ud.lift = (ud.lift ?? 0) + (wantLift - (ud.lift ?? 0)) * k;
   ud.look = (ud.look ?? 0) + (wantLook - (ud.look ?? 0)) * k;
   // 不管怎麼平滑，鏡頭都不可以鑽進地底

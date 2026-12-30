@@ -7,6 +7,7 @@ import { CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, cleanClass, cleanLoadout, 
 import { LAST_PAGE } from './gear.js';
 import { installTheme, setIcon } from './pixel.js';
 import { netQuality, NET_LABELS, PING_EVERY_MS } from './net-quality.js';
+import { awake } from './awake.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -84,7 +85,8 @@ window.__pad = state;
 
 let ws = null;
 let retry = 0;
-let wakeLock = null;
+let awakeOffTimer = 0; // 斷線太久就不再保持螢幕亮著
+const AWAKE_GRACE_MS = 5 * 60_000;
 
 let phoneView = null;
 let phoneViewToken = 0;
@@ -173,14 +175,6 @@ function buzz(ms) {
   }
 }
 
-async function keepAwake() {
-  try {
-    wakeLock = await navigator.wakeLock?.request('screen');
-  } catch {
-    wakeLock = null;
-  }
-}
-
 // ---------- 加入 ----------
 function showJoin(renaming = false) {
   $('joinTitle').textContent = renaming ? '改名字' : '加入派對';
@@ -223,7 +217,7 @@ function setupJoin() {
     } catch {
       // 有些瀏覽器不支援全螢幕
     }
-    keepAwake();
+    awake.start(); // 在點擊裡開始，備用影片才播得出來；重新整理自動重連沒有手勢，等第一次觸控再補
     connect();
   };
   $('joinBtn').addEventListener('click', go);
@@ -509,34 +503,36 @@ function preloadArt() {
   }
 }
 preloadArt();
-let rollTimer = 0;
-function paintItemSlot(id, icon) {
-  const img = $('itemArt');
+// 道具兩格：按鈕上的大圖是手上的（itemArt），右上角的小圖是下一個（nextArt），兩格各自輪播
+const rollTimers = { item: 0, next: 0 };
+function paintItemSlot(slot, id, icon) {
+  const img = $(`${slot}Art`);
+  const ico = $(`${slot}Icon`);
   const ok = id && art.get(id) === 'ok';
   img.hidden = !ok;
-  $('itemIcon').hidden = !!ok;
+  ico.hidden = !!ok;
   if (ok) {
     const url = `/games/kart/item-art/${id}.png`;
     if (!img.src.endsWith(url)) img.src = url;
   }
-  setIcon($('itemIcon'), icon); // 圖也先設好，圖片載不到或換掉時才接得上
+  setIcon(ico, icon); // 圖也先設好，圖片載不到或換掉時才接得上
 }
-function showItemSlot(item, rolling) {
+function showItemSlot(slot, item, rolling) {
   const known = item && Object.hasOwn(ITEMS, item);
   if (rolling && !known) {
-    if (!rollTimer) {
-      let n = 0;
-      rollTimer = setInterval(() => {
+    if (!rollTimers[slot]) {
+      let n = slot === 'next' ? 3 : 0;
+      rollTimers[slot] = setInterval(() => {
         const id = ITEM_IDS[n++ % ITEM_IDS.length];
-        paintItemSlot(id, ITEMS[id].icon);
+        paintItemSlot(slot, id, ITEMS[id].icon);
       }, 90);
     }
     return;
   }
-  clearInterval(rollTimer);
-  rollTimer = 0;
-  if (known) paintItemSlot(item, ITEMS[item].icon);
-  else paintItemSlot('', '');
+  clearInterval(rollTimers[slot]);
+  rollTimers[slot] = 0;
+  if (known) paintItemSlot(slot, item, ITEMS[item].icon);
+  else paintItemSlot(slot, '', '');
 }
 function showCoinArt() {
   const ok = art.get('coin') === 'ok';
@@ -558,7 +554,11 @@ function renderRace(d) {
   itemBtn.classList.toggle('ready', !!d.item);
   itemBtn.classList.toggle('rolling', !!d.rolling);
   const iconOf = (id) => (id && Object.hasOwn(ITEMS, id) ? ITEMS[id].icon : '');
-  showItemSlot(d.item, !!d.rolling);
+  showItemSlot('item', d.item, !!d.rolling);
+  showItemSlot('next', d.next, !!d.nextRolling);
+  const next = $('nextSlot');
+  next.hidden = !d.next && !d.nextRolling;
+  next.classList.toggle('rolling', !!d.nextRolling);
   showCoinArt();
   $('itemName').textContent = d.item ? d.itemName : d.rolling ? '抽道具中…' : '道具';
   // 收集到的能量晶片
@@ -586,8 +586,11 @@ function onGameMessage(d) {
       renderLobby(d);
       break;
     case 'race-start':
-      pointers.clear();
-      refreshKeys();
+      // 斷線重連時主畫面也會補送這一則：已經在開車就不要把正按著的鍵清掉
+      if (state.view !== 'pad') {
+        pointers.clear();
+        refreshKeys();
+      }
       show('pad');
       startPhoneView(d);
       break;
@@ -722,6 +725,8 @@ function connect() {
     switch (msg.type) {
       case 'joined':
         retry = 0;
+        clearTimeout(awakeOffTimer);
+        awake.start();
         state.me = msg.player;
         tab.room = state.code;
         document.documentElement.style.setProperty('--me', msg.player.color);
@@ -743,6 +748,7 @@ function connect() {
         break;
       case 'error':
         state.stopped = true;
+        awake.stop();
         overlay('');
         tab.room = '';
         showJoin();
@@ -751,12 +757,14 @@ function connect() {
         break;
       case 'room-closed':
         state.stopped = true;
+        awake.stop();
         tab.room = '';
         overlay('');
         message('wifi', '房間已關閉', '主畫面已經離開，重新掃描新的 QR Code 就能再加入');
         break;
       case 'replaced':
         state.stopped = true;
+        awake.stop();
         overlay('');
         message('phone', '已在其他分頁連線', '這支手機在別的分頁開了手把', { label: '改用這個分頁', onClick: () => { state.stopped = false; connect(); } });
         break;
@@ -773,6 +781,8 @@ function connect() {
       return;
     }
     retry++;
+    clearTimeout(awakeOffTimer);
+    awakeOffTimer = setTimeout(() => awake.stop(), AWAKE_GRACE_MS);
     overlay('連線中斷，重新連線中…');
     setTimeout(connect, Math.min(5000, 400 * retry));
   };
@@ -790,7 +800,6 @@ window.addEventListener('pagehide', releaseAll);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') releaseAll();
   if (document.visibilityState === 'visible') {
-    keepAwake();
     if (state.me && ws && ws.readyState > 1) connect();
   }
 });

@@ -395,7 +395,7 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
 
   function drawGlow(car, k, pos, time, dt) {
     const strong = k.boost || k.drift > 0;
-    car.glow += ((strong ? 1 : 0.34) - car.glow) * 0.15;
+    car.glow += ((strong ? 1 : 0.34) - car.glow) * (1 - Math.exp(-9.75 * dt)); // 60 幀時每幀 0.15，幀數變高也一樣快
     // 噴口的亮光往後映在地上；熄火時慢慢縮回來
     const want = k.boost ? BOOST_POWER[k.boostKind] ?? 1 : 0;
     car.burn += (want - car.burn) * Math.min(1, dt * (want > car.burn ? 12 : 5));

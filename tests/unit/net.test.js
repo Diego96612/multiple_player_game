@@ -206,3 +206,15 @@ test('火箭旗標：主畫面記下用火箭的車，快照帶給手機；舊�
   a.boostTime = 0;
   assert.equal(decodeSnapshot(encodeSnapshot(race, { rockets }), race.track).karts[0].rocket, false);
 });
+
+test('被震波鼓彈飛的龜殼：快照多帶第 5 格（彈飛了幾秒），舊快照沒有這格就是沒被彈飛', () => {
+  const race = racing(1);
+  race.orbs.push({ kind: 'turtle', x: 10, y: 20, z: 3 }, { kind: 'turtle', x: 30, y: 40, z: 50, knock: 0.25 });
+  const msg = JSON.parse(JSON.stringify(encodeSnapshot(race)));
+  assert.equal(msg.o[0].length, 4, '沒被彈飛的不多送');
+  const view = decodeSnapshot(msg, race.track);
+  assert.deepEqual(view.orbs, [{ x: 10, y: 20, z: 3, kind: 'turtle' }, { x: 30, y: 40, z: 50, kind: 'turtle', knock: 0.25 }]);
+  assert.equal(viewFromRace(race).orbs[1].knock, 0.25);
+  msg.o[1].length = 4; // 舊格式
+  assert.equal(decodeSnapshot(msg, race.track).orbs[1].knock, undefined);
+});

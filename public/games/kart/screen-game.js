@@ -5,7 +5,8 @@ import { drawTrackLayer, drawFrame } from './render.js';
 import { drawSplitHud } from './hud.js';
 import { actCode, chooseViewMode, splitLayout, encodeSnapshot, viewFromRace } from './net.js';
 import { cleanLoadout, randomLoadout } from './loadout.js';
-import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, isSoftwareRenderer, maxPixelRatio, setupRenderer, updateChaseCamera } from './scene3d.js';
+import { cameraFor, createKartScene, createChaseCamera, createResolutionTuner, maxPixelRatio, setupRenderer, startLevel, updateChaseCamera } from './scene3d.js';
+import { createInterpolator, gpuKind, gpuName, pace, targetFps, watchFrames } from './frame-pace.js';
 import { createPost } from './post.js';
 import { loadForged } from './forged.js';
 import { loadSceneryModels } from './scenery-models.js';
@@ -76,6 +77,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let renderer = null;
   let world = null;
   let post = null;
+  let tuner = null;
   const cameras = [];
   // 解析度上限要知道畫質，所以提到這裡宣告；不是分割畫面時用不到
   let quality = 'low';
@@ -87,14 +89,31 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: false, powerPreference: 'high-performance' });
     renderer.setScissorTest(true);
     // 沒有顯示卡的電腦用手機那套精簡畫質，才跑得動
-    quality = isSoftwareRenderer(renderer) ? 'low' : q;
+    const gpu = gpuName(renderer.getContext());
+    const kind = gpuKind(gpu);
+    quality = kind === 'software' ? 'low' : q;
     // 陰影的種類依畫質決定，所以要先知道 quality
     setupRenderer(THREE, renderer, track, quality);
     world = createKartScene(THREE, { track, players: all, quality });
     // HDRI 天空與環境光：載不到就回傳 false，場景維持原本程式算的天空
     world.setupHdri(renderer);
     post = createPost(THREE, renderer, { quality, track, scene: world.scene, sky: world.sky });
+    // 跑不順時照 effectLevel 的順序一級一級降（先關 SSR、再降光束和雲、反鋸齒，最後才降解析度），
+    // 所以解析度上限拉高不會卡住慢的電腦。目標是獨顯 120、其他 60，但不超過螢幕更新率；內建顯示卡從低一點的等級開始
+    const max = maxPixelRatio(quality, window.devicePixelRatio);
+    const fps = targetFps(kind);
+    tuner = createResolutionTuner(max, (r, fx) => {
+      renderer?.setPixelRatio(r);
+      post?.setLevel(fx);
+      showLevel();
+    }, { effects: true, min: 0.5, start: startLevel(kind, max, 0.5), target: () => Math.min(fps, pace.hz) });
+    post.setLevel(tuner.fx);
+    Object.assign(pace, { gpu, target: fps });
+    showLevel();
   }
+  const showLevel = () => {
+    pace.level = tuner ? `${tuner.level}/${tuner.top}・${tuner.ratio.toFixed(2)}x` : '';
+  };
   if (mode === 'split') {
     setup3d(humanOrder.length > 2 ? 'mid' : 'high');
     const slotOf = new Map(humanOrder.map((id, i) => [id, i]));
@@ -112,6 +131,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let running = true;
   let last = performance.now();
   let acc = 0;
+  // 物理固定 1/60 秒一步；畫面畫在前後兩步之間（shown），螢幕 120Hz 時每一幀才會都在動
+  const lerp = createInterpolator();
+  let shown = race;
+  watchFrames();
   let stateTimer = 0;
   let endTimer = null;
   const toasts = [];
@@ -129,14 +152,6 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     toast(`車子模型載入失敗，改看全場畫面：${modelError}`, '#ffb4a8');
     toasts[0].life = 8;
   }
-
-  // 跑不順時先關 SSR、再降光束和雲，最後才降解析度
-  // 跑不順時下面的 tuner 會自己一級一級降下來，所以上限拉高不會卡住慢的電腦
-  const maxRatio = maxPixelRatio(quality, window.devicePixelRatio);
-  const tuner = createResolutionTuner(maxRatio, (r, fx) => {
-    renderer?.setPixelRatio(r);
-    post?.setLevel(fx);
-  }, { effects: true });
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -235,10 +250,13 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
         total: order.length,
         lap: k.lap,
         laps: race.cfg.laps,
+        // 道具兩格：item 是手上的、next 是備用的；正在抽的先補手上，手上有了才是備用格在抽
         item: k.item,
         itemName: k.item ? ITEMS[k.item].name : '',
+        next: k.next,
+        rolling: !k.item && k.rolls.length > 0,
+        nextRolling: k.rolls.length > (k.item ? 0 : 1),
         coins: k.coins,
-        rolling: k.rolling > 0,
         drift: k.drifting ? (k.driftTime >= race.cfg.driftLevel2 ? 2 : k.driftTime >= race.cfg.driftLevel1 ? 1 : 0) : -1,
         shield: k.shieldTime > 0,
         finished: k.finished,
@@ -250,10 +268,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   let snapTimer = 0;
   function drawSplit(view, time, dt) {
     const layout = splitLayout(humanOrder.length, view.w, view.h);
-    world.update(viewFromRace(race, { rockets }), time);
+    world.update(viewFromRace(shown, { rockets }), time);
     humanOrder.forEach((id, i) => {
       const cell = layout.cells[i];
-      const k = getKart(race, id);
+      const k = getKart(shown, id);
       const cam = cameras[i];
       cam.aspect = cell.w / cell.h;
       cam.updateProjectionMatrix();
@@ -269,12 +287,12 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       renderer.setClearColor(0x0d0f1a);
       renderer.clear();
     }
-    drawSplitHud(ctx, race, layout, humanOrder, view, time, toasts, layer);
+    drawSplitHud(ctx, shown, layout, humanOrder, view, time, toasts, layer);
   }
 
   function frame(now) {
     if (!running) return;
-    const elapsed = (now - last) / 1000;
+    const elapsed = Math.max(0, (now - last) / 1000); // rAF 的時間戳可能比開賽時記下的時間還早一點
     const dt = Math.min(0.1, elapsed);
     last = now;
     if (podium) {
@@ -294,9 +312,11 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     while (acc >= fixed && guard < 600) {
       acc -= fixed;
       guard++;
+      lerp.remember(race);
       handleEvents(step(race, fixed));
       if (race.ended) break;
     }
+    shown = lerp.blend(race, acc / fixed);
     for (const t of toasts) t.life -= dt;
     while (toasts.length && toasts[toasts.length - 1].life <= 0) toasts.pop();
     stateTimer -= dt;
@@ -310,7 +330,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       drawSplit(view, now / 1000, dt);
       tuner.frame(elapsed);
     } else {
-      drawFrame(ctx, race, layer, view, now / 1000, toasts);
+      drawFrame(ctx, shown, layer, view, now / 1000, toasts);
     }
     if (mode === 'phone') {
       snapTimer -= dt;
@@ -408,6 +428,8 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
 
   function cleanup() {
     running = false;
+    tuner = null;
+    showLevel();
     window.removeEventListener('resize', resize);
     if (renderer) {
       post?.dispose();
@@ -450,6 +472,10 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
       if (!podium) return false;
       endPodium();
       return true;
+    },
+    /** 上一幀畫出來的比賽狀態（兩步物理之間內插過；測試用） */
+    get shown() {
+      return shown;
     },
     /** 現在是不是在播頒獎（測試用） */
     get podium() {

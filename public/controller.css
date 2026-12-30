@@ -280,6 +280,13 @@ input {
 .item.ready { --frame: var(--nine-on); }
 .item.ready small { color: var(--yellow); }
 .item.rolling #itemIcon, .item.rolling #itemArt { animation: roll 0.24s steps(2) infinite; }
+/* 下一個道具：道具按鈕右上角的小格，比手上的小、灰框，一看就知道按下去用的是大的那個 */
+.next-slot { position: absolute; top: calc(var(--dot) * 2); right: calc(var(--dot) * 2); width: 44px; height: 44px; display: grid; place-items: center; background: var(--ink); border: calc(var(--dot) * 1) solid var(--steel); pointer-events: none; }
+.next-slot #nextArt { width: 36px; height: 36px; object-fit: contain; image-rendering: auto; }
+.next-slot #nextIcon { --s: 32px; }
+.next-slot.rolling #nextArt, .next-slot.rolling #nextIcon { animation: roll 0.24s steps(2) infinite; }
+/* 有下一個道具時，手上的大圖往左讓出右上角，窄手機直拿也不會被小格蓋到 */
+.item:has(> .next-slot:not([hidden])) > :is(#itemArt, #itemIcon) { translate: -22px 0; }
 @keyframes roll { 50% { transform: translateY(calc(var(--dot) * -2)); } }
 .drift.lv0 { --frame: var(--nine-card); }
 .drift.lv1 { --frame: var(--nine-on); }
@@ -331,6 +338,9 @@ input {
   .item #itemIcon { --s: 48px; }
   .item #itemArt { width: 64px; height: 64px; }
   .item small { display: none; }
+  .next-slot { width: 36px; height: 36px; }
+  .next-slot #nextArt { width: 30px; height: 30px; }
+  .next-slot #nextIcon { --s: 24px; }
   .btn .px { font-size: 24px; }
   .pad-top { padding-block: 2px; }
 }

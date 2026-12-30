@@ -114,6 +114,9 @@ test('手機頁面 import 的根目錄檔案都在通道的允許清單裡', () 
   const roots = [...src.matchAll(/from '\.\/([^/']+\.js)'/g)].map((m) => `/${m[1]}`);
   assert.ok(roots.length > 3);
   for (const r of roots) assert.equal(tunnelPathAllowed(r), true, r);
+  // 手機頁面的模組再 import 的根目錄檔案（保持清醒的 awake.js 與它的備用影片）也要開
+  const awakeSrc = readFileSync(new URL('../../public/awake.js', import.meta.url), 'utf8');
+  for (const m of awakeSrc.matchAll(/from '\.\/([^/']+\.js)'/g)) assert.equal(tunnelPathAllowed(`/${m[1]}`), true, m[1]);
   const html = readFileSync(new URL('../../public/play.html', import.meta.url), 'utf8');
   for (const m of html.matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.equal(tunnelPathAllowed(m[1]), true, m[1]);
 });

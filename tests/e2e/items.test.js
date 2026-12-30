@@ -49,7 +49,7 @@ test('主畫面六張卡片：內容來自 ITEMS 和 CONFIG，圖載不到時退
   const rules = await screen.$$eval('.rule-list p', (a) => a.map((x) => [x.dataset.item, x.querySelector('small').textContent]));
   assert.deepEqual(rules.map((r) => r[0]), Object.keys(RULES));
   for (const [id, text] of rules) assert.equal(text, describe(RULES[id].desc, CONFIG));
-  assert.ok(rules[0][1].includes('0.75%') && rules[1][1].includes('2 秒'));
+  assert.ok(rules[0][1].includes('0.75%') && rules[1][1].includes(`${CONFIG.spinTime} 秒`));
   // 三欄兩列
   const rows = await screen.$$eval('.item-list article', (a) => [...new Set(a.map((x) => Math.round(x.getBoundingClientRect().top)))].length);
   const cols = await screen.$$eval('.item-list article', (a) => [...new Set(a.map((x) => Math.round(x.getBoundingClientRect().left)))].length);

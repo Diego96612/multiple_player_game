@@ -115,21 +115,24 @@ test('體積雲的 3D 雜訊三個方向都無縫：接縫兩邊的差跟一般�
   assert.ok(Math.abs(sum / (data.length / 2) / 255 - 0.5) < 0.05);
 });
 
-test('降級順序：先關 SSR，再降光束和雲，最後才降解析度，最低 0.6', () => {
+test('降級順序：先關 SSR，再降光束和雲，再減反鋸齒，最後才降解析度，最低 0.6', () => {
   const max = 1.5;
   const l0 = effectLevel(0, max);
-  assert.deepEqual(l0, { ssr: true, rays: 1, clouds: 1, ratio: max });
+  assert.deepEqual(l0, { ssr: true, rays: 1, clouds: 1, msaa: 1, ratio: max });
   const l1 = effectLevel(1, max);
-  assert.deepEqual(l1, { ssr: false, rays: 1, clouds: 1, ratio: max });
+  assert.deepEqual(l1, { ssr: false, rays: 1, clouds: 1, msaa: 1, ratio: max });
   const l2 = effectLevel(2, max);
-  assert.ok(!l2.ssr && l2.rays < 1 && l2.clouds < 1 && l2.ratio === max);
+  assert.ok(!l2.ssr && l2.rays < 1 && l2.clouds < 1 && l2.msaa === 1 && l2.ratio === max);
+  const l3 = effectLevel(3, max);
+  assert.ok(!l3.ssr && l3.rays < 1 && l3.msaa < 1 && l3.ratio === max);
   let last = max;
-  for (let level = 3; level <= lowestLevel(max); level++) {
+  for (let level = 4; level <= lowestLevel(max); level++) {
     const r = effectLevel(level, max).ratio;
     assert.ok(r < last);
     last = r;
   }
   assert.equal(last, 0.6);
+  assert.equal(effectLevel(lowestLevel(max, 0.5), max, 0.5).ratio, 0.5, '電視可以放寬到 0.5');
 });
 
 test('自動降級不會來回跳：剛升級又變慢，下次要等更久才再升', () => {

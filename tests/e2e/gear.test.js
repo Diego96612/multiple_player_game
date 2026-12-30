@@ -265,21 +265,27 @@ test('手把顯示備用道具、剩餘次數和能量晶片，小手機放得�
   await host.waitForFunction(() => window.joined != null);
   const push = (data) => host.evaluate((d) => window.ws.send(JSON.stringify({ type: 'send', to: window.joined, data: d })), data);
   const sample = { kind: 'race', phase: 'race', rank: 12, total: 50, lap: 2, laps: 3, drift: -1, finished: false };
-  await push({ ...sample, item: 'turtle', itemName: '烏龜殼', coins: 10 });
+  await push({ ...sample, item: 'turtle', itemName: '烏龜殼', next: 'banana', coins: 10 });
   await phone.waitForSelector('#padView:not([hidden])');
   assert.equal(await phone.getAttribute('#itemIcon', 'data-ico'), 'turtle');
   // 道具格用 item-art 的圖，圖載不到才用像素圖示
   if (await phone.isVisible('#itemArt')) assert.match(await phone.getAttribute('#itemArt', 'src'), /item-art\/turtle\.png$/);
   else assert.ok(await phone.isVisible('#itemIcon'));
-  assert.equal(await phone.isVisible('#itemSpare'), false, '一次只拿一個道具，沒有備用欄');
+  // 道具兩格：按鈕右上角的小格是下一個，不可以擋到其他按鍵
+  assert.ok(await phone.isVisible('#nextSlot'));
+  assert.equal(await phone.getAttribute('#nextIcon', 'data-ico'), 'banana');
+  const slot = await phone.locator('#nextSlot').boundingBox();
+  const btn = await phone.locator('#itemBtn').boundingBox();
+  assert.ok(slot.x >= btn.x && slot.x + slot.width <= btn.x + btn.width + 1 && slot.y >= btn.y && slot.y + slot.height <= btn.y + btn.height + 1, '小格在道具按鈕裡面');
   assert.equal(await phone.textContent('#coinText'), '10');
   const top = await phone.locator('.pad-top').boundingBox();
   const toggle = await phone.locator('#autoGasBtn').boundingBox();
   assert.ok(toggle.x + toggle.width <= top.x + top.width + 1, '頂列不可以擠出去');
   assert.ok(toggle.height < 45, '自動油門按鈕不可以被擠成好幾行');
   await phone.screenshot({ path: process.env.PAD_SHOT || undefined });
-  await push({ ...sample, item: null, coins: 0 });
+  await push({ ...sample, item: null, next: null, coins: 0 });
   await phone.waitForFunction(() => document.getElementById('coinText').textContent === '0');
+  assert.equal(await phone.isVisible('#nextSlot'), false);
   assert.equal(await phone.textContent('#coinText'), '0');
   await phone.context().close();
   await host.context().close();

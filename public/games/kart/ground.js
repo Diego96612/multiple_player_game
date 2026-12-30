@@ -257,7 +257,10 @@ const TERRAIN_FRAGMENT = `
     vec3 r2 = cross( n, sx );
     float det = dot( sx, r1 ) * face;
     vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
-    return normalize( abs( det ) * n - grad );
+    // 側面看過去的窄面 det 會是 0 或溢位，normalize 零向量、Inf 都是 NaN，就退回原本的法線
+    vec3 b = abs( det ) * n - grad;
+    float l = dot( b, b );
+    return l > 1e-24 && l < 1e30 ? b * inversesqrt( l ) : n;
   }
 `;
 const TERRAIN_BLEND = `
@@ -348,7 +351,10 @@ const PHOTO_FRAGMENT = (wet) => `
     vec3 r2 = cross( n, sx );
     float det = dot( sx, r1 );
     vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
-    return normalize( abs( det ) * n - grad );
+    // 側面看過去的窄面 det 會是 0 或溢位，normalize 零向量、Inf 都是 NaN，就退回原本的法線
+    vec3 b = abs( det ) * n - grad;
+    float l = dot( b, b );
+    return l > 1e-24 && l < 1e30 ? b * inversesqrt( l ) : n;
   }
 `;
 const PHOTO_BLEND = (wet) => `

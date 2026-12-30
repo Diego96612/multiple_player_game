@@ -69,7 +69,10 @@ const FRAG = `
       diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.3, 0.31 ), 0.7 ) * ( 0.8 + 0.3 * grit );
     } else {
       float floorH = vFacA.x;
-      float y = vFacP.y - vFacB.z;
+      // MSAA 在大樓底邊會把位置外插到地面以下（y < 0）；沒有店面的大樓店面高 vFacB.y 是 0，
+      // y < 0 會被當成店面，接著除以店面高 0 得到 Inf／NaN。遠處大樓的底邊剛好排在地平線附近，
+      // 泛光把這一排壞像素放大成白塊、中間一條黑線。夾在 0 以上，外插的那一排就當成最底層
+      float y = max( vFacP.y - vFacB.z, 0.0 );
       float nb = max( 1.0, floor( vFacS.y / vFacA.y + 0.5 ) );
       bool shop = y < vFacB.y;
       vec2 g = vec2( vFacS.x / vFacS.y * nb, y / floorH );
@@ -112,6 +115,10 @@ const FRAG = `
         float cw = shop ? vFacS.y / max( 1.0, floor( nb * 0.5 + 0.5 ) ) : vFacS.y / nb;
         float ch = shop ? vFacB.y : floorH;
         vec3 d = vec3( dot( V, T ) / cw, V.y / ch, max( 0.05, -dot( V, N ) ) / ( ch * 1.4 ) );
+        // 視線剛好水平（窗戶正好在眼睛高度）或正對牆面時 d.x、d.y 是 0，下一行會除以 0；
+        // 遇到帶負號的 0（D3D 會把極小值壓成 ±0）step 和除法看到的正負號不同，會算出 -Inf × 0 = NaN。
+        // 先把 0 推開一點，正負號跟著 step 走，結果和原本看不出差別
+        d.xy = ( step( 0.0, d.xy ) * 2.0 - 1.0 ) * max( abs( d.xy ), vec2( 1e-5 ) );
         vec3 tt = ( step( 0.0, d ) - vec3( f, 0.0 ) ) / d;
         float tm = min( min( tt.x, tt.y ), tt.z );
         vec3 hit = vec3( f, 0.0 ) + d * tm;
@@ -175,13 +182,25 @@ const FRAG = `
     // 天際線才會是參考照片那種一排彩色的燈火，而不是一排發亮的白方塊
     facEmit *= mix( 1.0, 0.75, silh );
     facGlass *= 1.0 - silh * 0.8;
+    #ifdef FAC_FILL
+      // 手機（Lambert）沒有電腦版那層環境光反射，牆面幾乎全黑；補一層均勻的天光，只加在牆上，窗戶不變
+      facEmit += diffuseColor.rgb * ( 1.0 - facGlass ) * FAC_FILL;
+    #endif
   }`;
 
-/** 立面材質：同一個材質畫全部的量體；high 才開室內視差 */
+/**
+ * 手機牆面的補光（乘在牆的底色上）：shot-post.mjs 在霓虹控制點 5、15、28、33 量 700 以內的牆面（0～255），
+ * 電腦版平均 118～163、手機版只有 9～24（幾乎全黑），窗戶 118～153。補完牆面是 57～88，
+ * 看得出牆的夜色、和旁邊的樓一樣亮，窗戶仍然亮很多，不追到電腦版那麼亮（不然會變成一片灰白板）
+ */
+const PHONE_FILL = 0.3;
+
+/** 立面材質：同一個材質畫全部的量體；high 才開室內視差，手機加牆面補光 */
 function facadeMaterial(ctx) {
   const { THREE, q } = ctx;
   const mat = q.pbr ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
   if (q.detail > 1) mat.defines = { FAC_INTERIOR: '' };
+  if (!q.pbr) mat.defines = { FAC_FILL: PHONE_FILL.toFixed(3) };
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = `attribute vec4 aFace;\nattribute vec4 aFacade;\nattribute vec4 aFacade2;\nvarying vec2 vFacS;\nvarying vec3 vFacP;\nvarying vec3 vFacN;\nvarying vec4 vFacA;\nvarying vec4 vFacB;\n${shader.vertexShader}`
       .replace('#include <fog_vertex>', VERT);

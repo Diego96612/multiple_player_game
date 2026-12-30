@@ -256,13 +256,14 @@ test('車子和鏡頭會跟著地形高低', () => {
 });
 
 test('自動解析度：太慢就降、有餘裕就升，不超過上下限', () => {
-  const s0 = { level: 3, calm: 1, since: 10, wait: 6, rose: false };
+  // 第 3 級是反鋸齒減半，第 4 級起才降解析度
+  const s0 = { level: 4, calm: 1, since: 10, wait: 6, rose: false };
   const top = lowestLevel(1.5);
-  assert.ok(effectLevel(tuneLevel(s0, 40, top).level, 1.5).ratio < effectLevel(3, 1.5).ratio, '太慢就降');
+  assert.ok(effectLevel(tuneLevel(s0, 40, top).level, 1.5).ratio < effectLevel(4, 1.5).ratio, '太慢就降');
   assert.equal(effectLevel(tuneLevel({ ...s0, level: top }, 90, top).level, 1.5).ratio, 0.6, '最低 0.6');
-  assert.ok(effectLevel(tuneLevel(s0, 10, top).level, 1.5).ratio > effectLevel(3, 1.5).ratio, '有餘裕就升');
+  assert.ok(effectLevel(tuneLevel(s0, 10, top).level, 1.5).ratio > effectLevel(4, 1.5).ratio, '有餘裕就升');
   assert.equal(tuneLevel({ ...s0, level: 0 }, 10, top).level, 0, '最高不超過');
-  assert.equal(tuneLevel(s0, 20, top).level, 3, '普通速度不變');
+  assert.equal(tuneLevel(s0, 17.5, top).level, 4, '差一點點到目標（60 幀的 92%～97%）不變');
 
   const applied = [];
   const tuner = createResolutionTuner(1.5, (r) => applied.push(r));
@@ -682,4 +683,28 @@ test('道具動作進比賽：用道具人偶就動、龜殼等手甩出去才�
   assert.equal(phone.karts.get(3).userData.pilot.action, 'rocket');
   world.dispose();
   phone.dispose();
+});
+
+test('被震波鼓彈開的龜殼：電視和手機快照都畫成往上飛、翻滾、越來越小', async () => {
+  const { encodeSnapshot, decodeSnapshot } = await import('../../public/games/kart/net.js');
+  const track = TRACKS[0];
+  const race = createRace({ track, players: P(2), seed: 1 });
+  const p = track.pts[40];
+  race.orbs.push({ kind: 'turtle', x: p.x, y: p.y, z: p.z }, { kind: 'turtle', x: p.x + 60, y: p.y, z: p.z + 25, knock: CONFIG.knockTime * 0.7 });
+  const world = createKartScene(THREE, { track, players: P(2), quality: 'low' });
+  for (const view of [viewFromRace(race), decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(race))), track)]) {
+    world.update(view, 1);
+    const mesh = world.itemLayers.turtle.group.children[0];
+    const at = (i) => {
+      const m = new THREE.Matrix4();
+      mesh.getMatrixAt(i, m);
+      const pos = new THREE.Vector3();
+      const scale = new THREE.Vector3();
+      m.decompose(pos, new THREE.Quaternion(), scale);
+      return { pos, scale: scale.x };
+    };
+    const [still, flying] = [at(0), at(1)];
+    assert.ok(flying.scale < still.scale * 0.7, `越飛越小 ${flying.scale}/${still.scale}`);
+    assert.ok(flying.pos.y > still.pos.y + 20, '往上拋');
+  }
 });

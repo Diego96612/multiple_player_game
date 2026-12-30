@@ -135,7 +135,7 @@ test('外網開啟：房間代碼 6 碼，兩個連接埠的權限逐項不同',
     assert.ok([403, 400].includes(await status(s.tunnel, p)), `通道 ${p} 要擋掉`);
   }
   // 通道：手機頁面與它要用的檔案可以開
-  for (const p of ['/play', '/p', '/play.html', '/controller.js', '/controller.css', '/pixel.css', '/pixel.js', '/pixel-icons.js', '/flow.js', '/gear.js', '/net-quality.js', '/icon.svg', '/games/kart/engine.js', '/vendor/three/three.module.js']) {
+  for (const p of ['/play', '/p', '/play.html', '/controller.js', '/controller.css', '/pixel.css', '/pixel.js', '/pixel-icons.js', '/flow.js', '/gear.js', '/net-quality.js', '/awake.js', '/awake-media.js', '/icon.svg', '/games/kart/engine.js', '/vendor/three/three.module.js']) {
     assert.equal(await status(s.tunnel, p), 200, `通道 ${p}`);
   }
   assert.equal(await status(s.tunnel, '/play', { method: 'POST' }), 405);

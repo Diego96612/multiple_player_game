@@ -205,7 +205,7 @@ export function originAllowed(req, publicUrl = '') {
 /** 通道連接埠只開手機頁面要用到的檔案 */
 const TUNNEL_FILES = new Set([
   '/play', '/p', '/play.html', '/controller.js', '/controller.css', '/pixel.css', '/pixel.js',
-  '/pixel-icons.js', '/flow.js', '/gear.js', '/net-quality.js', '/icon.svg',
+  '/pixel-icons.js', '/flow.js', '/gear.js', '/net-quality.js', '/awake.js', '/awake-media.js', '/icon.svg',
 ]);
 
 export function tunnelPathAllowed(pathname) {

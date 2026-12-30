@@ -100,7 +100,8 @@ export function encodeSnapshot(race, { rockets, acts } = {}) {
     c: bitsOf(race.coins),
     cf: flyCoinsOf(race.coins).map((c) => [r1(c.x), r1(c.y), Math.round(c.z || 0), c.to]),
     tr: race.traps.map((t) => [r1(t.x), r1(t.y), Math.round(t.z || 0), Math.max(0, TRAPS.indexOf(t.kind))]),
-    o: race.orbs.map((o) => [r1(o.x), r1(o.y), Math.round(o.z || 0), Math.max(0, ORBS.indexOf(o.kind))]),
+    // 被震波鼓彈飛的龜殼多帶第 5 個數字（彈飛了幾秒）；舊快照沒有這一格，解出來就是沒被彈飛
+    o: race.orbs.map((o) => [r1(o.x), r1(o.y), Math.round(o.z || 0), Math.max(0, ORBS.indexOf(o.kind)), ...(o.knock != null ? [r3(o.knock)] : [])]),
   };
 }
 
@@ -139,7 +140,7 @@ export function decodeSnapshot(msg, track, boxCache = makeBoxes(track), coinCach
     coins: restore(coinCache, msg.c),
     flyCoins: (msg.cf || []).map(([x, y, z, to]) => ({ x, y, z, to })),
     traps: (msg.tr || []).map(([x, y, z, kind]) => ({ x, y, z, kind: TRAPS[kind] ?? 'banana' })),
-    orbs: (msg.o || []).map(([x, y, z, kind]) => ({ x, y, z, kind: ORBS[kind] ?? 'turtle' })),
+    orbs: (msg.o || []).map(([x, y, z, kind, knock]) => ({ x, y, z, kind: ORBS[kind] ?? 'turtle', ...(knock != null ? { knock } : {}) })),
   };
 }
 

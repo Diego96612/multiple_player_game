@@ -1,6 +1,6 @@
 // 道路本體與跨在路上的構造物：路面、路緣、護欄、橋、隧道、加速帶、跳台（電腦用 PBR，手機用 Lambert）
 import { WATER_LEVEL, barriers, fbm, groundDistance, groundHeight, lerp, naturalHeight, rand, smooth, strataColor, trackDistance, trackInfo } from './terrain.js';
-import { RAMP } from './tracks.js';
+import { PAD, RAMP } from './tracks.js';
 import * as tex from './textures.js';
 import { mergeParts } from './models.js';
 import { fadeNear, glowing, instances, paint, pick, ribbon } from './parts.js';
@@ -106,7 +106,10 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
           vec3 r2 = cross( n, sx );
           float det = dot( sx, r1 ) * face;
           vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
-          return normalize( abs( det ) * n - grad );
+          // 側面看過去的窄面 det 會是 0 或溢位，normalize 零向量、Inf 都是 NaN，就退回原本的法線
+          vec3 b = abs( det ) * n - grad;
+          float l = dot( b, b );
+          return l > 1e-24 && l < 1e30 ? b * inversesqrt( l ) : n;
         }`)
       .replace('#include <map_fragment>', `
         vec2 roadUv = vMapUv * uRoadScale;
@@ -127,13 +130,19 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
           float lb = max( length( rb ), 1e-5 );
           vec3 tn = rt / lt;
           vec3 bn = rb / lb;
-          vec3 rnor = normalize( cross( tn, bn ) );
-          vec3 rv = normalize( cameraPosition - vRoadWorld );
-          // 順著賽道看出去時分母會很小，要夾住不然會推到天邊、路面整個糊掉
-          float rvn = max( abs( dot( rv, rnor ) ), 0.35 );
-          // 近處才算：遠處看不出來，而且每個像素要多跑六次取樣
-          float rdepth = uRoadRelief / ( 1.0 + length( vRoadWorld - cameraPosition ) * 0.02 );
-          roadUv = roadRelief( roadUv, vec2( dot( rv, tn ) / lt, dot( rv, bn ) / lb ) / rvn * rdepth );
+          vec3 rc = cross( tn, bn );
+          float rcl = dot( rc, rc );
+          // 側面看過去的窄條 tn、bn 會平行，或上面除以很小的 roadDet 溢位成 NaN，法線算不出來就不推
+          // （比較式遇到 NaN 一定是 false）
+          if ( rcl > 1e-6 && rcl < 1.01 ) {
+            vec3 rnor = rc * inversesqrt( rcl );
+            vec3 rv = normalize( cameraPosition - vRoadWorld );
+            // 順著賽道看出去時分母會很小，要夾住不然會推到天邊、路面整個糊掉
+            float rvn = max( abs( dot( rv, rnor ) ), 0.35 );
+            // 近處才算：遠處看不出來，而且每個像素要多跑六次取樣
+            float rdepth = uRoadRelief / ( 1.0 + length( vRoadWorld - cameraPosition ) * 0.02 );
+            roadUv = roadRelief( roadUv, vec2( dot( rv, tn ) / lt, dot( rv, bn ) / lb ) / rvn * rdepth );
+          }
         }` : ''}
         vec3 roadPhoto = mix( texture2D( uRoadCol, roadUv ).rgb, texture2D( uRoadCol, roadUv.yx * 0.37 + 0.19 ).rgb, 0.42 ) * uRoadTint;
         vec4 roadProc = texture2D( map, vMapUv );
@@ -173,6 +182,18 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
         normal = roadBump( normal, roadHeight * 1.6 * roadNear * ( 1.0 - roadLine ) * ( 1.0 - roadPool * 0.92 ), faceDirection );`);
   });
   return mat;
+}
+
+/**
+ * three 內建的凹凸（bumpMap 的 perturbNormalArb）先把螢幕導數 normalize，側面看過去的窄條導數是 0，
+ * 法線變成 NaN，泛光會把它放大成白塊。套完內建凹凸馬上檢查，壞了就退回沒有凹凸的法線。
+ * 用位元判斷（指數全是 1 就是 NaN／Inf）：D3D 的編譯器會把 x != x 這類比較最佳化掉，整數運算不會
+ */
+function safeBump(mat) {
+  return chain(mat, 'safe-bump', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if ( any( equal( floatBitsToUint( normal ) & 0x7f800000u, uvec3( 0x7f800000u ) ) ) ) normal = nonPerturbedNormal;`);
+  });
 }
 
 function dataTexture(THREE, data, size, aniso, srgb) {
@@ -374,6 +395,7 @@ function buildSurface(ctx) {
     : q.pbr
       ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, ...shine }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
       : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });
+  if (asphalt.bumpMap) safeBump(asphalt);
   const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / track.width) }), asphalt);
   road.name = 'asphalt';
   group.add(road);
@@ -424,7 +446,7 @@ function buildPads({ THREE, track, clock, group, neon }) {
     const p = track.pts[seg];
     return { x: p.x + p.nx * lane, y: p.y + p.ny * lane, h: p.z + 0.9, rot: -p.angle, tilt: slopeAt(track, seg) };
   });
-  const geo = new THREE.PlaneGeometry(68, 64).rotateX(-Math.PI / 2);
+  const geo = new THREE.PlaneGeometry(PAD.length, PAD.width).rotateX(-Math.PI / 2);
   // 貼圖的箭頭尖端朝 -u，轉成朝車子前進的 +x
   geo.attributes.uv.array.forEach((v, k, a) => { if (k % 2 === 0) a[k] = 1 - v; });
   group.add(instances(THREE, geo, mat, list, { shadow: false, name: 'pads' }));
