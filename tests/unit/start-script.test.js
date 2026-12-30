@@ -81,7 +81,7 @@ test('只用區域網或退回區網時會關掉上一次的通道；外網只�
   assert.match(ps1, /\} else \{\r?\n\s*# 只用區域網：確定上一次的通道已經關掉\r?\n\s*Stop-Tunnel/);
   assert.match(ps1, /if \(\$remote\) \{\r?\n\s*\$env:REMOTE = '1'\r?\n\s*\$env:PUBLIC_URL = \$remoteUrl/);
   assert.match(ps1, /\$env:REMOTE = ''/);
-  assert.match(ps1, /docker compose up -d --build multiple-player-game/);
+  assert.match(ps1, /Invoke-Docker @\('compose', 'up', '-d', 'multiple-player-game'\)/);
   // 原生指令的錯誤輸出不可以在 Stop 模式下變成例外
   assert.match(ps1, /function Invoke-Docker \{[\s\S]*?\$ErrorActionPreference = 'Continue'/);
 });
@@ -110,4 +110,14 @@ test('docker-compose：通道放在 remote 設定檔、映像釘版本、通道�
   assert.match(compose, /- REMOTE=\$\{REMOTE:-\}/);
   assert.doesNotMatch(compose, /^\s*- "[^"]*3001[^"]*"\s*$/m, '3001 不可以 publish');
   assert.doesNotMatch(compose, /trycloudflare\.com/, '通道網址不可寫進 repo');
+});
+
+test('同名的舊容器：建好新版、啟動之前移除，只移除別的資料夾啟動的；失敗時說真正的原因', () => {
+  const order = ['Assert-Docker\n', 'docker compose build multiple-player-game', "Remove-OldContainer 'multiple-player-game'\n", "$up = Invoke-Docker @('compose', 'up'"].map((x) => ps1.lastIndexOf(x));
+  assert.ok(order.every((x, i) => x > (order[i - 1] ?? 0)), `順序：${order}`);
+  assert.match(ps1, /if \(\$from -eq \$PSScriptRoot\) \{ return \}/);
+  assert.match(ps1, /port is already allocated/);
+  assert.doesNotMatch(ps1, /Docker 啟動失敗，請確認 Docker Desktop 已經打開/);
+  // Windows PowerShell 5.1 會吃掉傳給原生指令的雙引號
+  for (const [, args] of ps1.matchAll(/Invoke-Docker @\(([^\n]*)\)/g)) assert.doesNotMatch(args, /"/, args);
 });

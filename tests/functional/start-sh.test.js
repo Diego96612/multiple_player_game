@@ -21,6 +21,11 @@ before(async () => {
   writeFileSync(path.join(dir, 'docker'), `#!/bin/sh
 echo "$* | REMOTE=$REMOTE PUBLIC_URL=$PUBLIC_URL" >> "$FAKE_DOCKER_LOG"
 case "$*" in
+  version*) if [ "$FAKE_DOCKER_DOWN" = 1 ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi ;;
+  "container inspect"*multiple-player-game) if [ -n "$FAKE_OLD_DIR" ]; then echo "$FAKE_OLD_DIR"; else exit 1; fi ;;
+  "container inspect"*) exit 1 ;;
+  *"compose build"*) if [ "$FAKE_BUILD_FAIL" = 1 ]; then echo "failed to solve" >&2; exit 1; fi ;;
+  "compose up"*) if [ -n "$FAKE_UP_ERROR" ]; then echo "$FAKE_UP_ERROR" >&2; exit 1; fi ;;
   *"up -d tunnel"*) if [ "$FAKE_TUNNEL_FAIL" = 1 ]; then echo "pull access denied" >&2; exit 1; fi ;;
 esac
 exit 0
@@ -63,7 +68,7 @@ function run(args = [], env = {}) {
   });
 }
 
-const gameUp = (calls) => calls.find((c) => c.startsWith('compose up -d --build multiple-player-game'));
+const gameUp = (calls) => calls.find((c) => c.startsWith('compose up -d multiple-player-game'));
 
 test('預設只用區域網、不詢問，並關掉上一次的通道', async () => {
   const r = await run();
@@ -83,7 +88,7 @@ test('指定外網：先提醒，拿到網址後才用 REMOTE=1 與公開網址�
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /【提醒】遊戲會暫時有一個公開網址，拿到網址和房間代碼的人都能加入/);
     const up = r.calls.findIndex((c) => c.startsWith('compose --profile remote up -d tunnel'));
-    const game = r.calls.findIndex((c) => c.startsWith('compose up -d --build multiple-player-game'));
+    const game = r.calls.findIndex((c) => c.startsWith('compose up -d multiple-player-game'));
     assert.ok(up >= 0 && game > up, '先開通道再開遊戲');
     assert.match(r.calls[game], /REMOTE=1 PUBLIC_URL=https:\/\/fake-test-words\.trycloudflare\.com$/);
     assert.match(r.out, /外網已開啟/);
@@ -127,4 +132,36 @@ test('開通道失敗（例如下載不到映像）：說明原因並退回區�
   assert.match(r.out, /通道程式啟動失敗/);
   assert.match(r.out, /pull access denied/);
   assert.match(gameUp(r.calls), /REMOTE= /);
+});
+
+test('別的資料夾留下的同名舊容器：新版建好之後、啟動之前移除；同一個資料夾的不動', async () => {
+  const at = (r, head) => r.calls.findIndex((c) => c.startsWith(head));
+  let r = await run([], { FAKE_OLD_DIR: '/somewhere/old-game' });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /移除舊的容器 multiple-player-game（從 \/somewhere\/old-game 啟動的）/);
+  const rm = at(r, 'rm --force multiple-player-game');
+  assert.ok(at(r, 'compose build') < rm && rm < at(r, 'compose up -d multiple-player-game'), r.calls.join('\n'));
+  r = await run([], { FAKE_OLD_DIR: ROOT });
+  assert.equal(at(r, 'rm --force'), -1, '同一個資料夾的容器不可以移除，會中斷正在玩的遊戲');
+  assert.ok(gameUp(r.calls));
+});
+
+test('建立新版失敗：說明原因，舊容器留著，不啟動', async () => {
+  const r = await run([], { FAKE_OLD_DIR: '/somewhere/old-game', FAKE_BUILD_FAIL: '1' });
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /建立遊戲映像失敗/);
+  assert.ok(!r.calls.some((c) => c.startsWith('rm --force')) && !gameUp(r.calls));
+});
+
+test('啟動失敗會說出真正的原因：Docker 沒開、連接埠被占用、其他訊息照原文', async () => {
+  let r = await run([], { FAKE_DOCKER_DOWN: '1' });
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /連不到 Docker：請先打開 Docker/);
+  assert.equal(r.calls.length, 1, '連不到就不再往下做');
+  r = await run([], { FAKE_UP_ERROR: 'Bind for 0.0.0.0:3999 failed: port is already allocated' });
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /連接埠 3999 被別的程式占用/);
+  r = await run([], { FAKE_UP_ERROR: 'something strange' });
+  assert.match(r.out, /啟動失敗：請看下面 Docker 的訊息\nsomething strange/);
+  assert.doesNotMatch(r.out, /連不到 Docker/);
 });

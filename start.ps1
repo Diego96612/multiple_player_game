@@ -80,6 +80,39 @@ function Stop-Tunnel {
   Invoke-Docker @('compose', '--profile', 'remote', 'rm', '--stop', '--force', 'tunnel') | Out-Null
 }
 
+# Docker 有沒有在跑；沒有就直接說清楚，不要等到最後才失敗
+function Assert-Docker {
+  $r = Invoke-Docker @('version', '--format', '{{.Server.Version}}')
+  if ($r.Code -eq 0) { return }
+  Write-Host '連不到 Docker：請打開 Docker Desktop，等左下角出現 Engine running 再執行一次' -ForegroundColor Red
+  Write-Host "Docker 的訊息：$(Get-LastLines $r.Output)" -ForegroundColor Yellow
+  exit 1
+}
+
+# 容器名稱是固定的：從別的資料夾啟動過的舊版會占住名字，新版就開不起來，所以先移除（容器裡不存資料）。
+# 同一個資料夾的交給 compose 自己更新，版本沒變時不會中斷正在玩的遊戲
+function Remove-OldContainer([string]$Name) {
+  # 參數裡不可以有雙引號：Windows PowerShell 5.1 傳給 docker 時會把它吃掉，所以整包標籤拿回來再取
+  $r = Invoke-Docker @('container', 'inspect', '--format', '{{json .Config.Labels}}', $Name)
+  if ($r.Code -ne 0) { return }
+  $from = ($r.Output | ConvertFrom-Json).'com.docker.compose.project.working_dir'
+  if ($from -eq $PSScriptRoot) { return }
+  Write-Host "移除舊的容器 $Name（從 $from 啟動的）" -ForegroundColor Yellow
+  $rm = Invoke-Docker @('rm', '--force', $Name)
+  if ($rm.Code -ne 0) { Write-Host "移除失敗：$(Get-LastLines $rm.Output)" -ForegroundColor Red }
+}
+
+# 從 Docker 的訊息判斷失敗原因，附上原文
+function Get-StartFailure([string]$Text) {
+  $why = '請看下面 Docker 的訊息'
+  if ($Text -match 'port is already allocated|address already in use|Ports are not available|forbidden by its access permissions') {
+    $why = "連接埠 $port 被別的程式占用，請先關掉它，或在命令提示字元先執行 set PORT=3100 再執行 start.bat"
+  } elseif ($Text -match 'is already in use by container') {
+    $why = '有同名的舊容器移除不掉，請在 Docker Desktop 的 Containers 頁刪除它'
+  }
+  return "啟動失敗：$why`n$(Get-LastLines $Text)"
+}
+
 # 參數優先，其次環境變數，都沒有就只用區域網
 function Resolve-RemoteChoice {
   $want = "$Mode".Trim().ToLower()
@@ -115,6 +148,9 @@ function Start-Tunnel {
   }
   return @{ Url = ''; Reason = "通道程式在 $tunnelWait 秒內沒有回應，可能是連接埠 $metricsPort 被別的程式占用（$logs）" }
 }
+
+Assert-Docker
+Remove-OldContainer 'multiple-player-game-tunnel'
 
 $remote = Resolve-RemoteChoice
 $remoteUrl = ''
@@ -161,9 +197,17 @@ if ($remote) {
 }
 $env:PORT = $port
 
-docker compose up -d --build multiple-player-game
+# 先建好新版再移除舊容器：建立失敗時，舊的還能繼續玩
+docker compose build multiple-player-game
 if ($LASTEXITCODE -ne 0) {
-  Write-Host 'Docker 啟動失敗，請確認 Docker Desktop 已經打開' -ForegroundColor Red
+  Write-Host '建立遊戲映像失敗，原因在上面最後幾行（第一次建立要有網路）' -ForegroundColor Red
+  if ($remote) { Stop-Tunnel }
+  exit 1
+}
+Remove-OldContainer 'multiple-player-game'
+$up = Invoke-Docker @('compose', 'up', '-d', 'multiple-player-game')
+if ($up.Code -ne 0) {
+  Write-Host (Get-StartFailure $up.Output) -ForegroundColor Red
   if ($remote) { Stop-Tunnel }
   exit 1
 }

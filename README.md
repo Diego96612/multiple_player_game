@@ -285,6 +285,8 @@ stop.bat          ← 關閉（遊戲和外網通道都會關）
 
 macOS / Linux 用 `./start.sh`（一樣可以加 `remote`），關閉用 `docker compose --profile remote down`。
 
+換了資料夾也直接執行 `start.bat` 就好：從別的資料夾啟動過的舊版會自動移除，換成這一版（新版建好才換，建立失敗時舊版還在）。啟動失敗會直接寫出原因，例如 Docker 沒開、連接埠被占用。連接埠 3000 被占用時，在命令提示字元先執行 `set PORT=3100` 再執行 `start.bat`。
+
 第一次啟動時 Windows 防火牆可能會跳出詢問，請選「允許」，不然手機連不進來。
 
 ### 方法二：直接用 Node.js
@@ -531,7 +533,7 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
   - `helpers.js` 是共用的開伺服器和開瀏覽器工具，不是測試
 - **工具**（`tests/tools/`）：`balance.mjs`，配備平衡檢查，不在 `npm test` 裡
 
-目前結果：單元 463 項、功能 35 項、端對端 39 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
+目前結果：單元 464 項、功能 38 項、端對端 39 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
 
 ## 已知限制
 
