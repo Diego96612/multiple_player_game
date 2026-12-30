@@ -1017,8 +1017,8 @@ function shophouses(site, lot, fine) {
     if (style) continue;
     // 冷氣、鐵窗外推
     for (let fl = 1; fl < floors; fl++) {
-      // 立體招牌的那一段（騎樓上方）不放冷氣，免得擋住招牌
-      if (fl === 1 && site.solid && site.near) continue;
+      // 掛招牌的那一段（騎樓上方）不放冷氣，免得擋住招牌；手機版也一樣
+      if (fl === 1) continue;
       if (rand(uid * 7 + fl, 12) < 0.55) {
         const [au, av] = uv(lerp(s0, s1, 0.25 + rand(uid + fl, 13) * 0.5), front);
         const [x, z] = toWorld(au, av);

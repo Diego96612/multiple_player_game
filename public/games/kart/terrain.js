@@ -1,7 +1,7 @@
 // 地形與地標：純計算，2D 俯視圖跟 3D 場景共用，所以兩邊的湖、樹、建築位置一致
 // 座標沿用 2D 賽道世界（x、y），高度往上為正；水面固定在 WATER_LEVEL
 import { RAMP, WORLD } from './tracks.js';
-import { blockedByBuilding, forestSites } from './sites.js';
+import { blockedByBuilding, forestSites, landmarkSites } from './sites.js';
 
 export const WATER_LEVEL = -3;
 
@@ -305,10 +305,12 @@ function standSpot(track) {
 
 const LANDMARKS = {
   water: [{ type: 'lighthouse', x: 3120, y: 1440, r: 34, angle: 0 }, { type: 'palace', x: 5180, y: 1220, r: 96, angle: -0.5 }],
+  // 森林的四棟大建築都在路邊 200～260 處（要放在急彎外側輪胎牆之外，所以約 230～245）（路寬 176），正面朝向由 sites.js 的 oncoming() 算出（往來車方向轉 35 度），
+  // 彼此沿賽道至少差一圈的 15%；第二棟（掛「森林小屋」字牌）放在最容易看到的位置；位置挑在彎道外側、來車正前方看得到、地勢平的地方（見 tests/unit/forest-cabins.test.js）
   trees: [
-    { type: 'greattree', x: 4600, y: 1760, r: 96, angle: 0 },
-    { type: 'cabin', x: 2520, y: 1320, r: 48, angle: 0.4 }, { type: 'cabin', x: 5160, y: 2460, r: 48, angle: -0.6 },
-    { type: 'cabin', x: 4600, y: 1000, r: 48, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
+    { type: 'greattree', x: 5540, y: 215, r: 64, angle: 0 },
+    { type: 'cabin', x: 3341, y: 2320, r: 84, angle: -0.6 }, { type: 'cabin', x: 5919, y: 3185, r: 84, angle: 0.4 },
+    { type: 'cabin', x: 453, y: 590, r: 84, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
     { type: 'tent', x: 1380, y: 2340, r: 30, angle: 2.1 }, { type: 'tent', x: 1240, y: 2620, r: 30, angle: 0.2 },
   ],
   neon: [{ type: 'wheel', x: 1320, y: 960, r: 110, angle: 0 }, { type: 'tower', x: 5120, y: 2160, r: 100, angle: 0 }, { type: 'opera', x: 1440, y: 2360, r: 150, angle: 0 }],
@@ -579,12 +581,17 @@ function abutment(track, index, x, y, d) {
   return along > 0 ? Math.max(d, track.width / 2 + 20 + along * 2.6) : d;
 }
 
+/** 在路基混合之後才整平的地標（離路只有 190 左右，不然佔地內會被路基拉出高低差） */
+const FLAT_LAST = new Set(['cabin', 'greattree']);
+/** 整平之後往外接回原地形的距離；離路只有 230 左右，不能像別的地標那樣用 90，否則整平的影響會蓋到路肩 */
+const FLAT_EDGE = 50;
+
 function terrainAt(track, x, y, landmarks, known, natural) {
   const half = track.width / 2;
   const { d, index, z } = known ?? groundDistance(track, x, y);
   let h = natural ?? naturalHeight(track, x, y);
   for (const m of landmarks) {
-    if (m.type === 'lighthouse' || m.type === 'pavilion') continue;
+    if (m.type === 'lighthouse' || m.type === 'pavilion' || FLAT_LAST.has(m.type)) continue;
     const near = Math.hypot(x - m.x, y - m.y);
     if (near < m.r + 90) h = lerp(m.z, h, smooth(m.r, m.r + 90, near));
   }
@@ -594,6 +601,12 @@ function terrainAt(track, x, y, landmarks, known, natural) {
   const over = trackDistance(track, x, y);
   if (track.pts[over.index].bridge && over.d < half + 60) h = Math.min(h, lerp(over.z - 6, Math.max(h, over.z), smooth(half + 14, half + 60, over.d)));
   if (d < half + 2) h = Math.min(h, lowestRoad(track, x, y, index));
+  // 路邊的木屋與樹屋：佔地在路基的緩坡範圍內，最後才整平，佔地內才會真的一樣高（基座貼地）
+  for (const m of landmarks) {
+    if (!FLAT_LAST.has(m.type)) continue;
+    const near = Math.hypot(x - m.x, y - m.y);
+    if (near < m.r + FLAT_EDGE) h = lerp(m.z, h, smooth(m.r, m.r + FLAT_EDGE, near));
+  }
   // 路面正下方的土往下壓，才不會從柏油裡冒出來
   return h - 3.5 * smooth(half + 3, half - 14, d) - 0.25 * smooth(half + 60, half + 20, d);
 }
@@ -725,12 +738,15 @@ export function groundColor(track, x, y, h, near, slope = 0) {
 export function scatter(track, { seed, count, clear, box = [0, 0, WORLD.w, WORLD.h], inWater = false, dry = 14, test }) {
   const out = [];
   const info = trackInfo(track);
+  // 森林：樹以外的散布點（灌木、石頭、花、林間木屋、磨坊）也不長進地標建築，並讓開正面朝來車的視線扇形
+  const buildings = track.theme.deco === 'trees' ? landmarkSites(track).filter((b) => b.reach) : [];
   for (let i = 0; i < count; i++) {
     const x = lerp(box[0], box[2], rand(i, seed));
     const y = lerp(box[1], box[3], rand(i, seed + 1));
     const near = trackDistance(track, x, y);
     if (near.d < info.half + clear) continue;
     if (info.landmarks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r + 14)) continue;
+    if (buildings.length && blockedByBuilding(buildings, { x, y, r: 0 })) continue;
     const s = waterLine(track, x, y);
     if (inWater ? s < 60 : s > -dry) continue;
     const p = { x, y, d: near.d, s, k: rand(i, seed + 2), index: near.index, i };

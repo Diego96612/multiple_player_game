@@ -159,3 +159,15 @@ export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, 
   mat.customProgramCacheKey = () => `photo-dual-${wall}-${flat}-${wallSize}-${flatSize}-${relieved ? 'r' : 'n'}${weather ? '-w' : ''}`;
   return mat;
 }
+
+/**
+ * 手機不貼照片（photoDual 回傳 null），但房子的頂點色是配合照片調的淺色，直接畫會整棟發白；
+ * 這裡算出「照片平均色 × tint」當材質底色，乘上頂點色後和貼了照片的顏色差不多。
+ * @returns {any} THREE.Color；沒有照片清單（Node、載入失敗）時回傳 null
+ */
+export function photoTone(THREE, kit, slot, tint = [1, 1, 1]) {
+  const avg = kit?.info(slot)?.avg;
+  if (!avg) return null;
+  const c = new THREE.Color().setRGB(...avg.map((v) => v / 255), THREE.SRGBColorSpace);
+  return c.setRGB(...[c.r, c.g, c.b].map((v, i) => Math.min(1, v * tint[i])));
+}

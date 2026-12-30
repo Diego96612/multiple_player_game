@@ -4,7 +4,7 @@
 import { WORLD } from './tracks.js';
 import { groundHeight, lerp, naturalHeight, outside, rand, scatter, trackInfo } from './terrain.js';
 import { photoKit } from './photo-materials.js';
-import { photoDual } from './photo-triplanar.js';
+import { photoDual, photoTone } from './photo-triplanar.js';
 import { material } from './materials.js';
 import { instances, pick } from './parts.js';
 import * as tex from './textures.js';
@@ -78,11 +78,16 @@ function lanternWallMaterials(ctx) {
     // 陶瓦照片本身已經是紅褐色，tint 補綠補藍拉回曬過的橘褐陶土色（和海灣的 roof 一樣），頂點色只給中性淺色，紅色不會乘兩次
     oldtile: photoDual(ctx, kit, { wall: 'rooftile', flat: 'rooftile', wallSize: 20, flatSize: 20, tint: [2.0, 2.7, 4.6], bump: 1.6 }),
   };
+  // 手機不貼照片，底色改用照片的平均色，不然配合照片調的淺色頂點色會整棟發白
+  const plain = (kind, slot, tint) => {
+    const color = photoTone(ctx.THREE, kit, slot, tint);
+    return material(ctx, kind, { own: true, ...(color ? { color } : {}) });
+  };
   const mats = {
-    stone: made.stone ?? material(ctx, 'stone'),
-    brick: made.brick ?? material(ctx, 'brick'),
-    plaster: made.plaster ?? material(ctx, 'plaster'),
-    oldtile: made.oldtile ?? material(ctx, 'tile'),
+    stone: made.stone ?? plain('stone', 'stonewall', [1.02, 0.98, 0.92]),
+    brick: made.brick ?? plain('brick', 'redbrick'),
+    plaster: made.plaster ?? plain('plaster', 'washstone'),
+    oldtile: made.oldtile ?? plain('tile', 'rooftile', [2.0, 2.7, 4.6]),
   };
   return (ctx.lanternWalls = mats);
 }

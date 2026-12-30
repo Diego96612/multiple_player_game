@@ -7,7 +7,7 @@
 // 貼圖單元：照片材質每個最多 4 張（兩組顏色＋法線高度），加上陰影與環境貼圖，遠低於 16 的上限；
 // 玻璃、室內、布、葉子都不用貼圖。風化（雨痕、牆腳髒污、色調不均）在著色器裡用雜訊算，不多佔貼圖。
 import { photoKit } from './photo-materials.js';
-import { photoDual } from './photo-triplanar.js';
+import { photoDual, photoTone } from './photo-triplanar.js';
 import { material } from './materials.js';
 
 /** house_kit 的材質鍵 → 沒有照片材質時退回的程式材質種類（materials.js 的 SURFACES）；
@@ -31,12 +31,13 @@ export const HOUSE_LOOKS = Object.freeze({
   },
   // 霓虹高架路邊的台灣街屋（tools/blender/cityfront.py 的 street0～3）
   neon: {
+    // phone：手機沒有環境光反射與後製，夜裡會比電腦暗很多，底色再乘這個倍數補回來
     // 外牆小磁磚：照片本身很暗（平均 46, 47, 51），tint 拉成米灰色的磁磚，每戶的顏色差異交給實例的主色；
     // 雨痕從約 15 公尺高的屋頂往下，牆腳髒污比海灣重一點（騎樓柱腳、店面下緣）
-    wall: { slot: 'facadetile', size: 3, tint: [3.15, 3.0, 2.65], bump: 0.3, weather: { streak: 0.4, dirt: 0.38, blotch: 0.18, dirtHeight: 7, top: 150 } },
+    wall: { slot: 'facadetile', size: 3, tint: [3.15, 3.0, 2.65], phone: 2.6, bump: 0.3, weather: { streak: 0.4, dirt: 0.38, blotch: 0.18, dirtHeight: 7, top: 150 } },
     // 洗石子（老屋立面、騎樓柱、窗台、樓板線、壓頂）：白抹灰照片壓到中灰米色（夜裡被路燈照到才不會一片奶白），
     // 雨痕、水漬、色調不均都加重
-    ashlar: { slot: 'washstone', size: 18, tint: [0.42, 0.4, 0.37], bump: 1.0, weather: { streak: 0.45, dirt: 0.36, blotch: 0.2, dirtHeight: 6, top: 120 } },
+    ashlar: { slot: 'washstone', size: 18, tint: [0.42, 0.4, 0.37], phone: 1.6, bump: 1.0, weather: { streak: 0.45, dirt: 0.36, blotch: 0.2, dirtHeight: 6, top: 120 } },
     // 浪板鐵皮（頂樓加蓋、雨遮、外推鐵窗的頂板）：照片是深灰綠（平均 79, 78, 72），拉亮成褪色的鍍鋅灰
     roof: { slot: 'corrugated', size: 20, tint: [1.85, 1.95, 2.1], bump: 1.4 },
   },
@@ -135,7 +136,10 @@ export function houseMaterials(ctx, look = HOUSE_LOOKS.bay) {
     }
     if (!mat && kind === 'pane') mat = glassMaterial(ctx.THREE, ctx.q);
     if (!mat) mat = plainMaterial(ctx, kind, night);
-    if (!mat) mat = material(ctx, fallback, kind === 'iron' ? { own: true, roughness: 0.55, metalness: 0.3 } : { own: true });
+    if (!mat) {
+      const color = photo && photoTone(ctx.THREE, kit, photo.slot, photo.tint?.map((v) => v * (photo.phone ?? 1)));
+      mat = material(ctx, fallback, { own: true, ...(color ? { color } : {}), ...(kind === 'iron' ? { roughness: 0.55, metalness: 0.3 } : {}) });
+    }
     mat.name ||= `house-${kind}`;
     out[kind] = mat;
   }

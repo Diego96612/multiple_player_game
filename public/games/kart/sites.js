@@ -30,15 +30,52 @@ export function nearestFew(list, max) {
 /** 朝向最近一段路的角度 */
 export const toRoad = (track, x, y) => facing(track, { x, y, index: trackDistance(track, x, y).index });
 
+/** 地標木屋與樹屋的正面，從垂直對著路再往來車的方向轉這麼多（弧度，約 35 度，規格是 25～45 度） */
+export const ONCOMING_TURN = 0.61;
+/** 正面前方清空的扇形：半角（弧度）與長度（從建築中心算，要蓋到來車前方約 350 的路面） */
+export const FRONT_FAN = { half: 0.55, reach: 430 };
+
+/** 路邊三棟地標木屋放大的倍率（比林間木屋大一些，從路上才看得清楚字牌與門窗） */
+export const CABIN_SCALE = 1.5;
+/** 地標建築的佔地半徑（含放大，要蓋住模型外框的最遠角，tests/unit/forest-cabins.test.js 會量）：木屋、樹屋 */
+export const FOOTPRINT = { cabin: 84, greattree: 52 };
+
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * 正面朝向「開過來的車」：先朝向最近的路，再往來車的方向（行進方向的反面）轉 ONCOMING_TURN。
+ * 角度的慣例同 toRoad：+z 為 0，方向向量是 (sin, cos)。
+ */
+export function oncoming(track, x, y) {
+  const p = track.pts[trackDistance(track, x, y).index];
+  const toward = Math.atan2(p.x - x, p.y - y);
+  const back = Math.atan2(-Math.cos(p.angle), -Math.sin(p.angle)); // 行進方向的反面
+  return toward + Math.sign(wrap(back - toward) || 1) * ONCOMING_TURN;
+}
+
+/** 森林四棟大建築（三棟木屋與樹屋）與帳篷：{ x, y, r, front, reach }，樹以外的散布點（草、灌木、石頭、花）也靠它避讓 */
+export function landmarkSites(track) {
+  const out = [];
+  for (const m of trackInfo(track).landmarks) {
+    if (m.type === 'cabin') out.push({ x: m.x, y: m.y, r: FOOTPRINT.cabin, front: oncoming(track, m.x, m.y), reach: FRONT_FAN.reach });
+    if (m.type === 'greattree') out.push({ x: m.x, y: m.y, r: FOOTPRINT.greattree, front: oncoming(track, m.x, m.y), reach: FRONT_FAN.reach });
+    if (m.type === 'tent') out.push({ x: m.x, y: m.y, r: 34, front: -m.angle });
+  }
+  return out;
+}
+
 /** 林間木屋群（高畫質最多 18 棟，手機取前 8 棟，同一個順序） */
 export function lodgeSites(track, max) {
-  return plots(track, { seed: 640, count: 3600, clear: 70, gap: 150, max, test: (p) => p.d < 320 })
+  // 離地標建築（三棟木屋、樹屋）的佔地至少再留一棟木屋的半徑，不重疊
+  const big = landmarkSites(track);
+  return plots(track, { seed: 640, count: 3600, clear: 70, gap: 150, max, test: (p) => p.d < 320 && !insideBuilding(big, { x: p.x, y: p.y, r: 46 * (0.9 + p.k * 0.2) + 30 }) })
     .map((p, i) => ({ ...p, h: groundHeight(track, p.x, p.y) - 2, rot: facing(track, p), size: 0.9 + p.k * 0.2, style: i % 2 ? 2 : 0 }));
 }
 
 /** 水車磨坊：靠近水邊，朝水面；turn 是模型的轉角（水車在模型的 +x 側） */
 export function millSites(track, max) {
-  const spots = scatter(track, { seed: 680, count: 16000, clear: 100, dry: 20, test: (p) => p.s > -124 && p.s < -60 && p.d < 400 });
+  const big = landmarkSites(track);
+  const spots = scatter(track, { seed: 680, count: 16000, clear: 100, dry: 20, test: (p) => p.s > -124 && p.s < -60 && p.d < 400 && !insideBuilding(big, { x: p.x, y: p.y, r: 70 + 30 }) });
   const mills = [];
   for (const p of spots) {
     if (mills.length >= max) break;
@@ -55,18 +92,18 @@ export function millSites(track, max) {
  * 一律用高畫質的數量（手機的是它的前幾個），所以兩種畫質樹的位置一致。
  */
 export function forestSites(track) {
-  const out = [];
-  for (const m of trackInfo(track).landmarks) {
-    if (m.type === 'cabin') out.push({ x: m.x, y: m.y, r: 46, front: toRoad(track, m.x, m.y) });
-    if (m.type === 'greattree') out.push({ x: m.x, y: m.y, r: 52, front: null });
-    if (m.type === 'tent') out.push({ x: m.x, y: m.y, r: 34, front: -m.angle });
-  }
+  const out = landmarkSites(track);
   for (const p of lodgeSites(track, 9)) out.push({ x: p.x, y: p.y, r: 46 * p.size, front: p.rot });
   for (const m of millSites(track, 3)) {
     // 房子在中心，水車在 +x 側 50 外，所以圓心往水車那邊挪一點、半徑放大
     out.push({ x: m.x + Math.cos(m.turn) * 24, y: m.y - Math.sin(m.turn) * 24, r: 68, front: m.turn });
   }
   return out;
+}
+
+/** 這個點（x, y, 半徑 r）有沒有落在建築本身的佔地裡（草、花這種低矮的東西只避開這個） */
+export function insideBuilding(sites, t) {
+  return sites.some((s) => Math.hypot(t.x - s.x, t.y - s.y) < s.r + t.r);
 }
 
 /** 這棵樹（x, y, 樹冠半徑 r）會不會長進建築，或擋住從路上看房子的扇形視線 */
@@ -76,10 +113,10 @@ export function blockedByBuilding(sites, t) {
     const dy = t.y - s.y;
     const d = Math.hypot(dx, dy);
     if (d < s.r + t.r) return true;
-    if (s.front != null && d < 280) {
-      // 正面朝路的扇形（左右各約 30 度）清空
+    if (s.front != null && d < (s.reach ?? 280)) {
+      // 正面朝來車的扇形（左右各約 30 度）清空
       const along = (dx * Math.sin(s.front) + dy * Math.cos(s.front)) / d;
-      if (along > Math.cos(0.55)) return true;
+      if (along > Math.cos(FRONT_FAN.half)) return true;
     }
   }
   return false;

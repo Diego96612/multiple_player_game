@@ -6,7 +6,7 @@ import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
 import { buildForestScape } from './forest-scape.js';
-import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './sites.js';
+import { CABIN_SCALE, facing, lodgeSites, millSites, nearestFew, oncoming, plots } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
 import { buildLanternScape, installLanternWalls, roundLantern } from './lantern-scape.js';
@@ -404,14 +404,18 @@ export function buildForest(ctx) {
   const tents = [];
   for (const m of landmarks) {
     if (m.type === 'cabin') {
-      const o = object(ctx, cabinKits[nth++ % 3].near, 'cabin');
+      // 高畫質用精緻版，手機用面數少的 -low 版
+      const kit = cabinKits[nth++ % 3];
+      const o = object(ctx, fine ? kit.near : kit.far, 'cabin');
       o.position.set(m.x, m.z, m.y);
-      o.rotation.y = toRoad(track, m.x, m.y);
+      o.rotation.y = oncoming(track, m.x, m.y);
+      o.scale.setScalar(CABIN_SCALE);
     }
     if (m.type === 'greattree') {
-      const o = object(ctx, houseKits(THREE, fine, 'lookout', (keen) => lookoutKit(THREE, { fine: keen })).near, 'lookout');
+      const tower = houseKits(THREE, fine, 'lookout', (keen) => lookoutKit(THREE, { fine: keen }));
+      const o = object(ctx, fine ? tower.near : tower.far, 'lookout');
       o.position.set(m.x, m.z, m.y);
-      o.rotation.y = 0.4;
+      o.rotation.y = oncoming(track, m.x, m.y);
     }
     if (m.type === 'tent') tents.push({ x: m.x, y: m.y, h: m.z, rot: -m.angle, size: 1, angle: m.angle });
   }

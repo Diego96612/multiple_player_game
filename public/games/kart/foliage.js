@@ -5,7 +5,7 @@ import * as tex from './textures.js';
 import * as plant from './plants.js';
 import { chain, material } from './materials.js';
 import { instances, pick } from './parts.js';
-import { blockedByBuilding, forestSites } from './sites.js';
+import { blockedByBuilding, forestSites, insideBuilding, landmarkSites } from './sites.js';
 import { valleyKeepOut } from './valley.js';
 import { forestBarkMaterial } from './forest-scape.js';
 
@@ -221,6 +221,8 @@ function buildUndergrowth(ctx) {
   const deco = track.theme.deco;
   const { half, corner } = trackInfo(track);
   const n = track.pts.length;
+  // 森林：草與野花不長進地標建築（低矮的東西不擋視線，所以只避開佔地）
+  const homes = deco === 'trees' ? landmarkSites(track) : [];
   const color = new THREE.Color();
   // 枯草的顏色；海灣照參考照片用比較暗的沙褐色，原本那種接近白的亮稻草色太搶眼
   const straw = deco === 'valley' ? [0.62, 0.52, 0.32] : deco === 'water' ? [0.58, 0.54, 0.37] : [0.78, 0.66, 0.4];
@@ -247,6 +249,7 @@ function buildUndergrowth(ctx) {
     const x = p.x + p.nx * off * side + (rand(i, 504) - 0.5) * 14;
     const y = p.y + p.ny * off * side + (rand(i, 505) - 0.5) * 14;
     const near = trackDistance(track, x, y);
+    if (homes.length && insideBuilding(homes, { x, y, r: 6 })) continue;
     if (near.d < half + 6 || waterLine(track, x, y) > -14 || near.index !== undefined && track.pts[near.index].wall) continue;
     // 成片：雜訊高的地方長得密，護欄外側保底比較密；護欄裡面（路緣到欄杆）只有零星幾叢
     const patch = fbm(x / 130, y / 130, 3, 530);
