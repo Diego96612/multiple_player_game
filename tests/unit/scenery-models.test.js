@@ -393,7 +393,7 @@ test('森林S彎的建築模型都載得到，小木屋面數有節制，吊橋�
       assert.ok(g.attributes.position.array.every(Number.isFinite));
     }
     assert.ok(triangles > 500, `${name} 太少：${triangles}`);
-    if (name.startsWith('cabin')) assert.ok(triangles < 14000, `${name} 會大量複製，太多：${triangles}`);
+    if (name.startsWith('cabin')) assert.ok(triangles <= 24000, `${name} 會大量複製，太多：${triangles}`);
     assert.ok(triangles < 90000, `${name} 單一地標太多：${triangles}`);
   }
   // 吊橋塔：橋面（y = 0）以上，路中間（|z| < 90）高 80 以下不可以有零件，高度也不超過原本的塔太多

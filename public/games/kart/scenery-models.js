@@ -10,7 +10,7 @@ export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley
  * 每張地圖一個檔 models/<場景>-low.bin（forge.js --scene=<場景> 自動輸出），鍵是賽道的 theme.deco。
  * 新地圖接上時在這裡加一行，例如 trees: 'trees-low'
  */
-export const HOMES_LOW = Object.freeze({ water: 'bay-low' });
+export const HOMES_LOW = Object.freeze({ water: 'bay-low', trees: 'trees-low' });
 
 let meshes = null;
 let pending = null;

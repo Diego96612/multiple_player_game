@@ -10,7 +10,7 @@ import { facing, lodgeSites, millSites, nearestFew, plots, toRoad } from './site
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
 import { buildLanternScape, installLanternWalls } from './lantern-scape.js';
-import { installHouseMaterials } from './house-materials.js';
+import { HOUSE_LOOKS, installHouseMaterials } from './house-materials.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
@@ -121,6 +121,8 @@ function waterfall({ THREE, track, clock, group, mood }, [x0, y0], [x1, y1], wid
  */
 export const FINE_HOMES = Object.freeze({ high: 64, mid: 28 });
 export const FINE_SHOPS = Object.freeze({ high: 10, mid: 5 });
+/** 森林林間木屋群裡用精緻版的棟數（其餘用 -low 版）；地標的三棟木屋、瞭望樹屋與磨坊一律精緻版 */
+export const FINE_LODGES = Object.freeze({ high: 12, mid: 6 });
 
 /**
  * 房子的三種版本：near 是精緻版（只有電視用），far 是 -low 版（遠處與手機），都沒載到時退回程式拼的 plain
@@ -395,27 +397,35 @@ export function buildForest(ctx) {
   const { THREE, track, q, group, put, tick } = ctx;
   const fine = q.crowd === 1;
   const { half, landmarks } = trackInfo(track);
-  const cabinKits = [0, 1, 2].map((style) => builtKit(THREE, fine, `cabin${style}`, () => cabinKit(THREE, style, { fine })));
+  // house_kit 做的房子（圓木牆、木片瓦、石砌煙囪）：木頭與石頭換照片材質，玻璃會反射（見 house-materials.js 的 HOUSE_LOOKS.trees）
+  installHouseMaterials(ctx, HOUSE_LOOKS.trees);
+  const cabinKits = [0, 1, 2].map((style) => houseKits(THREE, fine, `cabin${style}`, (keen) => cabinKit(THREE, style, { fine: keen })));
   let nth = 0;
   const tents = [];
   for (const m of landmarks) {
     if (m.type === 'cabin') {
-      const o = object(ctx, cabinKits[nth++ % 3], 'cabin');
+      const o = object(ctx, cabinKits[nth++ % 3].near, 'cabin');
       o.position.set(m.x, m.z, m.y);
       o.rotation.y = toRoad(track, m.x, m.y);
     }
     if (m.type === 'greattree') {
-      const o = object(ctx, builtKit(THREE, fine, 'lookout', () => lookoutKit(THREE, { fine })), 'lookout');
+      const o = object(ctx, houseKits(THREE, fine, 'lookout', (keen) => lookoutKit(THREE, { fine: keen })).near, 'lookout');
       o.position.set(m.x, m.z, m.y);
       o.rotation.y = 0.4;
     }
     if (m.type === 'tent') tents.push({ x: m.x, y: m.y, h: m.z, rot: -m.angle, size: 1, angle: m.angle });
   }
-  place(ctx, builtKit(THREE, fine, 'tent', () => tentKit(THREE)), tents, { tint: (p) => (p.angle > 1 ? 0x3f86a8 : 0xe2872f), accent: (p) => (p.angle > 1 ? 0x2a4a5a : 0x3a3d42), name: 'tent' });
+  place(ctx, houseKits(THREE, fine, 'tent', () => tentKit(THREE)).near, tents, { tint: (p) => (p.angle > 1 ? 0x3f86a8 : 0xe2872f), accent: (p) => (p.angle > 1 ? 0x2a4a5a : 0x3a3d42), name: 'tent' });
 
   // 林間散落的小木屋與木屋群
   const lodges = lodgeSites(track, fine ? 18 : 8);
-  for (const style of [0, 2]) place(ctx, cabinKits[style], lodges.filter((p) => p.style === style), { name: 'cabins' });
+  // 離路最近的幾棟用精緻版，其餘（和手機）用 Blender 的 -low 版
+  const closeLodges = nearestFew(lodges, fine ? FINE_LODGES[q.detail > 1 ? 'high' : 'mid'] : 0);
+  for (const style of [0, 2]) {
+    const list = lodges.filter((p) => p.style === style);
+    for (const m of place(ctx, cabinKits[style].near, list.filter(closeLodges), { name: 'cabins' })) m.userData.kit = `cabin${style}`;
+    for (const m of place(ctx, cabinKits[style].far, list.filter((p) => !closeLodges(p)), { name: 'cabins' })) m.userData.kit = `cabin${style}-far`;
+  }
 
   // 吊橋下的峽谷瀑布
   waterfall(ctx, [3950, 660], [3770, 660], 120);
@@ -426,8 +436,8 @@ export function buildForest(ctx) {
 
   // 老水車磨坊：靠近水邊，水車面向水面
   const mills = [];
-  const millKitA = builtKit(THREE, fine, 'mill', () => millKit(THREE, { fine }));
-  const wheelKit = builtKit(THREE, fine, 'waterwheel', () => waterWheelKit(THREE));
+  const millKitA = houseKits(THREE, fine, 'mill', (keen) => millKit(THREE, { fine: keen })).near;
+  const wheelKit = houseKits(THREE, fine, 'waterwheel', () => waterWheelKit(THREE)).near;
   for (const p of millSites(track, fine ? 6 : 4)) {
     const turn = p.turn;
     const mill = object(ctx, millKitA, 'watermill');

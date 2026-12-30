@@ -1,6 +1,6 @@
 // 帶後製的遊戲內截圖：node tools/shot-post.mjs <輸出檔> [賽道] [畫質] [第幾個控制點] [往前看幾點] [看哪一棟]
 // 例：node tools/shot-post.mjs out.png valley high 20 8
-// 看哪一棟：例如 houses:villa1 或 shops:shop（第 0 棟，離路最近），相機改放在離那棟最近的路面上、高 14，看向那一棟，
+// 看哪一棟：例如 houses:villa1 或 shops:shop（第 0 棟，離路最近）；單獨擺的地標用「名稱:第幾個」，例如 cabin:1、lookout、watermill，相機改放在離那棟最近的路面上、高 14，看向那一棟，
 // 前兩個數字（控制點、往前看）此時不用；例：node tools/shot-post.mjs out.png bay high 0 0 houses:villa0
 // 第 7 個參數（選用）是相對那一棟的鏡頭 [前方距離, 側移, 相機高, 看的高度]，寫法和 shot-track.js 一樣，拿來近拍屋頂、簷口：
 //   node tools/shot-post.mjs roof.png bay high 0 0 houses:villa2 '[34,-14,62,52]'
@@ -56,11 +56,21 @@ await page.evaluate(async ([track, level, k, look, target, near]) => {
     const [base, kit] = target.split(':');
     let m = null;
     world.scene.traverse((o) => { if (!m && o.isInstancedMesh && o.name === base && (!kit || o.userData.kit === kit)) m = o; });
-    if (!m) throw new Error(`找不到 ${target}`);
-    const mat = new THREE.Matrix4();
-    m.getMatrixAt(0, mat);
-    aim = new THREE.Vector3().setFromMatrixPosition(mat);
-    aim.ry = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().extractRotation(mat), 'YXZ').y;
+    if (m) {
+      const mat = new THREE.Matrix4();
+      m.getMatrixAt(0, mat);
+      aim = new THREE.Vector3().setFromMatrixPosition(mat);
+      aim.ry = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().extractRotation(mat), 'YXZ').y;
+    } else {
+      // 單獨擺的地標（森林的瞭望樹屋 lookout、磨坊 watermill、小木屋 cabin）不是大量複製的：名稱後面的數字是第幾個，例如 cabin:1
+      const list = [];
+      world.scene.traverse((o) => { if (o.name === base && !o.isMesh) list.push(o); });
+      const g = list[Number(kit) || 0];
+      if (!g) throw new Error(`找不到 ${target}`);
+      g.updateWorldMatrix(true, false);
+      aim = new THREE.Vector3().setFromMatrixPosition(g.matrixWorld);
+      aim.ry = new THREE.Euler().setFromRotationMatrix(new THREE.Matrix4().extractRotation(g.matrixWorld), 'YXZ').y;
+    }
     let best = 0;
     t.pts.forEach((q, i) => { if (Math.hypot(q.x - aim.x, q.y - aim.z) < Math.hypot(t.pts[best].x - aim.x, t.pts[best].y - aim.z)) best = i; });
     a = t.pts[(best - 4 + t.n) % t.n];

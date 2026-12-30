@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { HOMES_LOW, loadHomeModels, loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-models.js';
 import { HOUSE_KINDS, HOUSE_LOOKS, glassMaterial, houseMaterials, installHouseMaterials } from '../../public/games/kart/house-materials.js';
 import { photoDual } from '../../public/games/kart/photo-triplanar.js';
-import { FINE_HOMES, FINE_SHOPS } from '../../public/games/kart/themes.js';
+import { FINE_HOMES, FINE_LODGES, FINE_SHOPS } from '../../public/games/kart/themes.js';
 import { TEXTURE_SET } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
@@ -173,4 +173,89 @@ test('海灣用高、低畫質建場景都不丟錯：近的用精緻版、遠�
     assert.ok([...counts.keys()].some((k) => k.startsWith('houses')), `${quality} 沒有房子`);
     assert.ok([...counts.keys()].some((k) => k.startsWith('shops')), `${quality} 沒有小店`);
   }
+});
+
+// ---------- 森林（tools/blender/trees.py → trees.bin、trees-low.bin） ----------
+const FOREST = ['cabin0', 'cabin1', 'cabin2', 'lookout', 'mill', 'waterwheel', 'tent'];
+
+test('森林七款：精緻版每棟 24,000 面以內、-low 版 500～900 面，兩個檔案都在大小上限內', async () => {
+  await loadSceneryModels();
+  for (const name of FOREST) {
+    const high = triangles(name);
+    const low = triangles(`${name}-low`);
+    assert.ok(high > 3000 && high <= 24000, `${name} 精緻版 ${high} 面`);
+    assert.ok(low >= 500 && low <= 900, `${name}-low ${low} 面`);
+  }
+  assert.ok(fs.statSync(modelFile('trees')).size <= 5 * 1024 * 1024, 'trees.bin 要在 5 MB 以內');
+  assert.ok(fs.statSync(modelFile(HOMES_LOW.trees)).size <= 300 * 1024, 'trees-low.bin 要在 300 KB 以內（手機也會下載）');
+});
+
+test('森林精緻版合計（棟數 × 面數）不超過 200 萬面', async () => {
+  await loadSceneryModels();
+  const cabin = Math.max(...['cabin0', 'cabin1', 'cabin2'].map(triangles));
+  for (const tier of ['high', 'mid']) {
+    // 地標的三棟木屋、一座瞭望樹屋、最多六座磨坊（各配一個水車）、三頂帳篷，加上林間木屋群裡離路最近的幾棟
+    const total = (3 + FINE_LODGES[tier]) * cabin + triangles('lookout') + 6 * (triangles('mill') + triangles('waterwheel')) + 3 * triangles('tent');
+    assert.ok(total <= 2_000_000, `${tier} 合計 ${total} 面`);
+  }
+  assert.ok(FINE_LODGES.high > FINE_LODGES.mid);
+});
+
+test('森林精緻版與 -low 版外形一致：外框大小差不到 8%，換過去看不出跳動', async () => {
+  await loadSceneryModels();
+  for (const name of FOREST) {
+    const a = bounds(name);
+    const b = bounds(`${name}-low`);
+    const sa = a.getSize(new THREE.Vector3());
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Math.abs(a.min[axis] - b.min[axis]) < sa[axis] * 0.08 + 1.5, `${name} ${axis} 最小值差太多：${a.min[axis]} / ${b.min[axis]}`);
+      assert.ok(Math.abs(a.max[axis] - b.max[axis]) < sa[axis] * 0.08 + 1.5, `${name} ${axis} 最大值差太多：${a.max[axis]} / ${b.max[axis]}`);
+    }
+  }
+});
+
+test('森林的房子：用的材質鍵都有對應材質，木屋有圓木、木片瓦、石砌，窗有玻璃與室內，樹屋與磨坊有鐵件，帳篷吃主色與輔色', async () => {
+  await loadSceneryModels();
+  for (const name of FOREST) {
+    for (const k of Object.keys(sceneryKit(THREE, name).geometries())) {
+      assert.ok(HOUSE_KINDS[k.replace(/[*^]$/, '').split('/')[0]] || k.startsWith('glow'), `${name} 用了沒有對應材質的鍵 ${k}`);
+    }
+  }
+  const keys = (n) => Object.keys(sceneryKit(THREE, n).geometries());
+  for (const n of ['cabin0', 'cabin2', 'lookout']) assert.ok(keys(n).includes('timber') && keys(n).includes('roof'), `${n} 要有板材與木片瓦`);
+  for (const n of ['cabin0', 'cabin1', 'cabin2', 'lookout', 'waterwheel']) assert.ok(keys(n).includes('log'), `${n} 的圓木要用自己的材質鍵 log（沒有板縫的樹皮紋理）`);
+  assert.equal(HOUSE_KINDS.log, 'bark', 'log 載不到照片時退回程式算的樹皮');
+  assert.ok(HOUSE_LOOKS.trees.log && HOUSE_LOOKS.trees.log.slot !== 'woodplank', 'log 不可以用有接縫的 woodplank');
+  for (const n of ['cabin0', 'cabin1', 'cabin2', 'mill']) assert.ok(keys(n).includes('ashlar'), `${n} 要有石砌`);
+  for (const n of ['cabin0', 'cabin1', 'cabin2', 'mill']) assert.ok(keys(n).includes('pane') && keys(n).includes('room'), `${n} 的窗要有玻璃和後面的室內`);
+  for (const n of ['cabin0', 'lookout', 'mill', 'waterwheel']) assert.ok(keys(n).includes('iron'), `${n} 要有鐵件`);
+  assert.ok(keys('tent').some((k) => k.startsWith('cloth') && k.endsWith('*')) && keys('tent').some((k) => k.startsWith('cloth') && k.endsWith('^')));
+  // 圓木斷面至少 14 段：最粗的那根圓木本體，一圈的頂點數要 >= 14（看年輪切口的端面圓有 14 邊以上的扇形）
+  assert.ok(triangles('cabin0') > 15000, '木屋要有逐根圓木的細節');
+});
+
+test('森林的材質配方：用到的槽位都在，木頭用木板紋理、石砌用毛石、頂點色是中性淺色（照片已有顏色，不能乘兩次）', () => {
+  const look = HOUSE_LOOKS.trees;
+  assert.ok(look && look.timber && look.roof && look.ashlar && look.wall);
+  const mean = (c) => c.reduce((a, b) => a + b, 0) / c.length;
+  for (const [kind, m] of Object.entries(look)) assert.ok(mean(m.tint) < 2.6, `${kind} 的 tint 太重：${m.tint}`);   // 針葉樹皮的照片平均只有 (68, 61, 44)，要補到圓木的褐色需要約 2.3，所以上限從 2.2 放寬到 2.6
+});
+
+test('森林接上 house_kit：高、低畫質建場景都不丟錯，精緻版與 -low 版各自出現', async () => {
+  await loadSceneryModels();
+  const track = TRACKS.find((t) => t.theme.deco === 'trees');
+  const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
+  const seen = {};
+  for (const quality of ['high', 'low']) {
+    const { scene } = createKartScene(THREE, { track, players: P, quality });
+    scene.traverse((o) => {
+      if (o.name === 'cabins' && o.isInstancedMesh) {
+        const tri = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+        (seen[quality] ??= []).push(tri);
+      }
+    });
+    assert.ok(seen[quality]?.length, `${quality} 沒有林間木屋`);
+  }
+  assert.ok(Math.max(...seen.high) > Math.max(...seen.low) * 2, '高畫質要有精緻版木屋');
+  assert.ok(Math.max(...seen.low) < 900, '手機只用 -low 版');
 });

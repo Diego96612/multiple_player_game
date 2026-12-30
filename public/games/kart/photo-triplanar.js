@@ -54,22 +54,23 @@ const TRIPLANAR_FRAGMENT = `
   varying vec3 vWorldNor;
   // 真凹凸：照高度圖把取樣位置沿著視線往表面裡推，斜看時高的地方會擋住低的地方，
   // 不是只靠法線騙眼睛。做法和 valley-scape.js 的 reliefUv 一樣
-  vec2 reliefUv( sampler2D nrh, vec2 uv, vec2 dir ) {
+  // 取樣一律用推之前的座標算梯度（dx、dy）：推過之後相鄰像素會跳開，自動選的縮圖層級會亂跳成一粒粒的點
+  vec2 reliefUv( sampler2D nrh, vec2 uv, vec2 dir, vec2 dx, vec2 dy ) {
     const int STEPS = 6;
     float layer = 1.0 / float( STEPS );
     vec2 stepUv = dir * layer;
     float cur = 1.0;
     vec2 p = uv;
-    float h = texture2D( nrh, p ).b;
+    float h = textureGrad( nrh, p, dx, dy ).b;
     for ( int i = 0; i < STEPS; i++ ) {
       if ( h >= cur ) break;
       p -= stepUv;
       cur -= layer;
-      h = texture2D( nrh, p ).b;
+      h = textureGrad( nrh, p, dx, dy ).b;
     }
     vec2 prev = p + stepUv;
     float after = h - cur;
-    float before = texture2D( nrh, prev ).b - cur - layer;
+    float before = textureGrad( nrh, prev, dx, dy ).b - cur - layer;
     return mix( p, prev, clamp( after / max( after - before, 1e-4 ), 0.0, 1.0 ) );
   }
   vec3 triBump( vec3 n, float h, vec3 p ) {
@@ -79,6 +80,9 @@ const TRIPLANAR_FRAGMENT = `
     vec3 r2 = cross( n, sx );
     float det = dot( sx, r1 );
     vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
+    // 坡度設上限：窄邊、斜看的地方 det 很小，高度差一跳法線就會翻過去，反射出天空變成白點
+    float steep = length( grad );
+    grad *= min( 1.0, abs( det ) * 0.6 / max( steep, 1e-9 ) );
     return normalize( abs( det ) * n - grad );
   }
 `;
@@ -89,18 +93,24 @@ const TRIPLANAR_BLEND = `
   vec2 uzy = vWorldPos.zy / uWallSize;
   vec2 uxy = vWorldPos.xy / uWallSize;
   vec2 uxz = vWorldPos.xz / uFlatSize;
+  vec2 zyX = dFdx( uzy ), zyY = dFdy( uzy ), xyX = dFdx( uxy ), xyY = dFdy( uxy ), xzX = dFdx( uxz ), xzY = dFdy( uxz );
   #ifdef PHOTO_RELIEF
     // 近處才算：遠看看不出來，而且每個像素要多跑六次取樣
     vec3 triView = normalize( cameraPosition - vWorldPos );
     float triDepth = uRelief / ( 1.0 + length( vWorldPos - cameraPosition ) * 0.012 );
-    uzy = reliefUv( uWallNrh, uzy, triView.zy / clamp( abs( triView.x ), 0.4, 1.0 ) * triDepth );
-    uxy = reliefUv( uWallNrh, uxy, triView.xy / clamp( abs( triView.z ), 0.4, 1.0 ) * triDepth );
-    uxz = reliefUv( uFlatNrh, uxz, triView.xz / clamp( abs( triView.y ), 0.4, 1.0 ) * triDepth );
+    uzy = reliefUv( uWallNrh, uzy, triView.zy / clamp( abs( triView.x ), 0.4, 1.0 ) * triDepth, zyX, zyY );
+    uxy = reliefUv( uWallNrh, uxy, triView.xy / clamp( abs( triView.z ), 0.4, 1.0 ) * triDepth, xyX, xyY );
+    uxz = reliefUv( uFlatNrh, uxz, triView.xz / clamp( abs( triView.y ), 0.4, 1.0 ) * triDepth, xzX, xzY );
   #endif
-  vec3 triCol = ( texture2D( uWallCol, uzy ).rgb + texture2D( uWallCol, uxy ).rgb ) * 0.5 * ( triW.x + triW.z ) + texture2D( uFlatCol, uxz ).rgb * triW.y;
-  float triH = ( texture2D( uWallNrh, uzy ).b + texture2D( uWallNrh, uxy ).b ) * 0.5 * ( triW.x + triW.z ) + texture2D( uFlatNrh, uxz ).b * triW.y;
+  vec3 triCol = ( textureGrad( uWallCol, uzy, zyX, zyY ).rgb + textureGrad( uWallCol, uxy, xyX, xyY ).rgb ) * 0.5 * ( triW.x + triW.z ) + textureGrad( uFlatCol, uxz, xzX, xzY ).rgb * triW.y;
+  float triH = ( textureGrad( uWallNrh, uzy, zyX, zyY ).b + textureGrad( uWallNrh, uxy, xyX, xyY ).b ) * 0.5 * ( triW.x + triW.z ) + textureGrad( uFlatNrh, uxz, xzX, xzY ).b * triW.y;
   diffuseColor.rgb *= triCol * uTint * 1.3;
   vec3 triNor = triBump( triN, triH * uBump, vWorldPos );
+  // 轉過頭、背對鏡頭的法線拉回來，不然邊緣會亮成一條白線
+  vec3 triEye = normalize( cameraPosition - vWorldPos );
+  triNor = normalize( triNor + triEye * max( 0.0, 0.12 - dot( triNor, triEye ) ) );
+  // 凹縫裡和縫的陡邊照不到天空，不反光（坡度最大 0.6，夾角餘弦約 0.86）
+  float triCavity = smoothstep( 0.1, 0.55, triH ) * smoothstep( 0.86, 0.96, dot( triNor, triN ) );
 `;
 
 /**
@@ -142,7 +152,8 @@ export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, 
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${relieved ? '#define PHOTO_RELIEF\n' : ''}${TRIPLANAR_FRAGMENT}${weather ? WEATHER_FRAGMENT : ''}\nvoid main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${TRIPLANAR_BLEND}${weather ? WEATHER_BLEND : ''}`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( triNor, 0.0 ) ).xyz );');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( triNor, 0.0 ) ).xyz );')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n  reflectedLight.indirectSpecular *= triCavity;\n  reflectedLight.directSpecular *= triCavity;');
   };
   mat.customProgramCacheKey = () => `photo-dual-${wall}-${flat}-${wallSize}-${flatSize}-${relieved ? 'r' : 'n'}${weather ? '-w' : ''}`;
   return mat;

@@ -13,7 +13,7 @@ import { material } from './materials.js';
 /** house_kit 的材質鍵 → 沒有照片材質時退回的程式材質種類（materials.js 的 SURFACES）；
  * pane 是精緻版看得穿的玻璃，glaze 是 -low 版不透明的深色玻璃（後面沒有室內，透明反而會透出牆色） */
 export const HOUSE_KINDS = Object.freeze({
-  wall: 'plaster', ashlar: 'stone', roof: 'tile', timber: 'wood', paint: 'painted', iron: 'painted',
+  wall: 'plaster', ashlar: 'stone', roof: 'tile', timber: 'wood', log: 'bark', paint: 'painted', iron: 'painted',
   pane: 'glass', glaze: 'glass', room: 'smooth', roomlit: 'smooth', cloth: 'smooth', leaf: 'smooth', bloom: 'smooth',
 });
 
@@ -28,6 +28,21 @@ export const HOUSE_LOOKS = Object.freeze({
     // tint 補綠補藍，把飽和的紅拉回曬過的橘褐陶土色；-low 版用同一個材質，顏色一致
     roof: { slot: 'rooftile', size: 24, tint: [2.0, 2.7, 4.6], bump: 1.6 },
     timber: { slot: 'woodplank', size: 26, tint: [1.0, 0.96, 0.9], bump: 1.2 },
+  },
+  // 森林：頂點色是接近中性的淺色加色差，顏色由照片決定
+  trees: {
+    // 圓木與梁柱：風化木板的木紋沿著長度走（三向投影，橫放的圓木紋路也是橫的），偏暖褐
+    timber: { slot: 'woodplank', size: 20, tint: [1.7, 1.36, 1.0], bump: 1.4 },
+    // 圓木與樹屋的圓柱（`log`）：針葉樹皮，鱗片狀沒有方向性、沒有木板接縫，整根連續；woodplank 的板縫貼在圓木上會變成一圈圈橫線
+    log: { slot: 'pinebark', size: 18, tint: [2.8, 2.35, 1.8], bump: 1.6 },
+    // 填縫的泥灰牆心、磨坊二樓的抹灰牆：米灰的顆粒抹灰，帶雨痕與牆腳髒污
+    wall: { slot: 'washstone', size: 30, tint: [0.98, 0.95, 0.9], bump: 0.9, weather: { streak: 0.2, dirt: 0.3, blotch: 0.12, dirtHeight: 7, top: 60 } },
+    // 石砌煙囪、基座：粗石砌牆
+    ashlar: { slot: 'stonewall', size: 24, tint: [1.3, 1.28, 1.2], bump: 1.4 },
+    // 木片瓦：針葉樹皮的鱗片紋理，偏深褐
+    roof: { slot: 'pinebark', size: 12, tint: [1.9, 1.75, 1.7], bump: 1.6 },
+    // 鐵件（鉸鏈、鐵箍、鐵板、螺栓）：鏽鐵板，頂點色用中灰
+    iron: { slot: 'rustmetal', size: 14, tint: [0.62, 0.6, 0.62], bump: 1.0 },
   },
 });
 

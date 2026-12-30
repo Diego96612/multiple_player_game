@@ -9,7 +9,7 @@ export const TAU = Math.PI * 2;
  * oldtile 是天燈山城老街房屋的瓦頂（見 lantern-scape.js），跟 tile 一樣要投影 */
 const CAST = new Set(['plaster', 'brick', 'stone', 'tile', 'oldtile', 'concrete', 'wood', 'rock',
   // house_kit（tools/blender/house_kit.py）做的房子：牆、石作、陶瓦、木頭、油漆木作（百葉、門）、布棚、葉子
-  'wall', 'ashlar', 'roof', 'timber', 'paint', 'cloth', 'leaf']);
+  'wall', 'ashlar', 'roof', 'timber', 'log', 'paint', 'cloth', 'leaf']);
 
 /**
  * 零件收集器：每個零件指定表面材質（plaster、brick、tile、glass、metal、glow……），
