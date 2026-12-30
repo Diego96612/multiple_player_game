@@ -12,6 +12,7 @@ import { CONFIG } from './games/kart/engine.js';
 import * as THREE from '/vendor/three/three.module.js';
 import { sfx, unlockAudio, setSoundEnabled, isSoundEnabled } from './sound.js';
 import { installTheme, pixelate, setIcon } from './pixel.js';
+import { NET_LABELS, cleanQuality } from './net-quality.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -33,6 +34,8 @@ const state = {
   game: null,
   results: null,
   racers: new Set(),
+  net: new Map(), // 玩家 id -> {q, rtt}：手機回報的連線品質
+  lastCtl: new Map(), // 玩家 id -> 最後一次收到操作的時間
 };
 window.__party = state;
 
@@ -40,7 +43,7 @@ const gearScreen = createGearScreen({ root: $('gearList'), THREE, onAct: gearAct
 
 let ws = null;
 let retry = 0;
-let info = { publicUrl: '', lanIps: [] };
+let info = { publicUrl: '', lanIps: [], remote: false };
 let resultsTimer = null;
 
 function send(to, data) {
@@ -61,7 +64,15 @@ function showStatus(text) {
   el.hidden = !text;
 }
 
+/** 區網網址（外網開啟時也列在「掃不到？」裡，同一個 Wi-Fi 的人用這個比較快） */
+function lanBase() {
+  if (!info.lanIps.length) return '';
+  return `http://${info.lanIps[0]}${location.port ? ':' + location.port : ''}`;
+}
+
 function chooseBase() {
+  // 外網開啟時一律用公開網址：通道網址每次啟動都不同，上次手動存的網址不能蓋過它
+  if (info.remote && info.publicUrl) return info.publicUrl;
   const saved = localStorage.getItem('party.joinBase');
   if (saved) return saved;
   if (info.publicUrl) return info.publicUrl;
@@ -75,6 +86,9 @@ function renderJoin() {
   $('qr').src = $('qrMini').src = `/api/qr?text=${encodeURIComponent(url)}`;
   $('joinUrl').textContent = url;
   $('roomCode').textContent = state.code;
+  const lan = info.remote ? lanBase() : '';
+  $('lanRow').hidden = !lan;
+  $('lanUrl').textContent = lan ? `${lan}/play?room=${state.code}` : '';
   $('baseInput').value = state.joinBase;
   let host = '';
   try {
@@ -265,7 +279,7 @@ function renderLobby() {
     li.dataset.id = String(p.id);
     const name = document.createElement('span');
     name.textContent = p.name;
-    li.append(name);
+    li.append(name, netBadge(p.id));
     if (p.id === lead) {
       const tag = document.createElement('span');
       tag.className = 'tag';
@@ -417,6 +431,50 @@ function backToLobby(step = 'join') {
   renderLobby();
 }
 
+// ---------- 連線品質 ----------
+function netBadge(id) {
+  const n = state.net.get(id) || { q: 'wait', rtt: null };
+  const el = document.createElement('span');
+  el.className = 'net';
+  el.dataset.q = n.q;
+  el.setAttribute('role', 'img');
+  const label = NET_LABELS[n.q];
+  el.title = n.rtt != null && n.q !== 'wait' ? `連線品質：${label}（往返 ${n.rtt} 毫秒）` : `連線品質：${label}`;
+  el.setAttribute('aria-label', el.title);
+  el.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+  const b = document.createElement('b');
+  b.textContent = label;
+  el.append(b);
+  return el;
+}
+
+/** 手機每隔幾秒送 ping：馬上回 pong 讓手機算往返時間，並記下手機上次量到的品質 */
+function onPing(id, data) {
+  send(id, { kind: 'pong', n: data.n });
+  const q = cleanQuality(data.q);
+  const rtt = Number.isFinite(data.rtt) ? Math.max(0, Math.min(99_999, Math.round(data.rtt))) : null;
+  const old = state.net.get(id);
+  state.net.set(id, { q, rtt });
+  if (state.phase !== 'lobby') return;
+  // 只換掉那一格的圖示，不重畫整個大廳，也不會一直廣播大廳狀態
+  const li = document.querySelector(`#playerList li[data-id="${id}"]`);
+  const cur = li?.querySelector('.net');
+  if (cur && (old?.q !== q || old?.rtt !== rtt)) cur.replaceWith(netBadge(id));
+}
+
+// 網路抖動時「放開」可能晚到或連線卡住：手機每秒會重送目前狀態，超過這麼久沒收到就當作放開
+const CTL_STALE_MS = 3500;
+setInterval(() => {
+  if (state.phase !== 'race' || !state.game) return;
+  const now = performance.now();
+  for (const [id, at] of state.lastCtl) {
+    if (now - at > CTL_STALE_MS) {
+      state.lastCtl.delete(id);
+      state.game.input(id, { t: 'ctl', s: 0, g: false, b: false, d: false });
+    }
+  }
+}, 500);
+
 // ---------- 網路 ----------
 function onMessage(msg) {
   switch (msg.type) {
@@ -450,6 +508,8 @@ function onMessage(msg) {
     case 'leave': {
       const p = state.players.get(msg.id);
       if (p) p.connected = false;
+      state.net.delete(msg.id);
+      state.lastCtl.delete(msg.id);
       state.game?.playerLeft(msg.id);
       state.ready.delete(msg.id);
       if (state.phase === 'lobby') {
@@ -471,6 +531,10 @@ function onMessage(msg) {
 
 function handleInput(id, data) {
   if (!data || typeof data !== 'object') return;
+  if (data.t === 'ping') {
+    onPing(id, data);
+    return;
+  }
   const isLeader = id === leaderId();
   // 手機連上線時送來上次的搭配
   if (data.t === 'pick') {
@@ -478,6 +542,7 @@ function handleInput(id, data) {
     return;
   }
   if (state.phase === 'race') {
+    if (data.t === 'ctl') state.lastCtl.set(id, performance.now());
     state.game?.input(id, data);
     return;
   }
@@ -562,10 +627,15 @@ async function init() {
     renderJoin();
   });
   try {
-    info = await (await fetch('/api/info')).json();
+    info = { ...info, ...(await (await fetch('/api/info')).json()) };
   } catch {
     // 拿不到就用目前網址
   }
+  // 外網開啟：主畫面一直看得到標示，提醒玩完要執行 stop.bat
+  $('remoteBadge').hidden = !info.remote;
+  $('joinHow').textContent = info.remote
+    ? '外網已開啟：手機用行動網路或任何 Wi-Fi 都能掃，用相機掃一下就能當手把'
+    : '手機和這台電腦要連同一個 Wi-Fi，用相機掃一下就能當手把';
   connect();
   drawThumbnails();
 }

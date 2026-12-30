@@ -13,6 +13,7 @@
     <header class="topbar">
       <div class="brand"><i class="ico" data-ico="kart" style="--s:48px"></i><span class="px" style="--tc:var(--yellow)">派對主機</span></div>
       <ol id="stepBar" class="step-bar" aria-label="步驟"></ol>
+      <p id="remoteBadge" class="remote-badge" role="status" hidden title="遊戲暫時有一個公開網址，拿到網址和房間代碼的人都能加入，玩完請執行 stop.bat"><i class="ico still" data-ico="wifi" style="--s:24px"></i>外網已開啟</p>
       <div class="top-actions">
         <button id="soundBtn" class="ghost" type="button"><i id="soundIcon" class="ico still" data-ico="speaker" style="--s:32px"></i><span id="soundLabel">音效開</span></button>
         <button id="fullBtn" class="ghost" type="button"><i class="ico still" data-ico="expand" style="--s:32px"></i><span>全螢幕</span></button>
@@ -26,11 +27,12 @@
         <img id="qr" alt="加入用 QR Code" width="360" height="360">
       </div>
       <p id="localWarn" class="warn" hidden>注意：目前 QR Code 指向 localhost，手機連不到。請用 start.bat 啟動，或在下方「掃不到？」填入這台電腦的區網 IP</p>
-      <p class="join-steps"><i class="ico" data-ico="wifi" style="--s:32px"></i><i class="ico" data-ico="phone" style="--s:32px"></i>手機和這台電腦要連同一個 Wi-Fi，用相機掃一下就能當手把</p>
+      <p class="join-steps"><i class="ico" data-ico="wifi" style="--s:32px"></i><i class="ico" data-ico="phone" style="--s:32px"></i><span id="joinHow">手機和這台電腦要連同一個 Wi-Fi，用相機掃一下就能當手把</span></p>
       <details class="manual">
         <summary>掃不到？改用網址加入</summary>
         <p>手機瀏覽器輸入：<strong id="joinUrl"></strong></p>
         <p>房間代碼：<strong id="roomCode" class="code"></strong></p>
+        <p id="lanRow" hidden>同一個 Wi-Fi 用這個比較快：<strong id="lanUrl"></strong></p>
         <label class="url-fix">QR Code 網址不對？改成：
           <input id="baseInput" placeholder="http://192.168.x.x:3000" spellcheck="false">
           <button id="baseApply" type="button">套用</button>

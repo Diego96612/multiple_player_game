@@ -6,6 +6,7 @@ import { STEP_NAMES } from './flow.js';
 import { CLASSES, DEFAULT_LOADOUT, SLOTS, SLOT_NAMES, cleanClass, cleanLoadout, effectText, optionsOf } from './games/kart/loadout.js';
 import { LAST_PAGE } from './gear.js';
 import { installTheme, setIcon } from './pixel.js';
+import { netQuality, NET_LABELS, PING_EVERY_MS } from './net-quality.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -76,6 +77,8 @@ const state = {
   keys: { left: false, right: false, gas: false, brake: false, drift: false },
   lastSent: '',
   stopped: false,
+  // 連線品質：每隔幾秒量一次 手機 → 伺服器 → 主畫面 → 伺服器 → 手機 的往返時間
+  net: { rtt: null, quality: 'wait', seq: 0, sentAt: new Map(), missed: 0 },
 };
 window.__pad = state;
 
@@ -205,6 +208,11 @@ function setupJoin() {
       $('joinError').textContent = '請輸入房間代碼';
       return;
     }
+    // 區網是 4 碼，外網開啟時是 6 碼；長度不對就先提醒，不要白白用掉錯誤次數
+    if (code.length !== 4 && code.length !== 6) {
+      $('joinError').textContent = '房間代碼是 4 或 6 個英文字母，請看主畫面';
+      return;
+    }
     state.name = name;
     state.code = code;
     store.set('party.name', name);
@@ -236,7 +244,9 @@ function setupJoin() {
 async function guessRoom() {
   if (state.code) return;
   try {
-    const rooms = await (await fetch('/api/rooms')).json();
+    const r = await fetch('/api/rooms');
+    if (!r.ok) return; // 外網不提供房間清單，一定要有代碼
+    const rooms = await r.json();
     if (rooms.length === 1) {
       state.code = rooms[0].code;
       $('codeInput').value = state.code;
@@ -599,6 +609,9 @@ function onGameMessage(d) {
     case 'buzz':
       buzz(d.ms);
       break;
+    case 'pong':
+      onPong(d);
+      break;
     case 'spectate':
       message('eye', '比賽進行中', '看大螢幕觀戰，下一場就能上場！');
       break;
@@ -615,6 +628,67 @@ function onGameMessage(d) {
       break;
   }
 }
+
+function joinErrorText(msg) {
+  switch (msg.code) {
+    case 'NO_ROOM':
+      return '找不到這個房間，請重新掃描主畫面的 QR Code，或確認房間代碼';
+    case 'ROOM_FULL':
+      return '房間已滿';
+    case 'LOCKED': {
+      const min = Math.max(1, Math.ceil((Number(msg.retryAfter) || 600) / 60));
+      return `房間代碼錯太多次，請 ${min} 分鐘後再試，或直接掃主畫面的 QR Code`;
+    }
+    case 'BUSY':
+      return '目前連線的人太多，請稍後再試';
+    default:
+      return '無法加入';
+  }
+}
+
+// ---------- 連線品質 ----------
+function renderNet() {
+  const { quality, rtt } = state.net;
+  for (const el of document.querySelectorAll('.net[data-mine]')) {
+    el.dataset.q = quality;
+    const label = NET_LABELS[quality];
+    el.title = rtt != null && quality !== 'wait' ? `連線品質：${label}（往返 ${rtt} 毫秒）` : `連線品質：${label}`;
+    el.setAttribute('aria-label', el.title);
+    el.querySelector('b').textContent = label;
+  }
+}
+
+function ping() {
+  const n = state.net;
+  if (!ws || ws.readyState !== WebSocket.OPEN || !state.me) return;
+  // 上一次的還沒回來就算漏掉一次，連續漏掉代表網路很差或主畫面卡住
+  if (n.sentAt.size) {
+    n.missed++;
+    n.sentAt.clear();
+  }
+  n.seq++;
+  n.sentAt.set(n.seq, performance.now());
+  // 順便把自己量到的結果告訴主畫面，主畫面的玩家名單會顯示
+  sendRaw({ t: 'ping', n: n.seq, rtt: n.rtt, q: n.quality });
+  const q = netQuality(n.rtt, n.missed);
+  if (q !== n.quality) {
+    n.quality = q;
+    renderNet();
+  }
+}
+
+function onPong(d) {
+  const n = state.net;
+  const at = n.sentAt.get(d.n);
+  if (at == null) return;
+  n.sentAt.delete(d.n);
+  n.missed = 0;
+  n.rtt = Math.round(performance.now() - at);
+  n.quality = netQuality(n.rtt, 0);
+  renderNet();
+}
+
+setInterval(ping, PING_EVERY_MS);
 
 function connect() {
   if (ws) {
@@ -641,6 +715,10 @@ function connect() {
         $('meName').textContent = msg.player.name;
         overlay(msg.screenOnline ? '' : '主畫面離線中，等它回來…');
         sendLoadout();
+        // 斷線重連後馬上送一次目前按鍵狀態（主畫面在斷線時把這台車的操作歸零了）
+        state.lastSent = '';
+        if (state.view === 'pad') sendControls(true);
+        ping();
         if (state.view === 'join') message('hourglass', '已加入！', '等待主畫面…');
         break;
       case 'msg':
@@ -656,7 +734,7 @@ function connect() {
         tab.room = '';
         showJoin();
         $('codeRow').hidden = false;
-        $('joinError').textContent = msg.code === 'NO_ROOM' ? '找不到這個房間，請重新掃描主畫面的 QR Code' : msg.code === 'ROOM_FULL' ? '房間已滿' : '無法加入';
+        $('joinError').textContent = joinErrorText(msg);
         break;
       case 'room-closed':
         state.stopped = true;
@@ -674,6 +752,9 @@ function connect() {
     }
   };
   ws.onclose = () => {
+    state.net.sentAt.clear();
+    state.net.quality = 'bad';
+    renderNet();
     if (state.stopped) {
       state.stopped = false;
       return;
@@ -684,7 +765,17 @@ function connect() {
   };
 }
 
+// 切到別的 App、來電、鎖螢幕時手指離開了也收不到放開的事件：當作全部放開
+function releaseAll() {
+  if (!pointers.size) return;
+  pointers.clear();
+  refreshKeys();
+}
+window.addEventListener('blur', releaseAll);
+window.addEventListener('pagehide', releaseAll);
+
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') releaseAll();
   if (document.visibilityState === 'visible') {
     keepAwake();
     if (state.me && ws && ws.readyState > 1) connect();

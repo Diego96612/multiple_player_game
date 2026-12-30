@@ -36,15 +36,19 @@ export async function startRace(screen, phones) {
   await screen.waitForFunction(() => window.__party.phase === 'race');
 }
 
-/** 每個測試檔開自己的伺服器（隨機埠）和瀏覽器，可以同時跑 */
-export function setupParty() {
-  const party = { base: '', browser: null, errors: [] };
+/**
+ * 每個測試檔開自己的伺服器（隨機埠）和瀏覽器，可以同時跑
+ * @param {object} [appOpts] 額外的 createApp 設定（例如 tunnelPort: 0 開外網）
+ */
+export function setupParty(appOpts = {}) {
+  const party = { base: '', tunnelBase: '', browser: null, errors: [] };
   let app;
 
   before(async () => {
-    app = createApp({ port: 0, host: '127.0.0.1', screenGraceMs: 2000 });
+    app = createApp({ port: 0, host: '127.0.0.1', screenGraceMs: 2000, ...appOpts });
     const port = await app.start();
     party.base = `http://127.0.0.1:${port}`;
+    if (app.tunnelPort()) party.tunnelBase = `http://127.0.0.1:${app.tunnelPort()}`;
     party.browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL });
   });
 
@@ -63,8 +67,8 @@ export function setupParty() {
     return page;
   };
 
-  party.openPhone = async (url, name, device = 'Pixel 7', setup) => {
-    const ctx = await party.browser.newContext({ ...devices[device] });
+  party.openPhone = async (url, name, device = 'Pixel 7', setup, ctxOpts = {}) => {
+    const ctx = await party.browser.newContext({ ...devices[device], ...ctxOpts });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => party.errors.push(`${name}: ${e.message}`));
     await setup?.(page);

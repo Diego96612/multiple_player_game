@@ -6,9 +6,25 @@ services:
     ports:
       - "${PORT:-3000}:3000"
     environment:
-      # 手機掃 QR Code 要連的網址，例如 http://192.168.1.20:3000（start 腳本會自動填）
+      # 手機掃 QR Code 要連的網址，例如 http://192.168.1.20:3000（start 腳本會自動填；外網開啟時是通道的公開網址）
       - PUBLIC_URL=${PUBLIC_URL:-}
       - HOST_IP=${HOST_IP:-}
       # 0 代表不限人數
       - MAX_PLAYERS=${MAX_PLAYERS:-0}
+      # 外網：REMOTE=1 才開通道用的 3001 連接埠（start 腳本拿到公開網址才會設），預設關閉
+      - REMOTE=${REMOTE:-}
+      - TUNNEL_PORT=3001
+    # 3001 只在 compose 的內部網路給通道用，故意不寫在 ports，電腦外面連不到
     restart: unless-stopped
+
+  # 外網通道（Cloudflare Quick Tunnel，免帳號）。放在 remote 設定檔裡，沒有加 --profile remote 就不會啟動
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    container_name: multiple-player-game-tunnel
+    profiles: ["remote"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:20241", "--url", "http://multiple-player-game:3001"]
+    ports:
+      # 只給這台電腦的 start 腳本讀公開網址（/quicktunnel），不對外
+      - "127.0.0.1:${TUNNEL_METRICS_PORT:-20241}:20241"
+    # 不自動重開：重開機後不會自己又打開公開網址
+    restart: "no"

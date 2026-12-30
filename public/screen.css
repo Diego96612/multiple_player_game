@@ -22,6 +22,8 @@ button.ghost { --frame: var(--nine-btn-s); }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 36px; }
 .brand .px { font-size: 36px; }
 .top-actions { display: flex; gap: calc(var(--dot) * 3); }
+/* 外網開啟的標示：一直留在上方，玩完記得關 */
+.remote-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 12px; font-size: 18px; font-weight: 900; color: var(--ink); background: var(--orange); outline: var(--dot) solid var(--ink); box-shadow: var(--dot) var(--dot) 0 var(--shadow); white-space: nowrap; }
 
 /* 步驟列：做完的打勾，目前的亮起來 */
 .step-bar { list-style: none; display: flex; gap: calc(var(--dot) * 2); margin: 0; padding: 0; }
@@ -193,6 +195,12 @@ h2 .px { font-size: 28px; }
   animation: px-pop 0.24s steps(3) both;
 }
 .player-list li::before { content: ""; width: calc(var(--dot) * 3); align-self: stretch; background: var(--c); margin: -2px 0; flex: none; }
+.player-list li .net { margin-left: auto; }
+/* 名單裡只放三格訊號（格數就看得出好壞），文字放在滑鼠提示，名字才不會被擠到換行 */
+.player-list li .net b { display: none; }
+.player-list li .net { gap: 1px; }
+.player-list li .net i { width: 3px; }
+.player-list li .net + .tag { margin-left: -4px; }
 .player-list li .tag { margin-left: auto; font-size: 14px; color: var(--ink); background: var(--yellow); padding: 1px 6px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 .label { display: block; color: var(--mist); font-size: 15px; margin-bottom: 6px; }

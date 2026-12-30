@@ -69,6 +69,10 @@ input {
 }
 .me-dot { width: 30px; height: 30px; background: var(--me); outline: var(--dot) solid var(--ink); flex: none; }
 .me-name { font-size: 28px; font-weight: 900; min-width: 0; overflow-wrap: anywhere; }
+/* 大廳的連線品質放在名片下面，不跟名字搶位置 */
+.lobby-net { margin-top: 10px; font-size: 15px; }
+.lobby-net::before { content: "連線品質"; margin-right: 8px; color: var(--mist); font-weight: 700; }
+#lobbyView.choosing .lobby-net { display: none; }
 .me-card .ghost { padding: 6px 10px; font-size: 16px; white-space: nowrap; min-height: 44px; }
 .lobby-text { font-size: 20px; color: var(--mist); }
 .tip { color: var(--mist); font-size: 15px; }
@@ -227,6 +231,17 @@ input {
 .pad-top::before { content: ""; align-self: stretch; width: calc(var(--dot) * 2); background: var(--me); margin: -2px 0; flex: none; }
 .rank { --tc: var(--me); font-size: 24px; white-space: nowrap; }
 .lap { --tc: var(--white); font-size: 20px; white-space: nowrap; }
+.pad-top .net { margin-left: auto; }
+/* 直拿的小手機頂列很擠：只放三格訊號（格數就看得出好壞），橫拿或寬螢幕才加文字 */
+.pad-top .net b { display: none; }
+.pad-top .net { gap: 1px; margin-right: -4px; }
+.pad-top .net i { width: 3px; }
+@media (min-width: 560px) {
+  .pad-top .net { gap: 2px; margin-right: 0; }
+  .pad-top .net i { width: 5px; }
+  .pad-top .net b { display: inline; }
+}
+.pad-top .net ~ .toggle { margin-left: 0; }
 .toggle { white-space: nowrap; margin-left: auto; padding: 4px 10px; font-size: 14px; min-height: 40px; }
 .toggle[aria-pressed="true"] { --frame: var(--nine-primary-s); color: var(--ink); }
 

@@ -138,3 +138,17 @@ button.ghost { color: var(--white); }
   .ico { animation: none; }
   * { animation-duration: 0s !important; }
 }
+
+/* ---------- 連線品質：三格訊號，格數與顏色一起表示（好 3 格、普通 2 格、差 1 格），不只靠顏色分辨 ---------- */
+.net { display: inline-flex; align-items: flex-end; gap: 2px; flex: none; font-size: 13px; font-weight: 800; color: var(--mist); white-space: nowrap; line-height: 1; }
+.net i { width: 5px; background: var(--steel); outline: 1px solid var(--ink); }
+.net i:nth-child(1) { height: 6px; }
+.net i:nth-child(2) { height: 10px; }
+.net i:nth-child(3) { height: 14px; }
+.net b { margin-left: 4px; font-weight: 800; }
+.net[data-q="good"] i { background: var(--mint); }
+.net[data-q="good"] b { color: var(--mint); }
+.net[data-q="ok"] i:nth-child(-n+2) { background: var(--yellow); }
+.net[data-q="ok"] b { color: var(--yellow); }
+.net[data-q="bad"] i:nth-child(1) { background: var(--coral); }
+.net[data-q="bad"] b { color: var(--coral); }

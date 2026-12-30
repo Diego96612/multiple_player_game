@@ -2,3 +2,8 @@ node_modules/
 coverage/
 .env
 __pycache__/
+# 暫存檔與記錄（外網通道的網址每次都不同，只會出現在終端機與記錄裡，不可以進 repo）
+*.log
+*.tmp
+tmp/
+.cloudflared/
