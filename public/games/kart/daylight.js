@@ -194,6 +194,11 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high', focu
       last = time;
       apply(time - start);
     },
+    /** 下一次 update 立刻重算影子的取景（頒獎畫面換到頒獎台時用，天色不變） */
+    refresh() {
+      shadowAt = -Infinity;
+      shadowDir = null;
+    },
     /** 直接跳到開賽後第幾秒（截圖、測試用） */
     seek(seconds) {
       start = last - seconds;

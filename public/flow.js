@@ -18,3 +18,17 @@ export function moveStep(now, dir, from = now) {
 export function allReady(players, ready) {
   return players.length > 0 && players.every((p) => ready.has(p.id));
 }
+
+/**
+ * 隊長手機送來 { t: 'next' } 時要做什麼：頒獎中是略過；名次表時是再來一場。
+ * 「略過」按鈕會帶 at: 'podium'：頒獎剛好播完那一瞬間才按到的話，名次表收到這個標記就忽略，不會被當成再來一場
+ * @param {string} phase 主畫面目前的階段
+ * @param {{t?:string, at?:string}} data
+ * @returns {'skip'|'again'|null}
+ */
+export function leaderNext(phase, data) {
+  if (!data || data.t !== 'next') return null;
+  if (phase === 'podium') return 'skip';
+  if (phase === 'results' && data.at !== 'podium') return 'again';
+  return null;
+}

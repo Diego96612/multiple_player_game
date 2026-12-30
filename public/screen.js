@@ -6,7 +6,7 @@ import { chooseViewMode } from './games/kart/net.js';
 import { CLASSES, cleanClass, cleanLoadout } from './games/kart/loadout.js';
 import { applyGear } from './gear.js';
 import { createGearScreen } from './gear-screen.js';
-import { STEPS, STEP_NAMES, allReady, moveStep } from './flow.js';
+import { STEPS, STEP_NAMES, allReady, leaderNext, moveStep } from './flow.js';
 import { itemCards } from './games/kart/items.js';
 import { CONFIG } from './games/kart/engine.js';
 import * as THREE from '/vendor/three/three.module.js';
@@ -20,7 +20,7 @@ const simSpeed = Math.max(1, Math.min(20, Number(params.get('simSpeed')) || 1));
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
 
 const state = {
-  phase: 'connecting', // lobby | race | results
+  phase: 'connecting', // lobby | race | podium（頒獎） | results
   step: 'join', // 大廳裡的步驟，見 flow.js
   ready: new Set(), // 挑好角色和配備的玩家 id
   code: '',
@@ -349,7 +349,7 @@ function broadcastLobby() {
 function setPhase(phase) {
   state.phase = phase;
   $('lobby').hidden = phase !== 'lobby';
-  $('raceView').hidden = phase !== 'race' && phase !== 'results';
+  $('raceView').hidden = phase !== 'race' && phase !== 'podium' && phase !== 'results';
   $('resultsView').hidden = phase !== 'results';
 }
 
@@ -372,8 +372,28 @@ function startRace() {
     settings: { ...state.settings },
     send,
     simSpeed,
+    onPodium: showPodium,
     onEnd: showResults,
   });
+}
+
+/** 頒獎開始：手機顯示自己的名次，隊長手機多一個「略過」；名次表的倒數等頒獎完才開始 */
+function showPodium(res) {
+  state.results = res;
+  setPhase('podium');
+  for (const r of res) sendPodium(r.id);
+  const lead = leaderId();
+  if (lead != null) send(lead, { kind: 'podium-leader' });
+}
+
+function sendPodium(id) {
+  const r = state.results?.find((x) => x.id === id);
+  if (r && state.racers.has(id)) send(id, { kind: 'podium', place: r.place, total: state.results.length, finished: r.finished });
+}
+
+/** 略過頒獎（隊長手機、主畫面的 Enter 或空白鍵）：頒獎結束後直接出名次表 */
+function skipPodium() {
+  if (state.phase === 'podium') state.game?.skip();
 }
 
 function showResults(res) {
@@ -515,6 +535,10 @@ function onMessage(msg) {
       if (state.phase === 'lobby') {
         renderLobby();
         setTimeout(startIfReady, 5000); // 走掉的是最後一個還沒好的人：等 5 秒讓他重連，沒回來就開賽
+      } else if (state.phase === 'podium' || state.phase === 'results') {
+        // 隊長走了：新的隊長手機拿到「略過」或「再來一場」
+        const lead = leaderId();
+        if (lead != null) send(lead, { kind: state.phase === 'podium' ? 'podium-leader' : 'results-leader' });
       }
       break;
     }
@@ -554,8 +578,11 @@ function handleInput(id, data) {
     if (data.t === 'start') startRace();
     else if (data.t === 'step') goStep(moveStep(state.step, data.dir, data.from));
     else if (data.t === 'set') updateSettings(data);
-  } else if (state.phase === 'results' && isLeader && data.t === 'next') {
-    playAgain();
+  } else if (isLeader && data.t === 'next') {
+    // 頒獎中是略過，到了名次表才是再來一場；帶著頒獎標記的略過晚到名次表時忽略（見 flow.js 的 leaderNext）
+    const act = leaderNext(state.phase, data);
+    if (act === 'skip') skipPodium();
+    else if (act === 'again') playAgain();
   }
 }
 
@@ -616,8 +643,13 @@ async function init() {
   });
   document.addEventListener('pointerdown', unlockAudio, { once: true });
   // 主畫面按 Esc 可以中止比賽回到大廳
+  // 頒獎中按 Enter 或空白鍵略過
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (state.phase === 'race' || state.phase === 'results')) backToLobby();
+    if (e.key === 'Escape' && (state.phase === 'race' || state.phase === 'podium' || state.phase === 'results')) backToLobby();
+    else if ((e.key === 'Enter' || e.key === ' ') && state.phase === 'podium') {
+      e.preventDefault();
+      skipPodium();
+    }
   });
   $('baseApply').addEventListener('click', () => {
     const v = $('baseInput').value.trim().replace(/\/+$/, '');

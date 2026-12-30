@@ -12,7 +12,7 @@
 2. 手機連**同一個 Wi-Fi**，用相機掃主畫面上的大 QR Code（不在同一個 Wi-Fi、想用行動網路的話，啟動時選「開外網」，見下面「手機用行動網路加入」）
 3. 輸入這次要用的名字，按「加入」。每次掃碼都會先問，欄位裡是上次的名字，不想改就直接按加入；進大廳後也可以按「✏️ 改名字」
 4. 人到齊後，照著步驟一步一步選（見下表），全部的人按「準備好」就自動開賽
-5. 比完 20 秒後自動回到選速度，或隊長按「再來一場」馬上開始
+5. 比完先播約 11 秒的 3D 頒獎（前三名站上頒獎台、鏡頭分四段運鏡、彩帶落下），隊長手機按「略過」或主畫面按 Enter／空白鍵可以跳過；接著出名次表，20 秒後自動回到選速度，或隊長按「再來一場」馬上開始
 
 | 步驟 | 誰來選 | 選什麼 |
 |------|--------|--------|
@@ -247,12 +247,25 @@
 
 如果跑不順，會依序自動降級：先關濕路面反射，再減少光束和雲的計算，最後降低解析度。順了會一級一級升回來。手機只會調解析度。
 
+### 頒獎畫面
+
+比賽結束後，主畫面在**當場的地圖**上（同一個場景、同樣的天光與後製）播一段約 11 秒的頒獎，播完自動換成名次表：
+
+- **頒獎台**：Blender 做的三階台座（一、二、三階高低不同，數字是 `lettering.py` 的筆畫立體字）、鋁擠型角柱與螺絲、止滑橡膠台面、燈條、方管桁架拱門與舞台燈、背板、彩帶砲、地面圓台和獎盃，全部原創（`tools/blender/podium.py` → `models/podium.bin`，精緻版約 24,000 面，低畫質用的 `-low` 約 3,900 面）
+- **位置**：每張地圖指定一塊看得到招牌景色的平地（`podium.js` 的 `PODIUM_SITES`），不壓路、不撞房子和樹；頒獎台周圍和鏡頭前面的矮草叢頒獎時會先藏起來
+- **人偶**：前三名站在對應的台上（電腦車也算，不足三人只站有人的位置，未完賽的不上台），用自己的角色，頭上有名牌（名次、名字、自己的顏色）。人偶本來是坐姿，腿和身體是同一個零件，頒獎時把腿的頂點依腳踝、膝蓋、髖部的角度直接烘成站姿（被外袍蓋住的褲子先往內縮一點，才不會穿出來）；頭會微微轉向鏡頭。動作用現有的歡呼等動作、三個人錯開，冠軍右手一直高舉獎盃、左手揮、還會跳
+- **運鏡**：(a) 高處遠景帶進場地 → (b) 由低往高推近第三名、再帶到第二名 → (c) 繞到冠軍正面特寫（臉在畫面中央，停 1.7 秒）→ (d) 拉遠拍全景、彩帶砲發射。位置、注視點、視角都是同一條保單調的三次曲線（速度連續、不會衝過頭），鏡頭的上方永遠朝上；只有一、兩人時改推有人的台，不拍空位
+- **彩帶與燈**：InstancedMesh 的小紙片（金銀銅加白）從兩支彩帶砲噴出、再從上方翻轉飄落；舞台燈的光束左右掃、冠軍特寫與彩帶時變亮。低畫質用 `-low` 頒獎台、彩帶減量，運鏡照樣有
+- **音效**：`sound.js` 合成的原創勝利小樂段與彩帶砲的「啵」
+- **流程**：頒獎時名次表的秒數不倒數；手機顯示自己的名次，隊長手機有「略過」（送 `{ t: 'next', at: 'podium' }`；頒獎中是略過，名次表收到帶這個標記的會忽略，不會被當成再來一場）；Esc 照舊回大廳。沒有人完賽、車子模型沒載好（2D 備援）、WebGL 開不起來時直接出名次表。全場畫面模式（5 人以上）頒獎時才建 3D 場景。頒獎結束會把頒獎台、人偶幾何、材質與彩帶全部釋放
+- 看圖：`node tools/shot-podium.mjs out.png bay 0.5,2.5,4,6,7.5,10.5 3 high`（地圖、秒數、人數 1～3、畫質），把各時間點拍成一張拼圖，有後製與字幕
+
 ### 其他功能
 
 - 比賽中途才加入的人會先觀戰，下一場自動上場
 - 手機鎖屏、重新整理、斷線都會自動重連，拿回同一台車
 - 主畫面重新整理也會保留同一個房間，大家不用重掃
-- 主畫面按 `Esc` 可以中止比賽回到大廳
+- 主畫面按 `Esc` 可以中止比賽（或頒獎、名次表）回到大廳；頒獎時按 Enter 或空白鍵略過
 - 人太少可以加 1～8 台電腦玩家一起跑
 
 ## 安裝與啟動
@@ -403,6 +416,7 @@ npm start
   - `render.js`：俯視全場畫面（手機畫面模式時電視顯示這個）
   - `hud.js`：分割畫面上的 2D 資訊層（像素風）：名次、圈數、道具、金幣、倒數、速度表、小地圖
   - `scene3d.js`：第三人稱 3D 場景：用 Three.js 把同一套 2D 物理畫成立體畫面，跟車鏡頭，自動降級
+  - `podium.js`：頒獎畫面：上台名單、每張地圖的頒獎台位置、運鏡路徑（純函式，給時間回傳鏡頭位置、注視點、視角）、人偶站姿、彩帶與燈、頒獎時的字幕
   - `looks.js`：畫質等級（high／mid／low）與每種地圖的天色光線
   - `daylight.js`：比賽中的光影變化：太陽（或月亮）沿弧線慢慢移動，天色、霧、影子跟著變化
   - `post.js`：後製管線（電視 high／mid 用）：HDR、MSAA、SSR（只有 high）、雲影、God rays、泛光、速度感、ACES 輸出
@@ -421,6 +435,7 @@ npm start
   - `models/pilots.bin`：師徒四人的人偶，由 `tools/blender/pilots.py` 建好（`node tools/blender/forge.js --scene=pilots` 重建，`PILOTS=pig` 只重建一個角色），零件分開並有樞紐點，動作寫在 `kart-models.js` 的 `PILOT_ACTIONS`
   - `item-models.js`：道具的 3D 造型，全部來自 `models/items.bin`（Blender 建的精細版與手機版 `-low`）；載不到模型時，比賽裡改畫 `item-art/` 的圖，比賽照常進行
   - `models/items.bin`：六種道具、能量晶片和道具箱的模型，由 `tools/blender/items.py` 建好（`node tools/blender/forge.js --scene=items` 重建）
+  - `models/podium.bin`：頒獎台與獎盃（精緻版與 `-low`），由 `tools/blender/podium.py` 建好（`node tools/blender/forge.js --scene=podium` 重建）
   - `item-art/`：說明頁用的道具圖，透明底 512×512 的 PNG，由 `tools/shot-items.mjs --art` 產生
   - `tools/blender/items.py`：道具的 Blender 建模腳本，外形一律原創，用放樣與掃掠曲面做
   - `tools/shot-items.mjs`：道具模型截圖，`node tools/shot-items.mjs out.png [零件,零件] [high|low]` 每個零件一格，`--art` 產生說明頁的圖
@@ -470,9 +485,9 @@ npm start
 | 伺服器 → 手機 | `joined`、`msg`、`screen`（主畫面上下線）、`room-closed`、`error` |
 | 手機 → 伺服器 | 任意 JSON（最多 4KB），原封不動轉給主畫面；從外網進來的另有每秒則數上限 |
 
-手機送給主畫面的指令（`t`）：`step`（上一步／下一步）、`set`（隊長改設定）、`pick`（連上線時送上次的搭配）、`gear`（選角色配備的按鍵：`prev`、`next`、`ok`、`back`、`random`、`reuse`、`edit`）、`start`、`next`（再來一場）、`ctl`、`item`、`ping`（每 3 秒一次，附上手機量到的往返時間與品質，主畫面回 `pong`）。
+手機送給主畫面的指令（`t`）：`step`（上一步／下一步）、`set`（隊長改設定）、`pick`（連上線時送上次的搭配）、`gear`（選角色配備的按鍵：`prev`、`next`、`ok`、`back`、`random`、`reuse`、`edit`）、`start`、`next`（頒獎中是略過、名次表時是再來一場；略過帶 `at: 'podium'`，晚到名次表時忽略）、`ctl`、`item`、`ping`（每 3 秒一次，附上手機量到的往返時間與品質，主畫面回 `pong`）。
 
-遊戲訊息（`data.kind`）：`lobby`（含目前步驟）、`race-start`（含賽道、速度等級、畫面模式、所有車的角色與配備）、`race`（個人名次、道具、能量晶片）、`snap`（全場快照）、`count`、`go`、`buzz`、`results`、`pong`。
+遊戲訊息（`data.kind`）：`lobby`（含目前步驟）、`race-start`（含賽道、速度等級、畫面模式、所有車的角色與配備）、`race`（個人名次、道具、能量晶片）、`snap`（全場快照）、`count`、`go`、`buzz`、`podium`（頒獎中，含自己的名次）、`podium-leader`（隊長手機顯示「略過」）、`results`、`results-leader`、`pong`。
 
 ### 加新遊戲
 
@@ -494,19 +509,20 @@ node tests/tools/balance.mjs  # 配備平衡檢查（抽樣，加 --all 跑全�
 
 測試檔都在 `tests/` 底下：
 
-- **單元**（`tests/unit/`，22 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`gear`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`photo-materials`、`pixel`、`post`、`rooms`、`scene3d`、`scenery`、`scenery-models`、`streets`、`terrain`
+- **單元**（`tests/unit/`，33 個）：`app-helpers`、`blender-dump`、`buildings`、`engine`、`flow`、`foliage`、`forest-cabins`（森林地標在路邊、不擋路）、`gear`、`hdri`、`house-materials`、`kart-fx`、`kart-models`、`loadout`、`materials`、`net`、`particles`、`phone-tone`（手機房子底色、天空淡入）、`photo-materials`、`pixel`、`podium`（頒獎：名次對應站位、運鏡連續、鏡頭不穿模、冠軍特寫、站姿、資源釋放）、`podium-sites`（五張地圖的頒獎台場地與鏡頭路徑）、`post`、`road-surface`、`rooms`、`scene3d`、`scenery`、`scenery-models`、`start-script`、`streets`、`terrain`、`valley-houses`
 - **單元**另外有 `remote`（外網的限流、鎖定、連線數、來源判斷、Origin、允許的路徑、連線品質）、`assets`（ETag 與壓縮方式）、`start-script`（Windows 啟動腳本的外網流程、PowerShell 5.1 語法與編碼）
 - **功能**（`tests/functional/`）：`server`，真的啟動伺服器，測房間、連線、心跳與人數上限；`remote`，兩個連接埠的權限差異、6 碼代碼、錯誤次數鎖定與解鎖、連線數與頻率限制、正常操作不被擋、壓縮與 304、慢速連線；`start-sh`，用假的 docker 與假的 metrics 跑 `start.sh`：預設不開、拿到網址才開、拿不到就退回區網；`hostile-input`，兩個連接埠送畸形網址（`//`、`http://[` 等一律回 400）、奇怪的查詢字串、標頭、cookie、非 JSON 或不是物件的訊息、二進位、很深的 JSON、超過大小上限、壞掉的 WebSocket 框，確認程式不會結束、之後照常服務
 - **端對端**（`tests/e2e/`）：
   - `effects`：電視全特效的著色器，霓虹用高畫質（退回程式貼圖）、峽谷用中等畫質（載入照片材質），檢查編得過、畫得出來
   - `gear`：電腦上選角色和配備、手機遙控、手把畫面
   - `party`：掃碼加入、改名、斷線重連、中途觀戰、Esc 中止、有人離開
+  - `podium`：頒獎 → 隊長手機略過 → 名次表 → 再來一場；不略過也會自己播完；主畫面 Enter 略過、Esc 回大廳
   - `views`：電視分割與手機 3D 畫面
   - `remote`：外網開啟時手機從通道連接埠加入、主畫面「外網已開啟」標示、開賽、連線品質、放開按鍵的訊息掉了、斷線重連
   - `helpers.js` 是共用的開伺服器和開瀏覽器工具，不是測試
 - **工具**（`tests/tools/`）：`balance.mjs`，配備平衡檢查，不在 `npm test` 裡
 
-目前結果：單元 384 項、功能 35 項、端對端 26 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
+目前結果：單元 405 項、功能 35 項、端對端 28 項全數通過。伺服器與遊戲邏輯的程式碼覆蓋率約 97%（行數，單元與功能測試）；只在瀏覽器裡跑的繪圖檔（`render.js`、`phone-view.js`、`gear-view.js`）由端對端測試涵蓋。
 
 ## 已知限制
 

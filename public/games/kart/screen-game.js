@@ -11,6 +11,7 @@ import { loadForged } from './forged.js';
 import { loadSceneryModels } from './scenery-models.js';
 import { loadPhotoTextures } from './photo-materials.js';
 import { loadHdri } from './hdri.js';
+import { createPodium, drawPodiumHud, podiumLineup, PODIUM_TIME } from './podium.js';
 import { sfx } from '../../sound.js';
 
 // 鑄造的車身模型在大廳時就先下載（精細＋手機版），開賽時 buildKart 才能同步建車；失敗就記下原因
@@ -40,10 +41,11 @@ export function makeBots(count, startId = 10000) {
  * @param {Array<{id:number,name:string,color:string}>} o.players
  * @param {{trackId:string, laps:number, bots:number, cc?:50|150|300, view?:'auto'|'split'|'phone'}} o.settings
  * @param {(to:number|'all', data:object)=>void} o.send
- * @param {(res:Array<object>)=>void} o.onEnd
- * @param {number} [o.simSpeed] 測試用：每一幀跑幾倍
+ * @param {(res:Array<object>)=>void} o.onEnd 名次表（頒獎播完或略過之後；沒有頒獎就是比賽結束 2.5 秒後）
+ * @param {(res:Array<object>, lineup:Array<object>)=>void} [o.onPodium] 開始播頒獎時呼叫；沒給就不播頒獎
+ * @param {number} [o.simSpeed] 測試用：每一幀跑幾倍（頒獎也跟著加速）
  */
-export function startKartRace({ canvas, canvas3d, THREE, players, settings, send, onEnd, simSpeed = 1 }) {
+export function startKartRace({ canvas, canvas3d, THREE, players, settings, send, onEnd, onPodium, simSpeed = 1 }) {
   const track = getTrack(settings.trackId);
   const all = [...players.map((p) => ({ ...p, loadout: cleanLoadout(p.loadout) })), ...makeBots(settings.bots || 0)];
   const race = createRace({ track, players: all, laps: settings.laps, cc: settings.cc });
@@ -78,19 +80,23 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
   // 解析度上限要知道畫質，所以提到這裡宣告；不是分割畫面時用不到
   let quality = 'low';
   const lens = cameraFor(race.cc);
-  if (mode === 'split') {
+  /** 建 3D 畫面（分割畫面開賽時；全場畫面要播頒獎時才建）；WebGL 開不起來會丟出錯誤 */
+  function setup3d(q) {
     canvas3d.hidden = false;
     // 反鋸齒在後製的 HDR 畫面裡用 MSAA 做，畫布本身不用再開
     renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: false, powerPreference: 'high-performance' });
     renderer.setScissorTest(true);
     // 沒有顯示卡的電腦用手機那套精簡畫質，才跑得動
-    quality = isSoftwareRenderer(renderer) ? 'low' : humanOrder.length > 2 ? 'mid' : 'high';
+    quality = isSoftwareRenderer(renderer) ? 'low' : q;
     // 陰影的種類依畫質決定，所以要先知道 quality
     setupRenderer(THREE, renderer, track, quality);
     world = createKartScene(THREE, { track, players: all, quality });
     // HDRI 天空與環境光：載不到就回傳 false，場景維持原本程式算的天空
     world.setupHdri(renderer);
     post = createPost(THREE, renderer, { quality, track, scene: world.scene, sky: world.sky });
+  }
+  if (mode === 'split') {
+    setup3d(humanOrder.length > 2 ? 'mid' : 'high');
     const slotOf = new Map(humanOrder.map((id, i) => [id, i]));
     world.setLabelLayers(slotOf);
     humanOrder.forEach((id, i) => {
@@ -271,6 +277,17 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     const elapsed = (now - last) / 1000;
     const dt = Math.min(0.1, elapsed);
     last = now;
+    if (podium) {
+      try {
+        podiumFrame(now, dt, elapsed);
+      } catch (err) {
+        // 頒獎畫到一半出錯也不可以卡住：直接出名次表
+        console.error('頒獎畫面出錯，直接出名次表：', err);
+        endPodium();
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
     acc += dt * simSpeed;
     const fixed = 1 / 60;
     let guard = 0;
@@ -306,10 +323,7 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     }
     if (race.ended && !endTimer) {
       pushState();
-      endTimer = setTimeout(() => {
-        cleanup();
-        onEnd(results(race));
-      }, 2500);
+      endTimer = setTimeout(() => finishRace(results(race)), 2500);
     }
     requestAnimationFrame(frame);
   }
@@ -324,14 +338,84 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     ctx.__cssSetTransform = true;
   }
 
+  // ---- 頒獎 ----
+  let podium = null;
+  let podiumT = 0;
+  let podiumRes = null;
+  let podiumGuard = null;
+  const EMPTY_VIEW = { karts: [], boxes: [], coins: [], flyCoins: [], traps: [], orbs: [] };
+
+  /** 比賽結束：有人完賽而且 3D 開得起來就先播頒獎，不然直接出名次表 */
+  function finishRace(res) {
+    endTimer = null;
+    if (!running) return;
+    if (!beginPodium(res)) {
+      cleanup();
+      onEnd(res);
+    }
+  }
+
+  function beginPodium(res) {
+    const lineup = podiumLineup(res);
+    // 沒人完賽、車子模型沒載好（2D 備援）、沒有 3D 畫布：都直接出名次表
+    if (!onPodium || !lineup.length || models || !THREE || !canvas3d) return false;
+    try {
+      if (!world) {
+        setup3d(humanOrder.length > 2 ? 'mid' : 'high');
+        resize();
+      }
+      const chars = new Map(all.map((p) => [p.id, cleanLoadout(p.loadout).char]));
+      podium = createPodium(THREE, { world, track, quality, lineup: lineup.map((e) => ({ ...e, char: chars.get(e.id) })) });
+    } catch (err) {
+      console.error('頒獎畫面開不起來，直接出名次表：', err);
+      podium?.dispose();
+      podium = null;
+      return false;
+    }
+    podiumT = 0;
+    podiumRes = res;
+    toasts.length = 0;
+    // 保險：分頁被切到背景（畫面停止更新）或畫得太慢時，照真實時間最晚 19 秒也一定換成名次表
+    podiumGuard = setTimeout(endPodium, (PODIUM_TIME + 8) * 1000);
+    sfx.fanfare();
+    onPodium(res, lineup);
+    return true;
+  }
+
+  function podiumFrame(now, dt, elapsed) {
+    // 測試加速時頒獎也一起加速（每一幀最多走 0.1 秒 × simSpeed）
+    podiumT += dt * simSpeed;
+    const dpr = canvas.width / (canvas.clientWidth || 1);
+    const view = { w: canvas.width / dpr, h: canvas.height / dpr };
+    world.update(EMPTY_VIEW, now / 1000);
+    podium.update(Math.min(podiumT, PODIUM_TIME), view.w / Math.max(1, view.h));
+    if (podium.takeFired()) sfx.pop();
+    post.render(world.scene, podium.camera, { x: 0, y: 0, w: view.w, h: view.h, speed: 0 });
+    tuner.frame(elapsed);
+    drawPodiumHud(ctx, view, podium.caption(podiumT), podiumT);
+    if (podiumT >= PODIUM_TIME) endPodium();
+  }
+
+  /** 頒獎播完或被略過：放掉頒獎與 3D，出名次表 */
+  function endPodium() {
+    clearTimeout(podiumGuard);
+    if (!podium) return;
+    podium.dispose();
+    podium = null;
+    cleanup();
+    onEnd(podiumRes);
+  }
+
   function cleanup() {
     running = false;
     window.removeEventListener('resize', resize);
     if (renderer) {
-      post.dispose();
-      world.dispose();
+      post?.dispose();
+      world?.dispose();
       renderer.dispose();
       renderer = null;
+      post = null;
+      world = null;
       canvas3d.hidden = true;
     }
   }
@@ -356,7 +440,20 @@ export function startKartRace({ canvas, canvas3d, THREE, players, settings, send
     },
     stop() {
       clearTimeout(endTimer);
+      clearTimeout(podiumGuard);
+      podium?.dispose();
+      podium = null;
       if (running || renderer) cleanup();
+    },
+    /** 頒獎中：略過，直接出名次表；不在頒獎中回傳 false */
+    skip() {
+      if (!podium) return false;
+      endPodium();
+      return true;
+    },
+    /** 現在是不是在播頒獎（測試用） */
+    get podium() {
+      return podium ? { t: podiumT, slots: podium.slots, site: podium.site } : null;
     },
   };
 }

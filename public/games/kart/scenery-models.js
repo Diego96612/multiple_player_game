@@ -3,7 +3,7 @@
 import { parseForged } from './forged.js';
 
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
-export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots']);
+export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots', 'podium']);
 
 /**
  * 房子的低面數版（Blender 做的 `<名稱>-low`，tools/blender/house_kit.py）：遠處與手機用。

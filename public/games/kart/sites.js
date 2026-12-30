@@ -88,6 +88,23 @@ export function millSites(track, max) {
 }
 
 /**
+ * 每張地圖的頒獎台位置：x、z 是圓台中心（世界座標），yaw 是正面朝向（頒獎台的 +z 轉到世界的 (sin yaw, cos yaw)），
+ * side 是開場遠景從哪一邊帶進來（1 從右邊、-1 從左邊）。都在起終點附近、看得到地圖的招牌景色；
+ * 場地不壓路、不撞房子和樹、鏡頭整段不穿過東西，tests/unit/podium-sites.test.js 會逐張檢查
+ */
+const TAU = Math.PI * 2;
+export const PODIUM_SITES = Object.freeze({
+  bay: Object.freeze({ x: 410, z: 3331, yaw: 0.875 * TAU, side: 1 }),
+  forest: Object.freeze({ x: 1366, z: 2221, yaw: 0.375 * TAU, side: 1 }),
+  neon: Object.freeze({ x: 920, z: 2891, yaw: 0.625 * TAU, side: -1 }),
+  lantern: Object.freeze({ x: 1068, z: 2710, yaw: 0.375 * TAU, side: 1 }),
+  valley: Object.freeze({ x: 2370, z: 2391, yaw: 0, side: 1 }),
+});
+
+/** 頒獎台要留空的半徑：圓台 60，再加上樹冠的餘裕（樹冠實際伸出去約是樹半徑 r 的 3.5 倍，最大約 90） */
+const PODIUM_CLEAR = 150;
+
+/**
  * 森林裡所有要留空地的建築：{ x, y, r, front }。r 是建築外緣半徑，front 是正面朝向（弧度，+z 為 0）或 null。
  * 一律用高畫質的數量（手機的是它的前幾個），所以兩種畫質樹的位置一致。
  */
@@ -98,6 +115,9 @@ export function forestSites(track) {
     // 房子在中心，水車在 +x 側 50 外，所以圓心往水車那邊挪一點、半徑放大
     out.push({ x: m.x + Math.cos(m.turn) * 24, y: m.y - Math.sin(m.turn) * 24, r: 68, front: m.turn });
   }
+  // 頒獎台平常看不到，但那塊地要先空出來，比完賽才不會有樹長在台上
+  const podium = PODIUM_SITES[track.id];
+  if (podium) out.push({ x: podium.x, y: podium.z, r: PODIUM_CLEAR, front: null });
   return out;
 }
 

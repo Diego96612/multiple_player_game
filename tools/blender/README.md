@@ -91,6 +91,8 @@ node tools/shot-post.mjs out.png neon high 0 0 streets:street1   # 霓虹的街�
     - 手機版的頭是經緯球沿半徑投影到隱函數表面（`wrap()`），`relax` 只把比鄰居凸出的頂點往回收，鼻子不會變成鳥嘴；手機版的遮蔽比精細版淡，大三角形內插時才不會一塊塊。
     - 面數上限：精細版每個角色 14,000、手機版 1,600（兩組眼睛都算），`pilots.bin` 1.5 MB，`scenery-models.test.js` 會檢查；`kart-models.test.js` 另外檢查手機版 1,500，所以實際壓在 1,500 以內。
 
+18. `podium.py`：頒獎台，打包成 `models/podium.bin`（`--scene=podium`，十幾秒）。`podium-set` 是地面圓台（外牆往下埋 10，地面不平也不露縫，側壁一圈鋁收邊與燈珠）、三階台座（白色烤漆本體倒角、溝槽鋁擠型角柱、止滑橡膠台面與止滑條、L 形鋁收邊、名次色面板與四角六角螺絲、台面下緣燈條、第一名背後兩階小樓梯，名次數字用 `lettering.py` 的筆畫擠成立體字）、方管桁架拱門（四根主管、每節橫撐加斜撐、鋼板柱腳與螺栓）、弧形橫楣（鍍鉻邊框、「旋風卡丁」立體字）、背板（布面、斜向速度條紋、方格旗）、四盞舞台燈與兩支三腳架彩帶砲；`podium-trophy` 是獎盃（黑色方座與銘牌、旋轉輪廓的杯身、雙耳、杯蓋與頂珠）。原點在圓台中心的地面、正面朝 +z；台座、拱門、彩帶砲的尺寸寫在檔頭的 `PODIUM`，要和 `public/games/kart/podium.js` 的 `PODIUM_SIZE`、`CANNONS` 一起改。面數：精緻版合計約 24,000（上限 40,000）、`-low` 約 3,900（上限 4,000），`tests/unit/podium.test.js` 會檢查。`-low` 沒有螺絲、燈珠與桁架斜撐，名次數字改用沒有圓頭的 `song` 筆法。材質鍵：`paint` 烤漆、`metal` 鋁擠型、`chrome` 鍍鉻與螺絲、`rubber` 橡膠、`gold` 金屬金、`fabric` 背板布面、`glow` 燈。
+
 試做時只建幾個模型：設環境變數 `KART_ONLY=temple,pagoda`，再直接用 Blender 跑那支 `.py`，幾秒就好。
 
 ## house_kit（擬真房屋的共用工具）

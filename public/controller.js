@@ -615,6 +615,19 @@ function onGameMessage(d) {
     case 'spectate':
       message('eye', '比賽進行中', '看大螢幕觀戰，下一場就能上場！');
       break;
+    case 'podium':
+      // 頒獎中：顯示自己的名次（不完賽的人不上台，也照樣看得到名次）
+      message(d.place <= 3 && d.finished ? 'trophy' : 'flag', `第 ${d.place} 名`, d.finished ? (d.place <= 3 ? '頒獎典禮進行中，看大螢幕！' : `頒獎典禮進行中，共 ${d.total} 台車`) : `沒來得及完賽，共 ${d.total} 台車`);
+      break;
+    case 'podium-leader':
+      $('msgBtn').hidden = false;
+      $('msgBtn').textContent = '略過';
+      // 按一次就收起來，連點兩下不會把名次表也一起跳過
+      $('msgBtn').onclick = () => {
+        $('msgBtn').hidden = true;
+        sendRaw({ t: 'next', at: 'podium' }); // 帶頒獎標記：播完的瞬間才按到時，名次表不會當成再來一場
+      };
+      break;
     case 'results': {
       message(d.place <= 3 ? 'trophy' : 'flag', `第 ${d.place} 名`, d.finished ? `共 ${d.total} 台車` : `沒來得及完賽，共 ${d.total} 台車`);
       break;

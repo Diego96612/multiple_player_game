@@ -957,6 +957,24 @@ function glowMaterial(THREE) {
 }
 
 /**
+ * 單獨一個人偶（不在車上，頒獎台用）：幾何、材質、骨頭和車上的一樣，所以 animatePilot、startPilotAction 都能用。
+ * matrix 是 pilots.py 的 sitter 座標換到人偶網格座標的矩陣；人偶模型沒載到回傳 null
+ * @param {any} THREE
+ * @param {string} char 角色 id
+ * @param {'high'|'low'} [tier] 手機版沒有腿，要站著就用 high
+ */
+export function buildPilot(THREE, char, tier = 'high') {
+  const low = tier === 'low';
+  const shared = pilotGeometry(THREE, char, low);
+  if (!shared) return null;
+  const pilot = pilotMesh(THREE, shared, low ? glowMaterial(THREE) : surfaceMaterial(THREE));
+  const root = new THREE.Group();
+  root.add(pilot.mesh);
+  root.userData = { pilot, steer: 0 };
+  return { root, pilot, shared, matrix: pilotMatrix(THREE) };
+}
+
+/**
  * 組一台車
  * @param {any} THREE
  * @param {{color:string|number, loadout?:object, quality?:'high'|'mid'|'low', shadowMap?:any}} [o]
