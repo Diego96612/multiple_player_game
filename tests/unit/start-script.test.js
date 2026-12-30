@@ -54,17 +54,15 @@ test('start.bat 把參數交給 start.ps1；param 是第一個敘述', () => {
   assert.equal(firstCode.trim(), "param([string]$Mode = '')");
 });
 
-test('外網預設關閉：參數、環境變數、10 秒詢問，沒按就照區網', () => {
-  assert.match(ps1, /要讓手機用行動網路加入嗎？/);
-  assert.match(ps1, /Read-RemoteChoice 10/);
-  assert.match(ps1, /Write-Host ' 否（時間到）'\r?\n\s*return \$false/);
-  assert.match(ps1, /\[Console\]::IsInputRedirected/);
+test('預設只用區域網、啟動時不詢問；外網要用參數或環境變數指定', () => {
+  assert.doesNotMatch(ps1, /ReadKey|Read-Host|Read-RemoteChoice/);
+  assert.match(ps1, /function Resolve-RemoteChoice \{[\s\S]*?\n  return \$false\r?\n\}/);
   assert.match(ps1, /'remote', 'on', 'yes', '1', '外網'/);
   assert.match(ps1, /'lan', 'off', 'no', '0', '區網'/);
   assert.match(ps1, /\$env:PARTY_REMOTE/);
 });
 
-test('選是：先顯示提醒，從 metrics 的 /quicktunnel 讀網址，拿不到就說原因並退回區網', () => {
+test('開外網：先顯示提醒，從 metrics 的 /quicktunnel 讀網址，拿不到就說原因並退回區網', () => {
   const remind = ps1.indexOf('【提醒】遊戲會暫時有一個公開網址，拿到網址和房間代碼的人都能加入');
   const start = ps1.indexOf('$t = Start-Tunnel');
   assert.ok(remind > 0 && start > remind, '提醒在開通道之前');
@@ -78,9 +76,9 @@ test('選是：先顯示提醒，從 metrics 的 /quicktunnel 讀網址，拿不
   assert.match(ps1, /-TimeoutSec 2/);
 });
 
-test('選否或退回區網時會關掉上一次的通道；外網只有拿到網址才設 REMOTE=1', () => {
+test('只用區域網或退回區網時會關掉上一次的通道；外網只有拿到網址才設 REMOTE=1', () => {
   assert.match(ps1, /function Stop-Tunnel[\s\S]*?'compose', '--profile', 'remote', 'rm', '--stop', '--force', 'tunnel'/);
-  assert.match(ps1, /\} else \{\r?\n\s*# 選否：確定上一次的通道已經關掉\r?\n\s*Stop-Tunnel/);
+  assert.match(ps1, /\} else \{\r?\n\s*# 只用區域網：確定上一次的通道已經關掉\r?\n\s*Stop-Tunnel/);
   assert.match(ps1, /if \(\$remote\) \{\r?\n\s*\$env:REMOTE = '1'\r?\n\s*\$env:PUBLIC_URL = \$remoteUrl/);
   assert.match(ps1, /\$env:REMOTE = ''/);
   assert.match(ps1, /docker compose up -d --build multiple-player-game/);

@@ -65,13 +65,15 @@ function run(args = [], env = {}) {
 
 const gameUp = (calls) => calls.find((c) => c.startsWith('compose up -d --build multiple-player-game'));
 
-test('預設不開外網（沒有終端機可以問就當作「否」），並關掉上一次的通道', async () => {
+test('預設只用區域網、不詢問，並關掉上一次的通道', async () => {
   const r = await run();
   assert.equal(r.code, 0, r.out);
   assert.ok(r.calls.some((c) => c.startsWith('compose --profile remote rm --stop --force tunnel')), '要先關掉上一次的通道');
   assert.ok(!r.calls.some((c) => c.includes('up -d tunnel')), '不可以開通道');
   assert.match(gameUp(r.calls), /REMOTE= /);
-  assert.doesNotMatch(r.out, /提醒/);
+  assert.doesNotMatch(r.out, /提醒|要讓手機用行動網路加入嗎/);
+  // 有終端機時也不可以停下來等輸入
+  assert.doesNotMatch(readFileSync(path.join(ROOT, 'start.sh'), 'utf8'), /\bread -t\b/);
 });
 
 test('指定外網：先提醒，拿到網址後才用 REMOTE=1 與公開網址啟動遊戲', async () => {

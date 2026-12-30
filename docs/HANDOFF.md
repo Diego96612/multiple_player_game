@@ -851,7 +851,7 @@ node tests/tools/balance.mjs --items   # 每個角色、配備的平均圈速差
 
 **沒辦法在雲端驗證、要需求方在自己電腦上試的**
 
-- 真的開通道（雲端機器沒有開過）：Windows 上 `start.bat` 按 y、手機關掉 Wi-Fi 用 4G／5G 掃碼、開賽、操作手感、連線品質圖示。
+- 真的開通道（雲端機器沒有開過）：Windows 上執行 `start.bat remote`、手機關掉 Wi-Fi 用 4G／5G 掃碼、開賽、操作手感、連線品質圖示。
 - `start.ps1` 沒有在 Windows PowerShell 5.1 實際跑過，只做字串與語法檢查（`[Console]::KeyAvailable` 倒數、`Invoke-RestMethod` 讀 metrics）。
 - 實際行動網路的往返時間：好／普通／差的分界（150、400 毫秒）是估的，實測後可能要調 `NET_LIMITS`。
 

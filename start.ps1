@@ -1,5 +1,5 @@
 ﻿# 派對主機一鍵啟動（Windows）：自動找區網 IP、用 Docker 啟動、打開主畫面
-# 用法：start.bat（會問要不要開外網）、start.bat remote（直接開外網）、start.bat lan（只用區網）
+# 用法：start.bat（只用區域網）、start.bat remote（開外網，手機可以用行動網路加入）
 param([string]$Mode = '')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -53,7 +53,7 @@ try { Set-BrowserHighPerformance } catch {
 }
 
 # ---------- 外網（手機用行動網路加入）----------
-# 預設關閉。要開可以：執行時按 y、start.bat remote（start.bat lan 是不開）、或環境變數 PARTY_REMOTE=1（0 是不開）
+# 預設關閉、不會詢問。要開才用 start.bat remote，或環境變數 PARTY_REMOTE=1；start.bat lan 可以蓋過環境變數
 $metricsPort = if ($env:TUNNEL_METRICS_PORT) { $env:TUNNEL_METRICS_PORT } else { '20241' }
 $tunnelWait = if ($env:TUNNEL_WAIT) { [int]$env:TUNNEL_WAIT } else { 40 }
 
@@ -80,31 +80,7 @@ function Stop-Tunnel {
   Invoke-Docker @('compose', '--profile', 'remote', 'rm', '--stop', '--force', 'tunnel') | Out-Null
 }
 
-# 詢問要不要開外網，約 10 秒沒按就照區網
-function Read-RemoteChoice([int]$Seconds = 10) {
-  Write-Host ''
-  Write-Host "要讓手機用行動網路加入嗎？按 y 是、n 否（$Seconds 秒內沒按就照區網，不開外網）：" -ForegroundColor Cyan -NoNewline
-  try {
-    if ([Console]::IsInputRedirected) { Write-Host ' 否'; return $false }
-    while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $deadline) {
-      if ([Console]::KeyAvailable) {
-        $k = [Console]::ReadKey($true)
-        if ("$($k.KeyChar)" -match '^[yY]$') { Write-Host ' 是'; return $true }
-        if ("$($k.KeyChar)" -match '^[nN]$' -or $k.Key -eq 'Enter' -or $k.Key -eq 'Escape') { Write-Host ' 否'; return $false }
-      }
-      Start-Sleep -Milliseconds 100
-    }
-  } catch {
-    Write-Host ' 否（沒辦法讀按鍵）'
-    return $false
-  }
-  Write-Host ' 否（時間到）'
-  return $false
-}
-
-# 參數優先，其次環境變數，都沒有才問
+# 參數優先，其次環境變數，都沒有就只用區域網
 function Resolve-RemoteChoice {
   $want = "$Mode".Trim().ToLower()
   if ($want -in @('remote', 'on', 'yes', '1', '外網')) { return $true }
@@ -112,7 +88,7 @@ function Resolve-RemoteChoice {
   $envWant = "$env:PARTY_REMOTE".Trim().ToLower()
   if ($envWant -in @('1', 'yes', 'on', 'true')) { return $true }
   if ($envWant -in @('0', 'no', 'off', 'false')) { return $false }
-  return (Read-RemoteChoice 10)
+  return $false
 }
 
 # 開通道並從 cloudflared 的 metrics（/quicktunnel）讀公開網址；拿不到就回傳原因
@@ -157,7 +133,7 @@ if ($remote) {
     $remote = $false
   }
 } else {
-  # 選否：確定上一次的通道已經關掉
+  # 只用區域網：確定上一次的通道已經關掉
   Stop-Tunnel
 }
 

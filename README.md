@@ -9,7 +9,7 @@
 ## 怎麼玩
 
 1. 電腦執行 `start.bat`（第一次會花幾分鐘建立 Docker 映像檔），瀏覽器會自動打開主畫面
-2. 手機連**同一個 Wi-Fi**，用相機掃主畫面上的大 QR Code（不在同一個 Wi-Fi、想用行動網路的話，啟動時選「開外網」，見下面「手機用行動網路加入」）
+2. 手機連**同一個 Wi-Fi**，用相機掃主畫面上的大 QR Code（不在同一個 Wi-Fi、想用行動網路的話，改用 `start.bat remote` 啟動，見下面「手機用行動網路加入」）
 3. 輸入這次要用的名字，按「加入」。每次掃碼都會先問，欄位裡是上次的名字，不想改就直接按加入；進大廳後也可以按「✏️ 改名字」
 4. 人到齊後，照著步驟一步一步選（見下表），全部的人按「準備好」就自動開賽
 5. 比完先播約 11 秒的 3D 頒獎（前三名站上頒獎台、鏡頭分四段運鏡、彩帶落下），隊長手機按「略過」或主畫面按 Enter／空白鍵可以跳過；接著出名次表，20 秒後自動回到選速度，或隊長按「再來一場」馬上開始
@@ -275,13 +275,12 @@
 需要先安裝 [Docker Desktop](https://www.docker.com/products/docker-desktop/)（可用 `winget install Docker.DockerDesktop`）。
 
 ```
-start.bat         ← 啟動（偵測顯示卡並把瀏覽器設成高效能、問要不要開外網、自動偵測區網 IP、啟動容器、打開主畫面）
-start.bat remote  ← 直接開外網，不用問
-start.bat lan     ← 只用區網，不用問
+start.bat         ← 啟動（偵測顯示卡並把瀏覽器設成高效能、只用區域網、自動偵測區網 IP、啟動容器、打開主畫面）
+start.bat remote  ← 開外網，手機可以用行動網路加入
 stop.bat          ← 關閉（遊戲和外網通道都會關）
 ```
 
-macOS / Linux 用 `./start.sh`（一樣可以加 `remote` 或 `lan`），關閉用 `docker compose --profile remote down`。
+macOS / Linux 用 `./start.sh`（一樣可以加 `remote`），關閉用 `docker compose --profile remote down`。
 
 第一次啟動時 Windows 防火牆可能會跳出詢問，請選「允許」，不然手機連不進來。
 
@@ -306,7 +305,7 @@ npm start
 | `PUBLIC_URL` | 空 | 手機掃 QR Code 連到的網址，例如 `http://192.168.1.20:3000` |
 | `HOST_IP` | 空 | 電腦的區網 IP |
 | `MAX_PLAYERS` | `0` | 人數上限，`0` 代表不限 |
-| `PARTY_REMOTE` | 空 | 給 start 腳本看的：`1` 直接開外網、`0` 直接只用區網，空的就問 |
+| `PARTY_REMOTE` | 空 | 給 start 腳本看的：`1` 開外網，空的或 `0` 只用區域網；設了 `1` 又想單次只用區域網，執行 `start.bat lan` |
 | `REMOTE` | 空 | start 腳本拿到通道網址才會設成 `1`，伺服器才開通道用的連接埠 3001，不要自己設 |
 | `TUNNEL_METRICS_PORT` | `20241` | start 腳本讀通道公開網址的連接埠（只開在 127.0.0.1），被占用時再換 |
 | `TUNNEL_WAIT` | `40` | 等通道公開網址最多幾秒，等不到就退回區網 |
@@ -322,12 +321,12 @@ npm start
 
 大家還是看同一個大畫面（這台電腦），只是手機不用連同一個 Wi-Fi，用 4G／5G 也能掃 QR Code 加入。各自有大畫面的玩法不做。
 
-1. 執行 `start.bat`，看到「要讓手機用行動網路加入嗎？」按 `y`（10 秒內沒按就照區網，不開外網）
+1. 在專案資料夾打開命令提示字元，執行 `start.bat remote`（直接點 `start.bat` 只會用區域網，不會詢問）
 2. 終端機會先顯示提醒：**遊戲會暫時有一個公開網址，拿到網址和房間代碼的人都能加入**，玩完請執行 `stop.bat`
 3. 拿到網址後主畫面上方會有橘色的「外網已開啟」標示，QR Code 改成公開網址（`https://…trycloudflare.com`，每次啟動都不同），房間代碼變成 6 碼；「掃不到？」裡也會列出區網網址，同一個 Wi-Fi 的人用區網比較快
 4. 拿不到網址（例如沒網路、Cloudflare 暫時不能用）時，終端機會寫出原因並**自動退回區網**，不會卡住
 
-**怎麼做的**：用 Cloudflare 的 Quick Tunnel（免帳號），`docker-compose.yml` 多一個 `tunnel` 服務（官方映像 `cloudflare/cloudflared`，釘在 `2026.12.2`），放在 `remote` 設定檔裡，沒選就不會啟動；start 腳本從 cloudflared 的 metrics（`http://127.0.0.1:20241/quicktunnel`，回傳 `{"hostname":"…"}`）讀公開網址，再用 `REMOTE=1` 啟動遊戲。選「否」時會先關掉上一次的通道。
+**怎麼做的**：用 Cloudflare 的 Quick Tunnel（免帳號），`docker-compose.yml` 多一個 `tunnel` 服務（官方映像 `cloudflare/cloudflared`，釘在 `2026.12.2`），放在 `remote` 設定檔裡，沒選就不會啟動；start 腳本從 cloudflared 的 metrics（`http://127.0.0.1:20241/quicktunnel`，回傳 `{"hostname":"…"}`）讀公開網址，再用 `REMOTE=1` 啟動遊戲。只用區域網啟動時，會先關掉上一次的通道。
 
 **Cloudflare 官方寫的限制**：Quick Tunnel 只供測試與開發使用，不保證一直能用（沒有 SLA）；同時最多 200 個進行中的請求，超過會回 429；不支援 Server-Sent Events（這個遊戲用 WebSocket，不受影響）；使用者資料夾的 `.cloudflared` 裡有 `config.yaml` 時不能用（這裡跑在 Docker 裡，不會讀到）。
 

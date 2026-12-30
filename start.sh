@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # 派對主機一鍵啟動（macOS / Linux）
-# 用法：./start.sh（會問要不要開外網）、./start.sh remote（直接開外網）、./start.sh lan（只用區網）
+# 用法：./start.sh（只用區域網）、./start.sh remote（開外網，手機可以用行動網路加入）
 # 也可以用環境變數 PARTY_REMOTE=1（開）或 0（不開）
 set -e
 cd "$(dirname "$0")"
@@ -13,7 +13,7 @@ stop_tunnel() {
   docker compose --profile remote rm --stop --force tunnel >/dev/null 2>&1 || true
 }
 
-# 參數優先，其次環境變數，都沒有才問；約 10 秒沒按就照區網
+# 參數優先，其次環境變數，都沒有就只用區域網
 choose_remote() {
   case "${1:-}" in
     remote|on|yes|1) echo yes; return ;;
@@ -23,16 +23,7 @@ choose_remote() {
     1|yes|on|true) echo yes; return ;;
     0|no|off|false) echo no; return ;;
   esac
-  ans=""
-  if [ -t 0 ]; then
-    printf '要讓手機用行動網路加入嗎？輸入 y 是、n 否（10 秒內沒回答就照區網，不開外網）：' >&2
-    # read -t 在 bash、zsh 可以用；不支援的 sh 會直接當作「否」
-    read -t 10 ans 2>/dev/null || ans=""
-  fi
-  case "$ans" in
-    y|Y|yes) echo yes ;;
-    *) echo no ;;
-  esac
+  echo no
 }
 
 # 開通道並從 cloudflared 的 metrics（/quicktunnel）讀公開網址；拿不到就把原因寫在標準錯誤、回傳失敗
@@ -77,7 +68,7 @@ if [ "$(choose_remote "${1:-}")" = yes ]; then
     stop_tunnel
   fi
 else
-  # 選否：確定上一次的通道已經關掉
+  # 只用區域網：確定上一次的通道已經關掉
   stop_tunnel
 fi
 
