@@ -464,7 +464,7 @@ function toonWalls(track, x, y, s, far) {
 const flatCache = new WeakMap();
 
 /**
- * 路旁大物件腳下的整平圓（mine-valley.js 擺好之後登記）：[{x, y, r, h}]；圓內一律是 h，圓外 45 以內慢慢接回原地形。
+ * 路旁大物件腳下的整平圓（mine-valley.js、lantern-festival.js 擺好之後登記）：[{x, y, r, h, blend?}]；圓內一律是 h，圓外 blend（沒給就是 45）以內慢慢接回原地形。
  * 不登記（模型沒齊）就完全不影響；每張賽道各自記住。
  */
 export function setFlats(track, list) {
@@ -476,6 +476,21 @@ export function setFlats(track, list) {
 export const getFlats = (track) => flatCache.get(track) ?? null;
 
 function flatten(list, x, y, h) {
+  // 圓有自己的接回寬度（blend）時，所有圓一起加權：圓內一律是自己的高度，圓外越遠越接近原地形，圓與圓之間連續、不會出現折痕
+  if (list[0].blend) {
+    let sum = 0;
+    let weight = 0;
+    let amount = 0;
+    for (const f of list) {
+      const gap = Math.max(0, Math.hypot(x - f.x, y - f.y) - f.r);
+      if (gap >= f.blend) continue;
+      const w = 1 / (1 + gap * gap);
+      sum += w * f.h;
+      weight += w;
+      amount = Math.max(amount, 1 - smooth(0, f.blend, gap));
+    }
+    return amount > 0 ? lerp(h, sum / weight, amount) : h;
+  }
   let best = null;
   let gap = Infinity;
   for (const f of list) {

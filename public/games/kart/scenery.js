@@ -21,7 +21,7 @@ import { townGround, townSurfaceHook } from './neon-town.js';
 import { pirateGround, pirateReady, pirateSurfaceHook } from './pirate-bay.js';
 import { FAIRY_WATER, fairyGround, fairyReady, fairySurfaceHook } from './fairy-forest.js';
 import { MINE_WATER, mineGround, mineReady, mineSurfaceHook, placeMineFlats } from './mine-valley.js';
-import { FESTIVAL_WATER, festivalGround, festivalReady, festivalSurfaceHook, placeFestivalFlats } from './lantern-festival.js';
+import { FESTIVAL_WATER, festivalGround, festivalReady, festivalSurfaceHook, festivalWaterDepth, placeFestivalFlats } from './lantern-festival.js';
 import { buildBay, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 import { buildValley } from './valley.js';
 
@@ -338,7 +338,7 @@ export function buildScenery(THREE, track, quality = 'high') {
   if (fest) festivalGround(THREE, terrain, depth, q, track);
   group.add(terrain);
   buildRoad(ctx);
-  if (!neon) group.add(buildWater(THREE, track, terrain, depth, mood, q, clock, sun, fairy ? FAIRY_WATER : mine ? MINE_WATER : fest ? FESTIVAL_WATER : pirate));
+  if (!neon) group.add(buildWater(THREE, track, terrain, fest ? festivalWaterDepth(track, terrain, depth) : depth, mood, q, clock, sun, fairy ? FAIRY_WATER : mine ? MINE_WATER : fest ? FESTIVAL_WATER : pirate));
 
   buildTrackside(ctx);
   buildGates(ctx);
