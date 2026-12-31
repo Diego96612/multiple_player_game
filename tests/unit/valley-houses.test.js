@@ -10,6 +10,10 @@ import { TEXTURE_SET } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的裂谷（備用路徑）：讓礦車遊樂園的模型載不到，沿用舊裂谷；新場景的測試在 mine-valley.test.js
+useKitSource(() => null);
 
 /** 一棟一棟的建築（每棟精緻版 24,000 面以內，-low 版 500～900 面） */
 const BUILDINGS = ['mine-portal', 'tipple', 'headframe', 'camp-tent', 'camp-gear', 'footbridge-tower'];
