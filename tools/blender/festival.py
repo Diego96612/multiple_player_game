@@ -274,7 +274,7 @@ def windows(items, z, glow=GOLD, frame=WOOD, target=None, frame_w=3.5):
     lo, hi = (min(xs) - span, min(ys) - span, z - 3), (max(xs) + span, max(ys) + span, z + 6)
     n = len(items)
     field(g, lo, hi, 0.9, Q(60 * n, 10 * n), ("glow", glow), thin=nm.LOW)
-    field(frame_f, lo, hi, 0.8, Q(target or 220 * n, 22 * n), ("paint", frame), thin=nm.LOW)
+    field(frame_f, lo, hi, 0.8, Q(target or 220 * n, 14 * n), ("paint", frame), thin=nm.LOW)
 
 
 # ================= lf-sign 跨路大招牌 =================
@@ -437,8 +437,8 @@ def house_b():
         field(body, (-84, -2, -66), (84, 248, 50), 1.4, 1000, [("paint", WOOD), ("paint", CREAM)], cuts, lambda C: (C[:, 1] > 112).astype(int))
     roof(0, cy, -8, hw, hd, H, TEAL, GOLD, lift, target=Q(1800, 220))
     # 陽台：深木樓板往前伸，四根木柱撐著，前緣一道紅欄杆
-    field(rbox((0, 116, 64), (88, 5, 20), 3.5), (-90, 109, 42), (90, 123, 86), 1.0, Q(300, 50), ("paint", DWOOD))
-    for x in (-80, -28, 28, 80):
+    field(rbox((0, 116, 64), (88, 5, 20), 3.5), (-90, 109, 42), (90, 123, 86), 1.0, Q(300, 30), ("paint", DWOOD))
+    for x in (-80, -28, 28, 80)[::Q(1, 3)]:
         tube("paint", WOOD, line((x, 0, 78), (x, 112, 78), 2), 4.2, Q(8, 5), (1, 0, 0), caps=False)
     for x in np.linspace(-80, 80, Q(9, 0)):
         tube("paint", RED, line((x, 120, 80), (x, 140, 80), 2), 2.0, Q(6, 4), (1, 0, 0), caps=False)
@@ -447,7 +447,7 @@ def house_b():
     field(panel(46, 38, 48.6, 16, 38, 4.0, 2.0, arch=True), (26, -2, 44), (66, 80, 54), 0.8, Q(240, 40), ("paint", DWOOD))
     windows([(-30, 52, 30, 20, False)], 48.0)
     windows([(-46, 160, 13, 22, True), (0, 160, 13, 22, True), (46, 160, 13, 22, True)], 44.0, target=700)
-    hang_lanterns([(-54, 109, 76), (0, 109, 76), (54, 109, 76)][Q(0, 1):Q(3, 2)], (10, 9), (RED, GOLD, RED))
+    hang_lanterns([(-54, 109, 76), (0, 109, 76), (54, 109, 76)][:Q(3, 0)], (10, 9), (RED, GOLD, RED))
 
 
 def house_c():
@@ -778,6 +778,11 @@ def lotus():
             k0 = np.sqrt((xs / W) ** 2 + (q[:, 1] / L) ** 2 + (zz / 6.0) ** 2)
             return (k0 - 1) * min(W, 6.0)
         return f
+    if nm.LOW:
+        # 手機版：花瓣併成一圈圓潤的桃紅花杯，中間發光的花心
+        nm.round_lathe("paint", PINK, [(12, 10, 0.2, -1), (34, 18, 0.8, -0.6), (52, 40, 0.9, 0.3), (40, 50, -0.2, 1), (26, 36, -0.8, 0.4)], 10)
+        ball("glow", GOLD, (0, 36, 0), (20, 16, 20), 6, 3)
+        return
     outer = union([petal(TAU * k / 8, math.radians(54), 30, 16) for k in range(8)], 2.0)
     field(outer, (-62, 4, -62), (62, 64, 62), 0.9, Q(800, 60), ("paint", PINK))
     inner = union([petal(TAU * (k + 0.5) / 6, math.radians(24), 25, 13) for k in range(6)], 2.0)
@@ -881,7 +886,7 @@ def drum():
         x, y, z = P[:, 0], P[:, 1] - yc, P[:, 2]
         r = 44 + 7 * (1 - np.clip((z / 26) ** 2, 0, 1))
         return extrude(np.hypot(x, y) - r, z, 0.0, 26.0, 5.0)
-    field(barrel, (-54, yc - 54, -28), (54, yc + 54, 28), 1.2, Q(420, 70), ("paint", RED))
+    field(barrel, (-54, yc - 54, -28), (54, yc + 54, 28), 1.2, Q(340, 70), ("paint", RED))
     for sz in (-1, 1):
         flat_disc(CREAM, (0, yc, sz * 26.4), 41, sz, Q(32, 12), Q(3, 1))
         # 鼓面中央三片圓潤的金色花瓣（不是單一圓心）
@@ -889,8 +894,8 @@ def drum():
             a = TAU * k / 3 + math.pi / 2
             ball("paint", GOLD, (math.cos(a) * 8, yc + math.sin(a) * 8, sz * 27.0), (7.5, 7.5, 1.0), Q(12, 6), Q(4, 2),
                  R=nm.basis((0, 0, sz), (math.cos(a), math.sin(a), 0)))
-        for k in range(Q(6, 0)):
-            a = TAU * k / 6 + TAU / 12
+        for k in range(Q(4, 0)):
+            a = TAU * k / 4 + TAU / 8
             ball("paint", GOLD, (math.cos(a) * 46, yc + math.sin(a) * 46, sz * 23.5), 2.6, 6, 3)
     for sx in (-1, 1):
         x = sx * 60
