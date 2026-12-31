@@ -568,4 +568,4 @@ MIT。
 
 ## 開發進度
 
-目前做到哪裡、還有哪些沒做完，寫在 [docs/HANDOFF.md](docs/HANDOFF.md)。
+目前做到哪裡、還有哪些沒做完，寫在 [docs/HANDOFF.md](docs/HANDOFF.md)。地圖改成卡通風的規格（先做霓虹高架的一小段「巨人的夜市」）寫在 [docs/CARTOON-STYLE.md](docs/CARTOON-STYLE.md)。
