@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { SCENE_LOW, loadHomeModels, loadPilotModels, loadSceneryModels, lowFiles, pilotModelsError, sceneryKit } from '../../public/games/kart/scenery-models.js';
+import { MODEL_BUILT_WIDTH, SCENE_LOW, loadHomeModels, loadPilotModels, loadSceneryModels, lowFiles, pilotModelsError, sceneryKit } from '../../public/games/kart/scenery-models.js';
 import { AD_TEXT, GATE_TEXT, LONG, UPRIGHT, signChars } from '../../public/games/kart/sign-text.js';
 import { STROKES } from '../../public/games/kart/strokes-data.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
@@ -42,12 +42,14 @@ test('五條賽道的大門、龍門架、看板架都有，大門與龍門架�
     const theme = track.theme.deco;
     const half = track.width / 2;
     for (const part of ['gate', 'gantry', 'board']) assert.ok(sceneryKit(THREE, `${part}-${theme}`), `少了 ${part}-${theme}`);
-    for (const part of ['gate', 'gantry']) {
+    // 遊戲端把整座門等比放大到新路寬（themes.js、scenery.js），這裡驗放大後的尺寸
+    const old = MODEL_BUILT_WIDTH[theme] / 2;
+    for (const [part, k] of [['gate', (half + 36) / (old + 36)], ['gantry', (half + 37) / (old + 37)]]) {
       for (const g of Object.values(sceneryKit(THREE, `${part}-${theme}`).geometries())) {
         const p = g.attributes.position;
         for (let i = 0; i < p.count; i++) {
-          // 整個路面寬（兩根柱子以內）不可以有低於 80 的東西；路加寬後模型要照新的路寬重建
-          if (Math.abs(p.getZ(i)) < half) assert.ok(p.getY(i) > 80, `${part}-${theme} 在路面上方 ${p.getY(i).toFixed(0)} 有東西`);
+          // 整個路面寬（兩根柱子以內）不可以有低於 130 的東西
+          if (Math.abs(p.getZ(i) * k) < half) assert.ok(p.getY(i) * k > 130, `${part}-${theme} 在路面上方 ${(p.getY(i) * k).toFixed(0)} 有東西`);
         }
       }
     }
@@ -57,7 +59,7 @@ test('五條賽道的大門、龍門架、看板架都有，大門與龍門架�
 test('天燈山城的牌樓：近看版 5 萬面以內、遠處省面版 1 萬以內，石雕柱座在柱子中心 -12～+14 之內，路中間 |z| < 90 沒有低於 80 的零件', async () => {
   await loadSceneryModels();
   const track = TRACKS.find((t) => t.theme.deco === 'lantern');
-  const foot = track.width / 2 + 36; // 和 forge.js、themes.js buildGates 一樣
+  const foot = MODEL_BUILT_WIDTH[track.theme.deco] / 2 + 36; // 模型照舊路寬做，themes.js buildGates 再整座等比放大
   for (const [name, limit] of [['gate-lantern', 50000], ['gate-lantern-far', 10000]]) {
     let triangles = 0;
     for (const g of Object.values(sceneryKit(THREE, name).geometries())) {

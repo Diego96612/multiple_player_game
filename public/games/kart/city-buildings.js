@@ -562,7 +562,7 @@ export class Site {
     // （店家街離賽道 250 以上，中畫質再縮就一個都選不到）
     // （霓虹高架路邊第一排都是廣場，140 以內沒有街屋、250 以內只有 6 塊地，所以範圍放寬）
     this.solid = ctx.q.crowd === 1 && sceneryKit(ctx.THREE, 'sign-u0') !== null;
-    this.reach = ctx.q.detail > 1 ? 300 : 260;
+    this.reach = (ctx.q.detail > 1 ? 300 : 260) + wider(ctx.track);
     this.near = false;
     this.balconies = [];
     this.ac = [];
@@ -925,9 +925,12 @@ const STREET_TINTS = [0xffffff, 0xf2e8d8, 0xe4e8e6, 0xf6e0d4, 0xdfe4ec, 0xeee2c4
 /** 手機（低畫質）只有離賽道這麼近的街屋換成 -low 模型（約 25 棟），其餘維持程式畫的盒子，整張圖才壓得在 80 萬面以內 */
 const PHONE_STREET_REACH = 250;
 
+/** 上面這些「多近才畫細節」的距離是從路中心線量、照舊路寬 240 定的；路加寬多少，就跟著往外推多少 */
+const wider = (track) => track.width / 2 - 120;
+
 /** 這一塊地的街屋要不要換成 Blender 模型：細部範圍內、模型檔載得到（手機只換最近那幾塊地） */
 function streetModels(site, lot, fine) {
-  return fine && site.streetKit && (site.ctx.q.crowd === 1 || lot.dist < PHONE_STREET_REACH);
+  return fine && site.streetKit && (site.ctx.q.crowd === 1 || lot.dist < PHONE_STREET_REACH + wider(site.ctx.track));
 }
 
 /** 騎樓街屋：一間間 4～7 層的透天，一樓退縮成騎樓，掛直式和橫式招牌，屋頂加蓋鐵皮 */
@@ -1423,7 +1426,7 @@ export function placeTowerParts(ctx, list) {
 export function buildBuildings(ctx, plan, more) {
   const { THREE, q, group, tick } = ctx;
   const site = new Site(ctx);
-  const reach = q.detail > 1 ? 720 : q.pbr ? 560 : 360;
+  const reach = (q.detail > 1 ? 720 : q.pbr ? 560 : 360) + wider(ctx.track);
   for (const lot of plan.lots) {
     site.near = lot.dist < site.reach;
     BUILD[lot.kind](site, lot, lot.dist < reach);
