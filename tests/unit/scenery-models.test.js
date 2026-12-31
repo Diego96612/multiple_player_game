@@ -194,7 +194,10 @@ test('裂谷峭壁的模組都載得到，沿路複製的模組面數有節制�
   }
 });
 
-test('裂谷峭壁高、低畫質都用 Blender 模組（低畫質是 -low 版，面數少很多），兩種都不丟錯', async () => {
+test('裂谷峭壁高、低畫質都用 Blender 模組（低畫質是 -low 版，面數少很多），兩種都不丟錯', async (t) => {
+  // 驗的是舊裂谷：這項測試期間讓礦車遊樂園（與夜市、海盜港）模型載不到（卡通風不生效），測完還原，不影響同檔案的其他測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'valley');
@@ -277,7 +280,10 @@ test('峽谷的岩體模組（遠景台地、崖壁段、岩柱）都載得到�
   assert.ok(flat >= 20, `平頂台地的頂面要水平，只有 ${flat} 個點在頂`);
 });
 
-test('峽谷的岩景放進場景：高畫質有遠景台地、崖壁段與岩柱，崖壁段不會擋到路；低畫質不放崖壁段', async () => {
+test('峽谷的岩景放進場景：高畫質有遠景台地、崖壁段與岩柱，崖壁段不會擋到路；低畫質不放崖壁段', async (t) => {
+  // 驗的是舊裂谷：這項測試期間讓礦車遊樂園（與夜市、海盜港）模型載不到（卡通風不生效），測完還原，不影響同檔案的其他測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const { SHOULDER, trackDistance, trackInfo } = await import('../../public/games/kart/terrain.js');
   const track = TRACKS.find((t) => t.theme.deco === 'valley');
@@ -1383,4 +1389,156 @@ test('精靈村手機檔：fv-*-low 全在 fairy-low.bin（小檔），主檔只
   assert.ok(lowFiles().includes('fairy-low'), '電腦版（全部下載）也要有精靈村的 -low，低畫質才找得到');
   await loadHomeModels('trees');
   for (const n of Object.keys(FAIRY)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在森林找不到 ${n}-low`);
+});
+
+// 礦車遊樂園（tools/blender/mine.py → models/mine.bin 與 mine-low.bin）：裂谷峭壁的跨路大招牌、山洞口拱門、礦車、高架軌道、車站、井架、礦斗摩天輪、小屋、大寶石、岩柱與路邊小物
+const MINE = {
+  // 名稱: [精細版上限, 手機版上限, 寬, 高, 原點要不要在寬度中央]
+  'mn-sign': [20000, 2400, 744, 440, true], 'mn-arch': [5000, 650, 1027, 648, true], 'mn-cart': [2500, 350, 98, 80, true],
+  'mn-rail': [700, 140, 120, 0, true], 'mn-trestle': [700, 140, 69, 0, true], 'mn-station': [9000, 1100, 281, 220, true],
+  'mn-tower': [9000, 1100, 168, 342, true], 'mn-tower-wheel': [9000, 1100, 101, 51, true],
+  'mn-wheel': [9000, 1100, 304, 254, true], 'mn-wheel-ring': [9000, 1100, 360, 180, true], 'mn-wheel-bucket': [700, 140, 62, 5, true],
+  'mn-shop-a': [5000, 650, 152, 159, true], 'mn-shop-b': [5000, 650, 160, 194, true],
+  'mn-gem-a': [900, 160, 215, 221, true], 'mn-gem-b': [900, 160, 134, 129, true], 'mn-gem-c': [900, 160, 75, 70, true],
+  'mn-rock-a': [1800, 260, 300, 420, true], 'mn-rock-b': [1800, 260, 262, 230, true], 'mn-rock-c': [900, 180, 148, 80, true],
+  'mn-cactus-a': [900, 180, 107, 151, true], 'mn-cactus-b': [900, 180, 68, 76, true], 'mn-crate': [900, 180, 89, 76, true],
+  'mn-lamp': [900, 180, 19, 92, true], 'mn-balloon': [1500, 240, 136, 220, true], 'mn-mesa': [400, 400, 714, 322, true],
+};
+const MINE_PALETTE = [0xf08a4b, 0xd9583b, 0xffd98a, 0xfff2d0, 0x27b4e8, 0x20386e, 0x35e0d0, 0xa45cf5, 0xff6fae, 0xffcf2e, 0xb8773c, 0x5f3a24, 0x4fb35a];
+const mineTris = (name) => Object.values(sceneryKit(THREE, name).geometries()).reduce((n, g) => n + g.index.count / 3, 0);
+
+test('礦車遊樂園：二十五個零件都有精細版與 -low，只用 paint、glow，面數、大小、原點照介面', async () => {
+  await loadSceneryModels();
+  for (const [name, [hi, lo, w, h, centered]] of Object.entries(MINE)) {
+    for (const [suffix, max] of [['', hi], ['-low', lo]]) {
+      const kit = sceneryKit(THREE, name + suffix);
+      assert.ok(kit, `少了 ${name}${suffix}`);
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        assert.ok(key === 'paint' || key === 'glow', `${name}${suffix} 有不該出現的材質鍵 ${key}`);
+        assert.ok(g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite), `${name}${suffix} 有非有限數`);
+      }
+      const triangles = mineTris(name + suffix);
+      assert.ok(triangles > 100 && triangles <= max, `${name}${suffix} 面數 ${triangles}，上限 ${max}`);
+      const b = neonBox(name + suffix);
+      assert.ok(Math.abs(b.max.x - b.min.x - w) <= 15, `${name}${suffix} 寬 ${(b.max.x - b.min.x).toFixed(1)}，應約 ${w}`);
+      assert.ok(Math.abs(b.max.y - h) <= 10, `${name}${suffix} 高 ${b.max.y.toFixed(1)}，應約 ${h}`);
+      if (centered) assert.ok(Math.abs(b.max.x + b.min.x) <= 12, `${name}${suffix} 原點要在寬度中央`);
+    }
+  }
+  // 井架加轉輪、摩天輪支架加輪圈各自合計在 9,000／1,100 以內
+  for (const [a, b] of [['mn-tower', 'mn-tower-wheel'], ['mn-wheel', 'mn-wheel-ring']]) {
+    assert.ok(mineTris(a) + mineTris(b) <= 9000, `${a} 加 ${b} 超過 9,000 面`);
+    assert.ok(mineTris(`${a}-low`) + mineTris(`${b}-low`) <= 1100, `${a}-low 加 ${b}-low 超過 1,100 面`);
+  }
+  // 原點：一般零件在底部；招牌柱腳到 y=-40、拱門腳到 y=-90、遠景平頂山到 y=-60；軌道頂面 y=0、枕木底 -14；支架頂面 0、腳到 -120
+  const floor = { 'mn-sign': -40, 'mn-arch': -90, 'mn-mesa': -60, 'mn-rail': -14, 'mn-trestle': -120 };
+  for (const name of Object.keys(MINE).filter((n) => !['mn-tower-wheel', 'mn-wheel-ring', 'mn-wheel-bucket'].includes(n))) {
+    for (const suffix of ['', '-low']) {
+      const y = neonBox(name + suffix).min.y;
+      assert.ok(Math.abs(y - (floor[name] ?? 0)) <= 10, `${name}${suffix} 最低點 ${y.toFixed(1)}，應約 ${floor[name] ?? 0}`);
+    }
+  }
+  for (const suffix of ['', '-low']) {
+    // 轉輪與輪圈：原點在轉軸中心，在 x、y 平面上
+    for (const [name, r, thick] of [['mn-tower-wheel', 51, 20], ['mn-wheel-ring', 180, 100]]) {
+      const b = neonBox(name + suffix);
+      assert.ok(Math.abs(b.max.y + b.min.y) <= 4 && Math.abs(b.max.x + b.min.x) <= 4, `${name}${suffix} 原點要在轉軸中心`);
+      assert.ok(Math.abs(b.max.y - r) <= 6 && b.max.z - b.min.z <= thick, `${name}${suffix} 半徑 ${b.max.y.toFixed(1)}、厚 ${(b.max.z - b.min.z).toFixed(1)}`);
+    }
+    // 礦斗：原點在掛點，往下垂（約 60 高），夾在輪圈前後兩圈之間（|z| 在 26 以內）
+    const k = neonBox(`mn-wheel-bucket${suffix}`);
+    assert.ok(k.max.y <= 8 && Math.abs(k.min.y + 64) <= 6, `mn-wheel-bucket${suffix} 要從掛點往下垂：y ${k.min.y.toFixed(1)}～${k.max.y.toFixed(1)}`);
+    assert.ok(Math.max(-k.min.z, k.max.z) <= 26, `mn-wheel-bucket${suffix} 太厚，會撞到輪圈`);
+  }
+  // 遠景平頂山的 -low 就是同一個
+  const a = sceneryKit(THREE, 'mn-mesa').geometries(), b = sceneryKit(THREE, 'mn-mesa-low').geometries();
+  for (const k of Object.keys(a)) assert.equal(a[k].attributes.position.count, b[k].attributes.position.count, 'mn-mesa-low 應該和 mn-mesa 一樣');
+});
+
+test('礦車遊樂園：跨路的招牌與山洞口拱門內側淨寬夠（路寬 476、半寬 238）', async () => {
+  await loadSceneryModels();
+  const verts = function* (name) {
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      const p = g.attributes.position.array;
+      for (let i = 0; i < p.length; i += 3) yield [p[i], p[i + 1], p[i + 2]];
+    }
+  };
+  for (const suffix of ['', '-low']) {
+    // 招牌：x 在 ±300 以內的東西都在路面上方 160 以上；木架塔柱內側離中央約 300（內側淨寬 600）
+    let inner = Infinity;
+    for (const [x, y] of verts(`mn-sign${suffix}`)) {
+      if (Math.abs(x) < 300) assert.ok(y >= 160, `mn-sign${suffix} 有零件擋到路：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) inner = Math.min(inner, Math.abs(x));
+    }
+    assert.ok(inner >= 300 && inner <= 312, `mn-sign${suffix} 柱子內側離中央 ${inner.toFixed(1)}，應約 300`);
+    // 拱門：內側半寬 282、內高至少 200（x 在 ±282 以內的東西都在 200 以上）；岩頂（開口上方）至少厚 130、岩腳至少寬 110
+    let archInner = Infinity, top = -Infinity, outer = 0;
+    for (const [x, y] of verts(`mn-arch${suffix}`)) {
+      if (Math.abs(x) < 282) assert.ok(y >= 200, `mn-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) {
+        archInner = Math.min(archInner, Math.abs(x));
+        outer = Math.max(outer, Math.abs(x));
+      }
+      if (Math.abs(x) < 40) top = Math.max(top, y);
+    }
+    assert.ok(archInner >= 282 && archInner <= 292, `mn-arch${suffix} 內側離中央 ${archInner.toFixed(1)}，應約 282`);
+    assert.ok(outer - archInner >= 110, `mn-arch${suffix} 岩腳寬 ${(outer - archInner).toFixed(1)}，至少 110`);
+    assert.ok(top - 224 >= 130, `mn-arch${suffix} 岩頂厚 ${(top - 224).toFixed(1)}，至少 130`);
+    const ab = neonBox(`mn-arch${suffix}`);
+    assert.ok(ab.max.z - ab.min.z <= 120, `mn-arch${suffix} 厚 ${(ab.max.z - ab.min.z).toFixed(1)}`);
+  }
+});
+
+test('礦車遊樂園：顏色只在礦車遊樂園的十三色調色盤內（加遮蔽變暗）；礦斗主體是白色，給遊戲端染色', async () => {
+  await loadSceneryModels();
+  const toRGB = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+  const c = new THREE.Color();
+  for (const name of Object.keys(MINE)) {
+    const PALETTE = (name === 'mn-wheel-bucket' ? [...MINE_PALETTE, 0xffffff] : MINE_PALETTE).map(toRGB);
+    for (const suffix of ['', '-low']) {
+      let white = 0;
+      for (const g of Object.values(sceneryKit(THREE, name + suffix).geometries())) {
+        const col = g.attributes.color.array;
+        for (let i = 0; i < col.length; i += 3) {
+          c.setRGB(col[i], col[i + 1], col[i + 2]);
+          c.convertLinearToSRGB();
+          const v = [c.r * 255, c.g * 255, c.b * 255];
+          const ok = PALETTE.some((p) => {
+            const k = Math.max(...v) / Math.max(...p);
+            return k >= 0.6 && k <= 1.01 && p.every((x, j) => Math.abs(x * k - v[j]) <= 4);
+          });
+          assert.ok(ok, `${name}${suffix} 有調色盤以外的顏色：${v.map((x) => x.toFixed(0)).join(',')}`);
+          if (Math.min(...v) >= 150 && Math.max(...v) - Math.min(...v) <= 4) white++;
+        }
+      }
+      if (name === 'mn-wheel-bucket') assert.ok(white > 30, `mn-wheel-bucket${suffix} 主體要是白色`);
+    }
+  }
+});
+
+test('礦車遊樂園手機檔：mn-*-low 全在 mine-low.bin（小檔），主檔只放精細版；手機在裂谷會下載它', async () => {
+  const fs = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { parseForged } = await import('../../public/games/kart/forged.js');
+  const read = (n) => {
+    const b = gunzipSync(fs.readFileSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)));
+    return Object.keys(parseForged(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).map((k) => k.split('|')[0]);
+  };
+  const main = new Set(read('mine')), low = new Set(read('mine-low'));
+  for (const n of Object.keys(MINE)) {
+    assert.ok(main.has(n) && !main.has(`${n}-low`), `mine.bin 要有 ${n}、不要有 ${n}-low`);
+    assert.ok(low.has(`${n}-low`) && !low.has(n), `mine-low.bin 要有 ${n}-low、不要有 ${n}`);
+  }
+  assert.ok([...main].every((n) => n.startsWith('mn-') && !n.endsWith('-low')), 'mine.bin 只放 mn-* 精細版');
+  assert.ok([...low].every((n) => n.startsWith('mn-') && n.endsWith('-low')), 'mine-low.bin 只放 mn-*-low');
+  const size = (n) => fs.statSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)).size;
+  assert.ok(size('mine') <= 1.3 * 1024 * 1024, `mine.bin ${size('mine')} 位元組，超過 1.3 MB`);
+  assert.ok(size('mine-low') <= 160 * 1024, `mine-low.bin ${size('mine-low')} 位元組，手機檔要在 160 KB 以內`);
+  // 下載清單：裂谷是原本的房子加礦車遊樂園；其他地圖不下載礦車遊樂園的檔
+  assert.deepEqual(SCENE_LOW.valley, ['mine-low']);
+  assert.deepEqual(lowFiles('valley'), ['valley-low', 'mine-low']);
+  for (const deco of ['neon', 'water', 'trees', 'lantern', 'nowhere']) assert.ok(!lowFiles(deco).includes('mine-low'), `${deco} 不該下載礦車遊樂園的檔`);
+  assert.ok(lowFiles().includes('mine-low'), '電腦版（全部下載）也要有礦車遊樂園的 -low，低畫質才找得到');
+  await loadHomeModels('valley');
+  for (const n of Object.keys(MINE)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在裂谷找不到 ${n}-low`);
 });

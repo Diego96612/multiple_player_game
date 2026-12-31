@@ -9,33 +9,35 @@
 
 座標和遊戲一樣（y 向上），單位是世界單位（這張路寬 476、半寬 238），正面朝 +z、x 是寬，原點在底部中央；例外：
 - mn-sign：原點在路面中央、高度 0，沿 x 橫跨；兩座木架塔柱內側離中央 300（內側淨寬 600），x 在 ±300 內的東西都在 y≥160，柱腳到 y=-40
-- mn-arch：原點在路面中央、高度 0，沿 x 橫跨；地面到 y=200 之間離中央 282 以內沒有東西，腳到 y=-30，沿 z 厚約 70
+- mn-arch：原點在路面中央、高度 0，沿 x 橫跨；地面到 y=200 之間離中央 282 以內沒有東西，腳到 y=-90（埋進起伏的地面），沿 z 厚約 80
 - mn-rail：沿 x 長 120（-60～60），兩端切平、可以無縫接續；軌面 y=0，枕木底 y=-14
 - mn-trestle：頂面 y=0、腳到 y=-120，可以往下疊
 - mn-tower-wheel：原點在轉軸中心，輪子在 x、y 平面，繞 z 軸轉；裝在 mn-tower 的 TOWER_HUB
-- mn-wheel-ring：原點在轉軸中心，輪圈在 x、y 平面，繞 z 軸轉；裝在 mn-wheel 的 WHEEL_HUB；礦斗做成往下垂的樣子
+- mn-wheel-ring：原點在轉軸中心，輪圈在 x、y 平面，繞 z 軸轉；裝在 mn-wheel 的 WHEEL_HUB
+- mn-wheel-bucket：原點在掛點（輪圈上半徑 RING_R 的掛桿），往下垂；遊戲端讓它保持朝下
 
 零件（名稱｜大小｜面數上限：精細／手機）：
-- mn-sign 跨路大招牌（兩座木架塔柱、深藍膠囊牌、黃框粉圈、「礦車樂園」黃色圓胖立體字、燈泡邊框、頂上一台裝滿寶石的礦車）｜寬約 730、高約 400｜20,000／2,400
-- mn-arch 岩石隧道口拱門（圓潤岩塊、紅橘大色帶、木框、頂上一叢大寶石）｜寬約 790、高約 350｜5,000／650
+- mn-sign 跨路大招牌（兩座木架塔柱、深藍膠囊牌、黃框粉圈、「礦車樂園」黃色圓胖立體字、燈泡邊框、頂上一台約兩倍大、裝滿寶石的礦車）｜寬約 745、高約 440｜20,000／2,400
+- mn-arch 厚實圓潤的山洞口拱門（岩頂厚 130 以上、岩腳寬 110 以上、紅橘沙黃大色帶、木框、頂上一叢不對稱的大寶石）｜寬約 1,030、岩頂高約 540（含寶石約 650）｜5,000／650
 - mn-cart 胖胖的礦車（紅車身、黃腰帶、深藍輪子、滿滿的金砂與寶石）｜長約 96、高約 76｜2,500／350
 - mn-rail 高架軌道一段（雙軌加粗枕木）｜長 120｜700／140
 - mn-trestle 高架木支架（四根柱子加斜撐）｜寬約 70、高 120｜700／140
 - mn-station 礦車站（條紋圓拱屋頂、月台、售票亭、旗子）｜寬約 270、高約 205｜9,000／1,100
 - mn-tower 井架觀景塔（不含轉輪）｜高約 340｜和 mn-tower-wheel 合計 9,000／1,100
 - mn-tower-wheel 井架的大轉輪｜直徑約 104
-- mn-wheel 礦斗摩天輪的支架（不含輪圈）｜高約 250｜和 mn-wheel-ring 合計 9,000／1,100
-- mn-wheel-ring 摩天輪輪圈加 8 個水桶造型的礦斗｜半徑約 176
+- mn-wheel 礦斗摩天輪的支架（粗木柱、三角加勁、沙黃長墩座，不含輪圈）｜高約 255｜和 mn-wheel-ring 合計 9,000／1,100
+- mn-wheel-ring 摩天輪粗輪圈（每圈六根輻條、八根掛桿，不含礦斗）｜半徑約 180
+- mn-wheel-bucket 圓胖礦斗（白色主體給遊戲端染色、深藍箍與提把），原點在掛點、往下垂，遊戲裡掛 8 個在半徑 RING_R｜寬約 62、高約 68｜700／140
 - mn-shop-a 礦工帽屋頂的紀念品店｜寬約 150、高約 165｜5,000／650
 - mn-shop-b 木桶形的果汁攤（條紋傘頂）｜寬約 150、高約 190｜同上
 - mn-gem-a、-b、-c 大寶石叢｜高 220、130、70｜900／160
-- mn-rock-a、-b 圓潤分層的紅橘岩柱｜高 420、230｜1,800／260
+- mn-rock-a、-b 寬扁的卡通蘑菇岩與平頂岩（外伸的沙黃大平頂、寬窄不等的水平色帶）｜高 420、230，寬約 300、260｜1,800／260
 - mn-rock-c 路邊矮岩塊｜高約 80｜900／180
 - mn-cactus-a、-b 圓胖仙人掌加花｜高 150、80｜900／180
-- mn-crate 木箱與畫著火花的炸藥桶｜寬約 90｜900／180
+- mn-crate 木箱與青藍炸藥桶（奶油色箍、正面一顆圓潤的火焰）｜寬約 90｜900／180
 - mn-lamp 木柱掛礦燈｜高約 95｜900／180
 - mn-balloon 條紋熱氣球｜高約 220｜1,500／240
-- mn-mesa 遠景平頂山｜寬約 700、高約 320｜400，-low 就是同一個
+- mn-mesa 遠景平頂山｜寬約 700、高約 320，底部往下延伸到 y=-60｜400，-low 就是同一個
 名稱加 -low 的是手機版，只放在 <場景>.low.json（forge.js 打包成 mine-low.bin），主檔只放精細版。
 
 材質鍵只用兩種：paint（一般上色，顏色在頂點色，烘了淡淡的遮蔽）與 glow（自體發光，不烘遮蔽）。
@@ -274,7 +276,7 @@ GEM_COLORS = (GTEAL, GPURP, GPINK)
 
 
 # ================= mn-cart 礦車 =================
-def cart():
+def cart(big=False):
     # 胖胖的車身：下窄上寬的圓角桶，中間一圈黃腰帶
     def body(P):
         x, y, z = P[:, 0], P[:, 1], P[:, 2]
@@ -284,16 +286,20 @@ def cart():
         return (np.linalg.norm(np.maximum(d, 0), axis=1) + np.minimum(d.max(1), 0) - rr) * 0.9
     cuts = [((0, 29, 0), (0, 1, 0)), ((0, 37, 0), (0, 1, 0))]
     pick = lambda C: ((C[:, 1] > 29) & (C[:, 1] < 37)).astype(int)
-    field(body, (-50, 12, -33), (50, 56, 33), 1.0, Q(760, 90), [("paint", RRED), ("paint", YEL)], cuts, pick)
+    field(body, (-50, 12, -33), (50, 56, 33), 1.0, Q(760, 64), [("paint", RRED), ("paint", YEL)], cuts, pick)
     # 車口一圈深藍的圓邊
     rim = lambda P: extrude(np.abs(rbox2(P[:, 0], P[:, 2], 0, 0, 45.5, 29.5, 12)) - 3.6, P[:, 1], 53.5, 4.0, 3.6)
-    field(rim, (-52, 47, -36), (52, 60, 36), 0.9, Q(420, 50), ("paint", NAVY))
+    field(rim, (-52, 47, -36), (52, 60, 36), 0.9, Q(420, 34), ("paint", NAVY))
     # 滿滿的金砂（一整團圓圓的，不是碎片）
     heap = lambda P: smax(smin(ellipsoid((0, 52, 0), (40, 10, 24))(P), ellipsoid((-6, 55, 2), (22, 9, 15))(P), 8.0), 46 - P[:, 1], 3.0)
-    field(heap, (-44, 44, -28), (44, 72, 28), 0.9, Q(280, 40), ("paint", YEL))
+    field(heap, (-44, 44, -28), (44, 72, 28), 0.9, Q(280, 28), ("paint", YEL))
     # 寶石插在金砂上
     gems = (((-12, 52, 2), (-0.3, 1, 0.15), 10.5, 30.0, GTEAL), ((14, 52, -4), (0.4, 1, -0.1), 9.5, 27.0, GPURP),
             ((28, 50, 8), (0.6, 1, 0.35), 7.5, 20.0, GPINK), ((-32, 50, -4), (-0.6, 1, -0.2), 7.0, 18.0, GPINK))
+    if big:
+        # 招牌頂上那台：寶石又胖又大、往外張，遠遠就看得到
+        gems = (((-10, 50, 2), (-0.2, 1, 0.12), 15.0, 34.0, GTEAL), ((16, 50, -2), (0.45, 1, -0.05), 13.5, 30.0, GPURP),
+                ((-34, 48, 2), (-0.9, 1, 0.1), 11.0, 24.0, GPINK), ((36, 48, 6), (0.95, 1, 0.25), 10.5, 23.0, GPINK))
     for b, ax, r, L, col in gems if not nm.LOW else gems[:3]:
         crystal(b, ax, r, L, col, 6, rot=0.3)
     # 四個深藍輪子，黃色輪轂
@@ -301,13 +307,13 @@ def cart():
         for sz in (-1, 1):
             cx, cz = sx * 25, sz * 27
             w = lambda P, cx=cx, cz=cz: extrude(np.hypot(P[:, 0] - cx, P[:, 1] - 12) - 12, P[:, 2], cz, 4.6, 3.4)
-            field(w, (cx - 14, -1, cz - 6), (cx + 14, 26, cz + 6), 0.7, Q(110, 16), ("paint", NAVY))
+            field(w, (cx - 14, -1, cz - 6), (cx + 14, 26, cz + 6), 0.7, Q(110, 12), ("paint", NAVY))
             if not nm.LOW:
                 ball("paint", YEL, (cx, 12, cz + sz * 4.4), (5, 5, 2.4), 10, 5)
 
 
 # ================= mn-sign 跨路大招牌 =================
-SIGN = {"inner": 300.0, "foot": -40.0, "yc": 256.0, "hw": 300.0, "hh": 72.0}
+SIGN = {"inner": 300.0, "foot": -40.0, "yc": 244.0, "hw": 300.0, "hh": 72.0}
 SIGN_TEXT = "礦車樂園"
 
 
@@ -322,7 +328,7 @@ def sign():
             t = np.clip((y + 40) / 380, 0, 1)
             hx = 36 - 8 * t
             hz = 32 - 6 * t
-            cx = sx * (300 + hx)
+            cx = sx * (300.6 + hx)  # 內側面留 0.6 餘裕，減面挪動頂點也不會跨進 300 以內
             d = rbox2(x, z, cx, 0, hx, hz, 13)
             d = smax(smax(d, -40 - y, 4.0), y - 346, 10.0)
             out = d if out is None else np.minimum(out, d)
@@ -371,41 +377,44 @@ def sign():
     field(letters, tlo, thi, 0.8, Q(7600, 700), ("paint", YEL))
     outline = lambda P: extrude(d2(P[:, 0], P[:, 1]) - 3.6, P[:, 2], 12.0, 3.2, 2.8)
     field(outline, tlo, thi, 0.9, Q(2600, 170), ("paint", GPINK))
-    # 頂上一台裝滿寶石的礦車，坐在黃框上
-    placed(cart, 0.95, (0, yc + hh + 7, 0))
+    # 頂上一台裝滿寶石的大礦車（約兩倍大），車身坐在黃框上、輪子跨在框的前後
+    placed(lambda: cart(True), 1.75, (0, yc + hh + 3 - 14 * 1.75, 0))
 
 
 # ================= mn-arch 岩石隧道口拱門 =================
-ARCH = {"inner": 282.0, "clear": 200.0, "foot": -30.0}
+ARCH = {"inner": 282.0, "clear": 200.0, "foot": -90.0}
 
 
 def arch():
-    opening = lambda x, y: rbox2(x, y, 0, 95, 282, 129, 24)  # y -34～224，200 以下全寬 282
-    outer = lambda x, y: rbox2(x, y, 0, 140, 398, 170, 130)
+    # 厚實圓潤的山洞口：岩頂厚 130 以上、兩側岩腳寬 110 以上，外緣幾顆大圓岩塊讓輪廓不規則
+    opening = lambda x, y: rbox2(x, y, 0, 54, 282, 170, 24)  # y -116～224（底下的圓角埋在岩腳底以下），200 以下全寬 282
+    # 外形：下半是圓角大方塊（兩側岩腳），上半是一個大圓拱頂（中央最厚），再黏幾顆大圓岩塊
+    outer = lambda x, y: smin(rbox2(x, y, 0, 110, 440, 200, 150), (np.hypot(x / 450.0, (y - 170) / 330.0) - 1) * 300, 50.0)
 
     def rock(P):
         x, y, z = P[:, 0], P[:, 1], P[:, 2]
-        d = extrude(smax(outer(x, y), -opening(x, y), 8.0), z, 0.0, 31.0, 20.0)
-        for cen, rad in (((-366, 50, 0), (60, 80, 38)), ((366, 50, 0), (60, 80, 38)), ((-362, 196, 0), (64, 70, 40)), ((362, 196, 0), (64, 70, 40)),
-                         ((-236, 300, 0), (104, 54, 36)), ((236, 300, 0), (104, 54, 36)), ((0, 316, 0), (136, 50, 35)),
-                         ((-112, 334, 0), (70, 38, 33)), ((118, 330, 0), (66, 36, 33))):
-            d = smin(d, ellipsoid(cen, rad)(P), 16.0)
-        return smax(d, -30 - y, 3.0)
-    bands = [70.0, 150.0, 236.0, 300.0] if not nm.LOW else [110.0, 250.0]
+        d = extrude(outer(x, y), z, 0.0, 40.0, 30.0)
+        for cen, rad in (((-446, 70, 4), (70, 96, 50)), ((450, 44, -2), (62, 74, 48)), ((-420, 250, 0), (72, 86, 50)), ((416, 286, 4), (78, 96, 52)),
+                         ((-330, 404, 2), (110, 78, 50)), ((318, 420, -2), (100, 66, 48)), ((130, 494, 0), (124, 44, 44))):
+            d = smin(d, ellipsoid(cen, rad)(P), 26.0)
+        d = smax(d, -extrude(opening(x, y), z, 0.0, 80.0, 1.0), 14.0)
+        return smax(d, -90 - y, 3.0)
+    bands = [70.0, 150.0, 182.0, 280.0, 384.0, 470.0] if not nm.LOW else [150.0, 330.0]
+    cols = [RRED, ROCK, SAND, ROCK, RRED, ROCK, SAND] if not nm.LOW else [RRED, ROCK, SAND]
     cuts = [((0, b, 0), (0, 1, 0)) for b in bands]
-    pick = lambda C: (np.searchsorted(bands, C[:, 1]) % 2).astype(int)
-    field(rock, (-430, -32, -40), (430, 372, 40), 1.9, Q(2500, 210), [("paint", ROCK), ("paint", RRED)], cuts, pick)
-    # 木框：兩根柱子加一根橫梁，前後兩面都有，微微凸出岩面
+    pick = lambda C: np.searchsorted(bands, C[:, 1]).astype(int)
+    field(rock, (-526, -92, -56), (530, 542, 56), 2.0, Q(2150, 260), [("paint", c) for c in cols], cuts, pick)
+    # 木框：兩根柱子加一根橫梁，前後兩面都有，凸出岩面
     for sz in (-1, 1):
-        parts = [rbox((sx * 294, 97, sz * 27), (12, 127, 8), 5.0) for sx in (-1, 1)] + [rbox((0, 214, sz * 27), (306, 12, 8), 5.0)]
-        field(union(parts), (-310, -32, sz * 27 - 10), (310, 228, sz * 27 + 10), 1.1, Q(560, 50), ("paint", WOOD))
+        parts = [rbox((sx * 296, 67, sz * 42), (14, 157, 9), 5.0) for sx in (-1, 1)] + [rbox((0, 216, sz * 42), (310, 14, 9), 5.0)]
+        field(union(parts), (-312, -92, sz * 42 - 11), (312, 232, sz * 42 + 11), 1.2, Q(560, 50), ("paint", WOOD))
     # 橫梁正面一排燈泡
     for x in (np.linspace(-240, 240, 7) if not nm.LOW else (-160, 0, 160)):
-        ball("glow", CREAM, (float(x), 214, 35.5), (5.5, 5.5, 3.2), Q(10, 6), Q(5, 3))
-    # 頂上一叢大寶石
-    gems = (((0, 340, 0), (0, 1, 0.05), 30.0, 96.0, GTEAL), ((-58, 334, 4), (-0.45, 1, 0.1), 23.0, 80.0, GPURP),
-            ((60, 334, -2), (0.5, 1, 0.05), 24.0, 86.0, GPINK), ((-108, 344, 6), (-0.8, 1, 0.2), 14.0, 46.0, GPINK),
-            ((112, 340, 6), (0.85, 1, 0.15), 14.0, 44.0, GTEAL))
+        ball("glow", CREAM, (float(x), 216, 52), (5.8, 5.8, 3.4), Q(10, 6), Q(5, 3))
+    # 頂上一叢大寶石（左右不對稱：大的偏左、右邊一顆斜躺的中寶石）
+    gems = (((-50, 482, 6), (-0.1, 1, 0.1), 56.0, 168.0, GTEAL), ((70, 482, 4), (0.45, 1, 0.12), 42.0, 132.0, GPINK),
+            ((-168, 462, 10), (-0.62, 1, 0.18), 34.0, 104.0, GPURP), ((204, 466, 12), (1.0, 1, 0.25), 24.0, 70.0, GTEAL),
+            ((-286, 430, 14), (-0.8, 1, 0.3), 20.0, 56.0, GPINK))
     for b, ax, r, L, col in gems if not nm.LOW else gems[:3]:
         crystal(b, ax, r, L, col, 6, rot=0.25)
 
@@ -417,16 +426,16 @@ def rail():
         field(rbox((x, -9.5, 0), (8.5, 4.5, 32), 3.0), (x - 10, -15, -34), (x + 10, -4, 34), 0.8, Q(120, 22), ("paint", WOOD))
     # 雙軌：兩條深藍圓軌（兩端切平），軌面 y=0
     for z in (-20, 20):
-        tube("paint", NAVY, line((-60, -3.2, z), (60, -3.2, z), 3), 3.2, Q(8, 5), (0, 1, 0), caps=False)
+        tube("paint", NAVY, line((-60, -3.2, z), (60, -3.2, z), Q(3, 2)), 3.2, Q(8, 5), (0, 1, 0), caps=False)
     # 軌道下一根縱向深木梁（接支架）
-    tube("paint", DWOOD, line((-60, -11, 0), (60, -11, 0), 3), 3.0, Q(6, 4), (0, 1, 0), caps=False)
+    tube("paint", DWOOD, line((-60, -11, 0), (60, -11, 0), Q(3, 2)), 3.0, Q(6, 4), (0, 1, 0), caps=False)
 
 
 def trestle():
     # 四根柱子（頂面 y=0、腳到 y=-120），兩面交叉斜撐，頂上兩根橫梁
     for sx in (-1, 1):
         for sz in (-1, 1):
-            tube("paint", WOOD, line((sx * 28, -120, sz * 28), (sx * 28, -6, sz * 28), 3), 5.5, Q(8, 5), (1, 0, 0), caps=False)
+            tube("paint", WOOD, line((sx * 28, -120, sz * 28), (sx * 28, -6, sz * 28), Q(3, 2)), 5.5, Q(8, 5), (1, 0, 0), caps=False)
     for sx in (-1, 1):
         field(rbox((sx * 28, -4, 0), (6.5, 4, 36), 2.5), (sx * 28 - 8, -9, -38), (sx * 28 + 8, 1, 38), 0.8, Q(80, 14), ("paint", WOOD))
     for sz in (-1, 1):
@@ -532,57 +541,74 @@ WHEEL_HUB = (0.0, 240.0, 0.0)  # mn-wheel-ring 的原點放在這裡
 RING_R = 170.0
 
 
+RING_Z = 34.0  # 輪圈前後兩圈的位置（礦斗在中間，|z| 22 以內）
+LEG_Z = (64.0, 78.0)  # 支架木柱在轉軸處與柱腳的 z（離輪圈夠遠，轉起來不會碰到）
+
+
 def wheel():
     hx, hy, hz = WHEEL_HUB
-    # 兩組 A 字支架（前後各一），底下圓胖的沙黃墩座，中間深藍轉軸
+    z0, z1 = LEG_Z
+    # 兩組 A 字支架（前後各一）：粗木柱、橫梁加兩道斜撐成三角，柱腳踩在沙黃的長墩座上，中間深藍轉軸
     for sz in (-1, 1):
         for sx in (-1, 1):
-            tube("paint", WOOD, line((sx * 118, 4, sz * 46), (sx * 4, hy, sz * 36), Q(6, 3)), np.linspace(10, 7, Q(6, 3)), Q(10, 5), (0, 0, 1), caps=False)
-            field(rbox((sx * 118, 8, sz * 46), (18, 9, 18), 8.0), (sx * 118 - 20, -2, sz * 46 - 20), (sx * 118 + 20, 18, sz * 46 + 20), 0.9, Q(120, 20), ("paint", SAND))
-        tube("paint", DWOOD, line((-78, 84, sz * 43), (78, 84, sz * 43), 2), 4.2, Q(8, 5), (0, 1, 0))
-        if not nm.LOW:
-            tube("paint", DWOOD, line((-40, 162, sz * 40), (40, 162, sz * 40), 2), 3.6, 8, (0, 1, 0))
-    tube("paint", NAVY, line((0, hy, -44), (0, hy, 44), 3), 6.0, Q(12, 6), (1, 0, 0))
+            tube("paint", WOOD, line((sx * 120, 10, sz * z1), (sx * 7, hy, sz * z0), Q(6, 3)), np.linspace(18, 13, Q(6, 3)), Q(12, 6), (0, 0, 1), caps=False)
+        leg = lambda y, sx: (sx * (120 - 113 * (y - 10) / (hy - 10)), y, sz * (z1 - (z1 - z0) * (y - 10) / (hy - 10)))
+        tube("paint", DWOOD, line(leg(86, -1), leg(86, 1), 2), 8.0, Q(10, 5), (0, 1, 0))
+        # 三角加勁：橫梁中央往上到兩邊木柱
+        for sx in (-1, 1):
+            tube("paint", DWOOD, line((0, 86, sz * (z1 - (z1 - z0) * 76 / (hy - 10))), leg(176, sx), 2), 6.0, Q(8, 4), (0, 1, 0))
+    # 前後兩組支架之間的橫拉桿（側面看也是三角）
+    for sx in (-1, 1):
+        a0 = (sx * (120 - 113 * 76 / (hy - 10)), 86, 0)
+        tube("paint", DWOOD, line((a0[0], 86, -(z1 - (z1 - z0) * 76 / (hy - 10))), (a0[0], 86, z1 - (z1 - z0) * 76 / (hy - 10)), 2), 6.0, Q(8, 4), (1, 0, 0))
+        # 墩座：一條圓胖的沙黃長墩，前後兩根柱腳都踩在上面，柱腳一圈深木箍
+        field(rbox((sx * 120, 13, 0), (32, 13, z1 + 30), 11.0), (sx * 120 - 34, -2, -z1 - 32), (sx * 120 + 34, 28, z1 + 32), 1.2, Q(320, 30), ("paint", SAND))
+    tube("paint", NAVY, line((0, hy, -z0 - 18), (0, hy, z0 + 18), 3), 9.0, Q(12, 6), (1, 0, 0))
     for sz in (-1, 1):
-        ball("paint", YEL, (0, hy, sz * 44), (9, 9, 5), Q(12, 6), Q(6, 3))
+        ball("paint", YEL, (0, hy, sz * (z0 + 18)), (14, 14, 7), Q(12, 6), Q(6, 3))
 
 
-def bucket(cx, cy, col):
-    """水桶造型的礦斗：下窄上寬的圓桶、黃色桶口、提把往上掛在轉軸上（pivot 在 (cx, cy)）。"""
-    top = cy - 14
-    body = revolve(lambda rr, y: smax(smax(rr - (14 + 5 * np.clip((y - (top - 34)) / 34, 0, 1)), (top - 34) - y, 5.0), y - top, 3.0), (cx, 0, 0))
-    field(body, (cx - 21, top - 36, -21), (cx + 21, top + 2, 21), 0.9, Q(170, 34), ("paint", col))
-    if nm.LOW:
-        tube("paint", NAVY, line((cx, top, 0), (cx, cy, 0), 2), 2.0, 4, (1, 0, 0), caps=False)
-        return
-    ptorus("paint", YEL, (cx, top, 0), 19, 2.6, 16, 5, "y")
-    arc = [(cx + math.cos(t) * 19, top + math.sin(t) * 14, 0) for t in np.linspace(0, math.pi, 6)]
-    tube("paint", NAVY, arc, 1.8, 5, (0, 0, 1), caps=False)
-    tube("paint", NAVY, line((cx, cy - 1, 0), (cx, cy - 12, 0), 2), 1.8, 5, (1, 0, 0), caps=False)
-    tube("paint", NAVY, line((cx, cy, -26), (cx, cy, 26), 2), 2.6, 6, (1, 0, 0), caps=False)
+def wheel_bucket():
+    """圓胖的礦斗：原點在掛點，往下垂；主體白色（遊戲端用 instanceColor 染色），兩道深藍箍，深藍提把掛在掛點上。"""
+    top, bot = -22.0, -64.0
+
+    def body(P):
+        x, y, z = P[:, 0], P[:, 1], P[:, 2]
+        t = np.clip((y - bot) / (top - bot), 0, 1)
+        r = 21 + 10 * np.sin(math.pi * (0.2 + 0.7 * t))
+        hoop = 1.6 * (np.exp(-((y + 30) / 2.6) ** 2) + np.exp(-((y + 54) / 2.6) ** 2))
+        rr = np.hypot(x, z / 0.72)
+        return smax(smax(rr - r - hoop, bot - y, 12.0), y - top, 7.0)
+    hb = Q([-57.0, -51.0, -33.0, -27.0], [-33.0, -27.0])
+    cuts = [((0, b, 0), (0, 1, 0)) for b in hb]
+    pick = lambda C: (np.searchsorted(hb, C[:, 1]) % 2).astype(int)
+    field(body, (-34, bot - 2, -26), (34, top + 2, 26), Q(1.0, 1.9), Q(270, 34), [("paint", 0xFFFFFF), ("paint", NAVY)], cuts, pick)
+    # 提把：從兩側桶口往上彎到掛點
+    arc = [(math.cos(t) * 26, top + 2 + math.sin(t) * 22, 0) for t in np.linspace(0, math.pi, Q(9, 4))]
+    tube("paint", NAVY, arc, 2.6, Q(6, 4), (0, 0, 1), caps=False)
 
 
 def wheel_ring():
-    # 前後兩圈：外圈紅、內圈黃，八根輻條，正面一圈燈泡
-    for z in (-24, 24):
-        ptorus("paint", RRED, (0, 0, z), RING_R, 5.5, Q(64, 18), Q(7, 4), "z")
+    # 前後兩圈粗輪圈：外圈紅、內圈黃，每圈六根粗輻條，正面一圈燈泡；八個掛點各一根穿過兩圈的掛桿（礦斗另做 mn-wheel-bucket）
+    for z in (-RING_Z, RING_Z):
+        ptorus("paint", RRED, (0, 0, z), RING_R, 10.0, Q(56, 16), Q(8, 4), "z")
         if not nm.LOW:
-            ptorus("paint", YEL, (0, 0, z), 140, 3.6, 48, 5, "z")
-        for k in range(8):
-            a = TAU * k / 8 + TAU / 16
-            tube("paint", CREAM, line((math.cos(a) * 12, math.sin(a) * 12, z), (math.cos(a) * RING_R, math.sin(a) * RING_R, z), 2), 2.6, Q(6, 3), (0, 0, 1), caps=False)
+            ptorus("paint", YEL, (0, 0, z), 136, 6.5, 40, 6, "z")
+        for k in range(6):
+            a = TAU * k / 6 + TAU / 12
+            tube("paint", CREAM, line((math.cos(a) * 20, math.sin(a) * 20, z), (math.cos(a) * (RING_R - 4), math.sin(a) * (RING_R - 4), z), 2), 4.7, Q(8, 4), (0, 0, 1), caps=False)
     # 輪轂：黃色圓餅，兩面中間發光
-    field(lambda P: extrude(np.hypot(P[:, 0], P[:, 1]) - 20, P[:, 2], 0.0, 30.0, 8.0), (-22, -22, -32), (22, 22, 32), 1.0, Q(360, 40), ("paint", YEL))
+    field(lambda P: extrude(np.hypot(P[:, 0], P[:, 1]) - 30, P[:, 2], 0.0, RING_Z + 6, 9.0), (-32, -32, -RING_Z - 8), (32, 32, RING_Z + 8), 1.2, Q(360, 40), ("paint", YEL))
     for sz in (-1, 1):
-        ball("glow", CREAM, (0, 0, sz * 30.5), (9, 9, 3), Q(12, 6), Q(4, 2))
+        ball("glow", CREAM, (0, 0, sz * (RING_Z + 6.5)), (13, 13, 3), Q(12, 6), Q(4, 2))
     for k in range(Q(16, 0)):
-        a = TAU * k / 16
-        ball("glow", CREAM, (math.cos(a) * RING_R, math.sin(a) * RING_R, 30.5), 4.6, 6, 4)
-    # 八個礦斗：轉軸穿過前後兩圈，礦斗吊在中間
-    cols = (BLUE, GPINK, GTEAL, GPURP)
+        a = TAU * (k + 0.5) / 16
+        ball("glow", CREAM, (math.cos(a) * RING_R, math.sin(a) * RING_R, RING_Z + 10.5), 5.5, 6, 4)
+    # 八根掛桿：礦斗的掛點，半徑 RING_R
     for k in range(8):
         a = TAU * k / 8
-        bucket(math.cos(a) * RING_R, math.sin(a) * RING_R, cols[k % 4])
+        cx, cy = math.cos(a) * RING_R, math.sin(a) * RING_R
+        tube("paint", NAVY, line((cx, cy, -RING_Z), (cx, cy, RING_Z), 2), 3.6, Q(6, 4), (1, 0, 0), caps=False)
 
 
 # ================= 小屋 =================
@@ -625,16 +651,16 @@ def shop_b():
         t = np.clip(y / 122, 0, 1)
         r = 58 + 9 * np.sin(math.pi * t) + 0.9 * np.cos(18 * a)
         return smax(smax(rr - r, -y, 3.0), y - 122, 6.0)
-    field(barrel, (-70, -2, -70), (70, 124, 70), 1.2, Q(1300, 150), ("paint", WOOD))
+    field(barrel, (-70, -2, -70), (70, 124, 70), 1.2, Q(1300, 110), ("paint", WOOD))
     for y in (16, 106):
         rr = 58 + 9 * math.sin(math.pi * y / 122)
-        ptorus("paint", DWOOD, (0, y, 0), rr + 0.4, 3.6, Q(44, 14), Q(6, 3), "y")
+        ptorus("paint", DWOOD, (0, y, 0), rr + 0.4, 3.6, Q(44, 12), Q(6, 3), "y")
     win = decal(barrel, lambda P: rbox2(P[:, 0], P[:, 1], 0, 66, 30, 20, 10), 2.6, 2.0, lambda P: P[:, 2] - 30)
     field(win, (-34, 44, 30), (34, 90, 72), 0.8, Q(300, 50), ("glow", CREAM), thin=nm.LOW)
     field(rbox((0, 44, 66), (34, 3, 9), 2.5), (-36, 39, 55), (36, 49, 77), 0.7, Q(200, 30), ("paint", DWOOD))
     cuts, look, pickx = nm.stripes_by_x(36, 6, (GPINK, CREAM))
     look = [("paint", GPINK), ("paint", CREAM)]
-    field(nm.awning(36, (58, 96), (82, 84), 2.6, 6, 4.0), (-38, 78, 54), (38, 100, 90), 0.7, Q(420, 40), look, cuts, pickx)
+    field(nm.awning(36, (58, 96), (82, 84), 2.6, 6, 4.0), (-38, 78, 54), (38, 100, 90), 0.7, Q(420, 30), look, cuts, pickx)
     # 桶蓋、傘柄與條紋大傘
     field(revolve(lambda rr, y: rbox2(rr, y, 0, 125, 56, 4, 3.5)), (-58, 119, -58), (58, 131, 58), 1.0, Q(260, 40), ("paint", DWOOD))
     tube("paint", DWOOD, line((0, 126, 0), (0, 186, 0), 3), 3.0, Q(8, 5), (1, 0, 0))
@@ -649,7 +675,7 @@ def shop_b():
     sec = Q(8, 4)
     cutsu = [((0, 0, 0), (math.cos(TAU * k / sec + 0.4), 0, math.sin(TAU * k / sec + 0.4))) for k in range(sec // 2)]
     picku = lambda C: (np.floor(((np.arctan2(C[:, 2], C[:, 0]) - 0.4 + math.pi / 2) % TAU) / (TAU / sec)).astype(int) % 2)
-    field(umb, (-82, 140, -82), (82, 188, 82), 1.0, Q(1100, 90), [("paint", GPINK), ("paint", CREAM)], cutsu, picku, thin=nm.LOW)
+    field(umb, (-82, 140, -82), (82, 188, 82), 1.0, Q(1100, 64), [("paint", GPINK), ("paint", CREAM)], cutsu, picku, thin=nm.LOW)
     ball("paint", YEL, (0, 188, 0), 5.5, Q(10, 6), Q(5, 3))
 
 
@@ -686,53 +712,76 @@ def gem_c():
 
 
 # ================= 岩柱與岩塊 =================
-def pillar(H, R0, ntier, seed):
-    """圓潤分層的岩柱：一層一層鼓起來（層與層之間收一道溝），色帶剛好落在溝上，整齊的水平大帶；頂上平平圓圓。"""
-    Ht = H / ntier
+def butte(H, prof, cap, lean, seed, bands, cols, lumps=()):
+    """寬扁的卡通平頂岩：prof 是 (y, 半寬) 的平滑外形（中間可以收腰），cap=(底, 半寬, 圓角) 是往外伸的大平頂，
+    斷面是不規則的圓角橢圓（低頻起伏，不會一圈圈鼓起），lean 讓整根微微彎；bands 是寬窄不等的水平色帶分界。"""
+    ys = np.array([q[0] for q in prof], float)
+    rs = np.array([q[1] for q in prof], float)
+    c0, cr, crr = cap
 
     def f(P):
         x, y, z = P[:, 0], P[:, 1], P[:, 2]
-        a = np.arctan2(z, x)
-        rr = np.hypot(x, z / 0.82)
-        s = np.clip(y, 0, H) / Ht
-        fr = s - np.floor(s)
-        tier = np.floor(s)
-        R = R0 * (1 - 0.2 * y / H) * (1 + 0.05 * np.cos(2 * a + seed + tier * 0.9) + 0.035 * np.cos(3 * a - seed))
-        R = R + 0.09 * R0 * np.sin(math.pi * fr) ** 0.7 - 0.05 * R0
-        R = R + 0.12 * R0 * np.exp(-np.maximum(y, 0) / (0.06 * H))
-        return smax(smax((rr - R) * 0.72, -y, 4.0), y - H, 0.14 * R0)
-    bands = [Ht * k for k in range(1, ntier)]
+        t = np.clip(y / H, 0, 1)
+        xx = x - lean * np.sin(math.pi * t)
+        a = np.arctan2(z, xx)
+        wob = 1 + 0.07 * np.cos(2 * a + seed + 1.6 * t) + 0.045 * np.cos(3 * a - seed * 1.7) + 0.03 * np.cos(5 * a + seed * 2.3 + 2.0 * t)
+        rr = np.hypot(xx, z / 0.78) / wob
+        R = np.interp(y, ys, rs)
+        stem = smax(smax((rr - R) * 0.8, -y, 4.0), y - (H - 12), 6.0)
+        # 平頂：圓角的扁圓盤，比下面寬一圈；頂面平平的
+        dome = 7.0 * (1 - np.clip(rr / cr, 0, 1) ** 2)  # 頂面中央微微隆起
+        top = rbox2(rr, y - dome, 0, (c0 + H - 7) / 2, cr, (H - 7 - c0) / 2, crr) * 0.8
+        d = smin(stem, top, 0.07 * cr)
+        for ang, ly, lr, lh in lumps:
+            r0 = np.interp(ly, ys, rs) * 0.72
+            cx = math.cos(ang) * r0 + lean * math.sin(math.pi * ly / H)
+            d = smin(d, ellipsoid((cx, ly, math.sin(ang) * r0 * 0.78), (lr, lh, lr * 0.9))(P), 0.5 * lr)
+        return smax(d, -y, 4.0)
     cuts = [((0, b, 0), (0, 1, 0)) for b in bands]
-    cols = [("paint", RRED), ("paint", ROCK), ("paint", SAND)]
+    look = [("paint", c) for c in cols]
 
     def pick(C):
-        t = np.searchsorted(bands, C[:, 1])
-        return np.where(t >= ntier - 1, 2, t % 2)
-    return f, cuts, cols, pick
+        return np.searchsorted(bands, C[:, 1]).astype(int)
+    return f, cuts, look, pick
 
 
 def rock_a():
-    f, cuts, cols, pick = pillar(420.0, 88.0, 6, 0.7)
-    field(f, (-112, -2, -94), (112, 422, 94), 2.0, Q(1650, 240), cols, cuts, pick)
+    # 微微彎的岩身與鼓包讓外形偏右，整組往左挪 6，原點回到寬度中央
+    placed(_rock_a, 1.0, (-6, 0, 0))
+
+
+def _rock_a():
+    # 蘑菇岩：寬寬的岩腳往上收腰，頂上一大片往外伸的平頂；色帶寬窄不等
+    H = 420.0
+    prof = [(0, 128), (40, 122), (120, 106), (210, 94), (290, 92), (340, 104), (420, 112)]
+    bands, cols = Q(([84.0, 118.0, 224.0, 252.0, 352.0, 398.0], [RRED, SAND, ROCK, SAND, RRED, ROCK, SAND]), ([118.0, 352.0], [RRED, ROCK, SAND]))
+    f, cuts, look, pick = butte(H, prof, (338.0, 150.0, 30.0), 14.0, 0.7, bands, cols,
+                                ((0.4, 60, 70, 64), (2.6, 150, 62, 80), (-1.2, 250, 56, 52), (1.5, 96, 60, 70)))
+    field(f, (-184, -2, -140), (192, 432, 140), 2.0, Q(960, 110), look, cuts, pick)
 
 
 def rock_b():
-    f, cuts, cols, pick = pillar(230.0, 66.0, 4, 2.1)
-    field(f, (-86, -2, -72), (86, 232, 72), 1.6, Q(1650, 240), cols, cuts, pick)
+    # 寬扁的平頂岩：下寬上略收，頂上一圈外伸的平頂；色帶比 a 少、寬度也不一樣
+    H = 230.0
+    prof = [(0, 120), (60, 110), (130, 96), (180, 92), (230, 100)]
+    bands, cols = Q(([58.0, 132.0, 152.0, 206.0], [RRED, ROCK, SAND, RRED, SAND]), ([132.0, 206.0], [RRED, ROCK, SAND]))
+    f, cuts, look, pick = butte(H, prof, (176.0, 140.0, 24.0), -8.0, 2.1, bands, cols,
+                                ((-0.3, 96, 44, 40), (2.4, 120, 50, 48), (1.2, 52, 46, 40)))
+    field(f, (-160, -2, -126), (160, 242, 126), 1.6, Q(1000, 110), look, cuts, pick)
 
 
 def rock_c():
     def f(P):
         d = smin(smin(ellipsoid((-10, 34, 0), (52, 46, 40))(P), ellipsoid((40, 22, 8), (34, 28, 28))(P), 12.0), ellipsoid((-48, 16, 12), (26, 20, 22))(P), 10.0)
         return smax(d, -P[:, 1], 4.0)
-    field(f, (-78, -2, -44), (78, 82, 44), 1.1, Q(820, 160), [("paint", ROCK), ("paint", RRED)], [((0, 30, 0), (0, 1, 0))], lambda C: (C[:, 1] < 30).astype(int))
+    field(f, (-78, -2, -44), (78, 82, 44), 1.1, Q(730, 105), [("paint", ROCK), ("paint", RRED)], [((0, 30, 0), (0, 1, 0))], lambda C: (C[:, 1] < 30).astype(int))
 
 
 # ================= 仙人掌 =================
 def flower(cen, r):
     cen = V3(cen)
     pet = [ellipsoid(tuple(cen + V3((math.cos(TAU * k / 5) * r * 0.62, 0, math.sin(TAU * k / 5) * r * 0.62))), (r * 0.5, r * 0.22, r * 0.5)) for k in range(5)]
-    field(union(pet, 2.0), tuple(cen - r - 3), tuple(cen + r + 3), max(0.45, r / 16), Q(200, 40), ("paint", GPINK))
+    field(union(pet, 2.0), tuple(cen - r - 3), tuple(cen + r + 3), max(0.45, r / 16), Q(200, 30), ("paint", GPINK))
     ball("paint", YEL, tuple(cen + V3((0, r * 0.18, 0))), (r * 0.34, r * 0.2, r * 0.34), Q(10, 6), Q(5, 3))
 
 
@@ -745,7 +794,7 @@ def cactus_a():
     def f(P):
         a = np.arctan2(P[:, 2], P[:, 0])
         return smax(body(P) - 0.9 * np.cos(10 * a), -P[:, 1], 3.0)
-    field(f, (-56, -2, -28), (58, 148, 28), 1.0, Q(700, 140), ("paint", CACT))
+    field(f, (-56, -2, -28), (58, 148, 28), 1.0, Q(680, 112), ("paint", CACT))
     flower((0, 145, 0), 15.0)
 
 
@@ -753,7 +802,7 @@ def cactus_b():
     def f(P):
         a = np.arctan2(P[:, 2], P[:, 0])
         return smax(ellipsoid((0, 34, 0), (34, 38, 34))(P) - 1.3 * np.cos(9 * a), -P[:, 1], 4.0)
-    field(f, (-38, -2, -38), (38, 74, 38), 0.8, Q(700, 140), ("paint", CACT))
+    field(f, (-38, -2, -38), (38, 74, 38), 0.8, Q(700, 128), ("paint", CACT))
     flower((0, 71, 0), 12.0)
 
 
@@ -761,31 +810,43 @@ def cactus_b():
 def crate():
     # 木箱：圓角方塊，十二條邊上一圈凸起的深木框
     c0, half = V3((-18, 22, -2)), V3((24, 22, 24))
-    field(rbox(tuple(c0), tuple(half), 5.0), (-44, -2, -28), (8, 46, 24), 0.8, Q(260, 50), ("paint", WOOD))
+    field(rbox(tuple(c0), tuple(half), 5.0), (-44, -2, -28), (8, 46, 24), 0.8, Q(220, 24), ("paint", WOOD))
 
     def frame(P):
         q = np.sort(np.abs(P - c0) - half, axis=1)
         return smax(rbox(tuple(c0), tuple(half + 1.6), 5.5)(P), -(q[:, 1] + 5.0), 1.2)
-    field(frame, (-45, -2, -29), (9, 47, 25), 0.7, Q(300, 50), ("paint", DWOOD))
-    # 炸藥桶：紅桶、上下黃箍，正面一道黃色鋸齒火花；桶頂一條捲捲的引信，尾端發光
+    field(frame, (-45, -2, -29), (9, 47, 25), 0.7, Q(240, 24), ("paint", DWOOD))
+    # 炸藥桶：青藍桶身、上下奶油色箍，正面一顆圓潤的黃色火焰（圓底尖頂的水滴形），桶頂一條捲捲的引信，尾端發光
     surf = revolve(lambda rr, y: smax(smax(rr - (19 + 2.5 * np.sin(math.pi * np.clip(y / 50, 0, 1))), -y, 3.0), y - 50, 4.0), (24, 0, 6))
-    field(surf, (2, -2, -16), (46, 52, 28), 0.8, Q(300, 50), [("paint", YEL), ("paint", RRED)],
+    field(surf, (2, -2, -16), (46, 52, 28), 0.8, Q(220, 12), [("paint", CREAM), ("paint", BLUE)],
           [((0, 9, 0), (0, 1, 0)), ((0, 41, 0), (0, 1, 0))], lambda C: ((C[:, 1] > 9) & (C[:, 1] < 41)).astype(int))
-    zig = [(14, 24), (21, 32), (25, 20), (30, 30), (35, 19)]
-    spark = decal(surf, lambda P: np.min([seg2(P[:, 0], P[:, 1], *zig[i], *zig[i + 1]) for i in range(4)], 0) - 2.4, 2.0, 1.5, lambda P: P[:, 2] - 14)
-    field(spark, (8, 14, 14), (40, 36, 32), 0.5, Q(160, 30), ("paint", YEL), thin=nm.LOW)
-    tube("paint", DWOOD, bez([(24, 49, 6), (24, 60, 6), (34, 62, 10), (32, 70, 12)], Q(8, 4)), 1.8, Q(6, 4), (1, 0, 0))
-    ball("glow", YEL, (32, 72, 12), 4.0, Q(10, 6), Q(5, 3))
+
+    def drop(x, y, ax, ay, bx, by, r0, r1):
+        t = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
+        return np.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay))) - (r0 * (1 - t) ** 0.8 + r1 * t)
+
+    def flame(P):
+        # 圓潤的火焰：圓底往上收成彎彎的尖，左邊再冒一小簇火舌
+        x, y = P[:, 0], P[:, 1]
+        main = smin(drop(x, y, 23.5, 21.0, 25.0, 31.0, 7.2, 3.2), drop(x, y, 25.0, 30.0, 28.5, 38.0, 3.4, 1.1), 2.0)
+        return smin(main, drop(x, y, 19.5, 23.0, 16.0, 31.5, 3.6, 1.0), 1.6)
+    spark = decal(surf, flame, 2.2, 1.5, lambda P: P[:, 2] - 14)
+    field(spark, (12, 12, 14), (36, 40, 32), 0.5, Q(120, 16), ("paint", YEL), thin=nm.LOW)
+    if not nm.LOW:
+        core = decal(surf, lambda P: np.hypot(P[:, 0] - 23.8, (P[:, 1] - 22.5) * 0.8) - 3.6 + 0.0 * P[:, 2], 3.2, 0.5, lambda P: P[:, 2] - 14)
+        field(core, (16, 15, 18), (32, 32, 32), 0.4, 60, ("paint", ROCK), thin=True)
+    tube("paint", DWOOD, bez([(24, 49, 6), (24, 60, 6), (34, 62, 10), (32, 70, 12)], Q(8, 3)), 1.8, Q(6, 3), (1, 0, 0), caps=not nm.LOW)
+    ball("glow", YEL, (32, 72, 12), 4.0, Q(10, 5), Q(5, 2))
 
 
 def lamp():
     # 木柱（底部微微外擴）、往前伸的橫臂、吊著一盞深藍帽的礦燈
     post = revolve(lambda rr, y: smax(smax(rr - (5.2 + 4 * np.exp(-np.maximum(y, 0) / 6)), -y, 2.0), y - 92, 3.0))
-    field(post, (-11, -2, -11), (11, 94, 11), 0.6, Q(240, 50), ("paint", WOOD))
+    field(post, (-11, -2, -11), (11, 94, 11), 0.6, Q(240, 36), ("paint", WOOD))
     tube("paint", WOOD, line((0, 86, 0), (0, 86, 26), 3), 3.0, Q(8, 5), (1, 0, 0))
     tube("paint", DWOOD, line((0, 86, 24), (0, 76, 24), 2), 1.2, Q(6, 4), (1, 0, 0), caps=False)
     lantern = revolve(lambda rr, y: smax(smax(rr - 7.5, 54 - y, 3.0), y - 74, 3.0), (0, 0, 24))
-    field(lantern, (-10, 52, 14), (10, 76, 34), 0.5, Q(200, 40), [("paint", NAVY), ("glow", YEL), ("paint", NAVY)],
+    field(lantern, (-10, 52, 14), (10, 76, 34), 0.5, Q(200, 30), [("paint", NAVY), ("glow", YEL), ("paint", NAVY)],
           [((0, 58, 0), (0, 1, 0)), ((0, 70, 0), (0, 1, 0))], lambda C: np.searchsorted([58.0, 70.0], C[:, 1]))
     if not nm.LOW:
         ball("paint", NAVY, (0, 75, 24), (9.5, 3, 9.5), 12, 4)
@@ -797,9 +858,31 @@ def balloon():
     sec = 8
     cuts = [((0, 0, 0), (math.cos(TAU * k / sec), 0, math.sin(TAU * k / sec))) for k in range(sec // 2)]
     pick = lambda C: (np.floor((np.arctan2(C[:, 2], C[:, 0]) % TAU) / (TAU / sec)).astype(int) % 2)
-    field(env, (-72, 46, -72), (72, 222, 72), 1.4, Q(1000, 150), [("paint", GPINK), ("paint", YEL)], cuts, pick)
-    ptorus("paint", BLUE, (0, 62, 0), 15, 2.6, Q(20, 8), Q(6, 4), "y")
-    field(rbox((0, 13, 0), (17, 13, 17), 5.0), (-19, -2, -19), (19, 28, 19), 0.7, Q(200, 30), ("paint", WOOD))
+    if not nm.LOW:
+        field(env, (-72, 46, -72), (72, 222, 72), 1.4, 570, [("paint", GPINK), ("paint", YEL)], cuts, pick)
+    else:
+        # 手機版：直接用經緯面拼，每條直條自己一塊（不用切開分色，面數省很多），法線照圓胖的外形算
+        prof = [(16.0, 64.0), (47.0, 106.0), (68.0, 152.0), (55.0, 201.0), (0.0, 220.0)]
+        sub = 2
+        for k in range(sec):
+            Vs, Ns, Fs = [], [], []
+            for i, (r, y) in enumerate(prof):
+                i0, i1 = max(i - 1, 0), min(i + 1, len(prof) - 1)
+                dr, dy = prof[i1][0] - prof[i0][0], prof[i1][1] - prof[i0][1]
+                for j in range(sub + 1):
+                    th = TAU * (k + j / sub) / sec
+                    d = V3((math.cos(th), 0, math.sin(th)))
+                    Vs.append(d * r + V3((0, y, 0)))
+                    n = d * dy - V3((0, dr, 0))
+                    Ns.append(V3((0, 1, 0)) if r == 0 else unit(n))
+            w = sub + 1
+            for i in range(len(prof) - 1):
+                for j in range(sub):
+                    q0, q1, q2, q3 = i * w + j, i * w + j + 1, (i + 1) * w + j + 1, (i + 1) * w + j
+                    Fs += [(q0, q2, q1)] if i == len(prof) - 2 else [(q0, q2, q1), (q0, q3, q2)]
+            emit("paint", (GPINK, YEL)[k % 2], Vs, Ns, Fs)
+    ptorus("paint", BLUE, (0, 62, 0), 15, 2.6, Q(20, 6), Q(6, 3), "y")
+    field(rbox((0, 13, 0), (17, 13, 17), 5.0), (-19, -2, -19), (19, 28, 19), 0.7, Q(200, 24), ("paint", WOOD))
     for k in range(4):
         a = TAU * k / 4 + TAU / 8
         tube("paint", DWOOD, line((math.cos(a) * 15, 25, math.sin(a) * 15), (math.cos(a) * 14, 62, math.sin(a) * 14), 2), 1.1, Q(5, 3), (1, 0, 0), caps=False)
@@ -809,8 +892,8 @@ def balloon():
 def mesa():
     """面數很少的參數曲面：橢圓斷面往上收、頂上平平的，紅、橘相間的水平色帶，頂蓋沙黃；沒有底。"""
     Rx, Rz, seg = 350.0, 150.0, 20
-    prof = [(1.0, 0), (0.95, 64), (0.9, 128), (0.85, 192), (0.79, 254), (0.72, 300), (0.6, 318), (0.0, 322)]
-    cols = [RRED, ROCK, RRED, ROCK, RRED, SAND, SAND]
+    prof = [(1.02, -60), (1.0, 0), (0.95, 64), (0.9, 128), (0.85, 192), (0.79, 254), (0.72, 300), (0.6, 318), (0.0, 322)]
+    cols = [RRED, RRED, ROCK, RRED, ROCK, RRED, SAND, SAND]
 
     def pt(s, y, th):
         return V3((s * Rx * math.cos(th), y, s * Rz * math.sin(th)))
@@ -853,6 +936,7 @@ BUILDS = {
     "mn-tower-wheel": tower_wheel,
     "mn-wheel": wheel,
     "mn-wheel-ring": wheel_ring,
+    "mn-wheel-bucket": wheel_bucket,
     "mn-shop-a": shop_a,
     "mn-shop-b": shop_b,
     "mn-gem-a": gem_a,
@@ -870,7 +954,7 @@ BUILDS = {
 }
 # 遠景只有一個版本：-low 就是同一個
 SAME_LOW = ("mn-mesa",)
-REACH = {"mn-sign": 22.0, "mn-arch": 18.0, "mn-station": 16.0, "mn-tower": 16.0, "mn-wheel": 16.0, "mn-wheel-ring": 12.0, "mn-mesa": 30.0,
+REACH = {"mn-sign": 22.0, "mn-arch": 18.0, "mn-station": 16.0, "mn-tower": 16.0, "mn-wheel": 16.0, "mn-wheel-ring": 12.0, "mn-wheel-bucket": 6.0, "mn-mesa": 30.0,
          "mn-rock-a": 24.0, "mn-rock-b": 18.0, "mn-lamp": 5.0, "mn-crate": 6.0, "mn-cart": 7.0, "mn-rail": 5.0, "mn-trestle": 6.0,
          "mn-gem-c": 6.0, "mn-cactus-b": 6.0, "mn-tower-wheel": 6.0}
 # 不做去隱藏面的（沒有底、本來就很省的遠景）
