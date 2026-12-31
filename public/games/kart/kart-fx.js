@@ -2,7 +2,7 @@
 // 繪圖呼叫共 4 個：煙與碎屑、發光粒子、光帶、底盤燈；數量依畫質限制，50 台車也不會拖垮手機
 import { createPool } from './particles.js';
 import { createSmoke } from './smoke.js';
-import { BAY_LOOK } from './looks.js';
+import { BAY_LOOK, FOREST_LOOK } from './looks.js';
 
 /** 粒子總數上限（煙佔 55%，其餘是火花與發光粒子） */
 export const LIMITS = { high: 3000, mid: 1600, low: 400 };
@@ -24,6 +24,8 @@ const GROUND = {
   water: { dust: 0xd9c89c, chunks: [0xcdb98a, 0xe6d8ae, 0xb8a275], wet: true },
   // 海盜港：淡色的小泡泡與沙塵，量少（rate 是煙塵的出量比例），沒有水花
   bubbles: { dust: 0xe6f6ff, chunks: [0xf6d99a, 0xffffff], wet: false, rate: 0.4 },
+  // 蘑菇精靈村：淡粉淡紫的小光點與泡泡，量少，沒有葉片碎屑
+  sparkle: { dust: 0xfff0c8, chunks: [0xffe66b, 0xff8ac0, 0xcfe8ff], wet: false, rate: 0.35 },
   trees: { dust: 0x8f7a52, chunks: [0x4f8f3a, 0x78b04a, 0xc98a3a, 0x6b4a2a], blade: true },
   neon: { dust: 0x8e96c0, chunks: [0x6a6f86, 0x8a8fa8], glints: [0x25dcff, 0xff3fa4] },
   lantern: { dust: 0xa8895f, chunks: [0x8a6a45, 0xb09068, 0x6d5535] },
@@ -98,7 +100,7 @@ function glowTexture(THREE) {
 export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0xffffff, ambient = 0xbfd8ff, sunPower = 3, ambientPower = 2.7, groundAt = null }) {
   const total = LIMITS[quality];
   const segments = TRAIL[quality];
-  const ground = deco === 'water' && BAY_LOOK.toon ? GROUND.bubbles : GROUND[deco] ?? GROUND.trees;
+  const ground = deco === 'water' && BAY_LOOK.toon ? GROUND.bubbles : deco === 'trees' && FOREST_LOOK.toon ? GROUND.sparkle : GROUND[deco] ?? GROUND.trees;
   // 車越多，每台分到的粒子越少
   const share = Math.min(1, (quality === 'low' ? 5 : 10) / Math.max(1, players.length));
   const group = new THREE.Group();

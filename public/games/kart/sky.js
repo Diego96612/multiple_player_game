@@ -192,7 +192,7 @@ export function volumeTexture(THREE, size = 48) {
  * @param {any} clouds 2D 雲雜訊貼圖
  * @param {{value:number}} clock
  * @param {any} sun 主光方向（和水面、daylight 共用同一個 Vector3）
- * @param {{toon?:boolean|'day'}} [o] toon 為 'day' 時是海盜港的卡通白天（藍色漸層加圓胖的白雲）；為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
+ * @param {{toon?:boolean|'day'|'dusk'}} [o] toon 為 'dusk' 時是蘑菇精靈村的黃昏（紫藍到暖粉的漸層、淡紫粉的圓胖雲、少量大顆星星）；為 'day' 時是海盜港的卡通白天（藍色漸層加圓胖的白雲）；為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
  */
 export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {}) {
   const mat = new THREE.ShaderMaterial({
@@ -212,7 +212,7 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
       uClouds: { value: clouds },
       uCover: { value: new THREE.Vector2(...mood.clouds) },
       uNight: { value: mood.night },
-      uToon: { value: toon === 'day' ? 2 : toon ? 1 : 0 },
+      uToon: { value: toon === 'dusk' ? 3 : toon === 'day' ? 2 : toon ? 1 : 0 },
       uGlare: { value: mood.glare ?? 0 }, // 城市光害：星星變少變暗，地平線一圈暖色的天空輝光
       uVolume: { value: null },
       uSteps: { value: 32 },
@@ -311,6 +311,12 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
         if ( uToon > 1.5 ) {
           // 卡通風的白天：乾淨的藍色漸層加圓胖的白雲（每朵由幾個圓疊成，底部平平的），慢慢飄
           vec3 day = mix( uHorizon, uZenith, pow( up, 0.6 ) );
+          // 黃昏版：三段漸層，地平線暖粉橘、中段紫、上方紫藍
+          if ( uToon > 2.5 ) {
+            float gt = pow( up, 0.5 );
+            vec3 mid = vec3( 0.6, 0.32, 0.86 );
+            day = gt < 0.42 ? mix( uHorizon, mid, gt / 0.42 ) : mix( mid, uZenith, ( gt - 0.42 ) / 0.58 );
+          }
           if ( dir.y > 0.1 ) {
             // 用方位角與仰角當座標（雲不會被拉歪）：每格最多一朵，三到五個圓球疊成、底部平平的胖雲，水平擺放、數量少而大
             float el = asin( clamp( dir.y, -1.0, 1.0 ) );
@@ -331,7 +337,23 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
               float body = ( 1.0 - smoothstep( 0.0, 0.012, d ) ) * bottom;
               float fade = smoothstep( 0.1, 0.25, dir.y );
               vec3 cloud = mix( vec3( 0.88, 0.94, 1.0 ), vec3( 1.0 ), smoothstep( -0.1, 0.12, q.y ) );
+              // 黃昏版：淡紫粉的雲，底部偏紫、頂部偏粉白
+              if ( uToon > 2.5 ) cloud = mix( vec3( 0.8, 0.66, 0.96 ), vec3( 1.0, 0.86, 0.96 ), smoothstep( -0.1, 0.12, q.y ) );
               day = mix( day, cloud, body * fade );
+            }
+          }
+          // 黃昏版：少量大顆的星星（淡黃、粉白、青白），只在高處，慢慢閃
+          if ( uToon > 2.5 ) {
+            vec3 sp = dir * 30.0;
+            vec3 sc = floor( sp );
+            float ss = hash( sc + 31.0 );
+            if ( ss > 0.945 ) {
+              vec3 sat = sc + vec3( 0.5 ) + ( vec3( hash( sc + 5.0 ), hash( sc + 9.0 ), hash( sc + 13.0 ) ) - 0.5 ) * 0.4;
+              float glow = smoothstep( 0.46, 0.26, length( sp - sat ) );
+              float pk = hash( sc + 21.0 );
+              vec3 tint = pk < 0.5 ? vec3( 1.0, 0.95, 0.6 ) : pk < 0.8 ? vec3( 1.0, 0.9, 0.96 ) : vec3( 0.8, 1.0, 0.96 );
+              float tw = 0.8 + 0.2 * sin( uTime * 1.3 + ss * 90.0 );
+              day = mix( day, tint, glow * smoothstep( 0.18, 0.4, dir.y ) * tw );
             }
           }
           gl_FragColor = vec4( day, 1.0 );

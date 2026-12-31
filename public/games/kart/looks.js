@@ -117,3 +117,25 @@ export function usePirateBay(on) {
   MOOD_END.water = pick.end;
   BAY_LOOK.toon = on;
 }
+
+/**
+ * 蘑菇精靈村（fairy-forest.js）用的天色與光線：黃昏剛入夜的魔法森林，天空由紫藍到暖粉，光偏暖、明亮飽和，沒有霧與光束；
+ * 只有模型齊了（fairyReady）才換上，其他時候維持上面原本的寫實森林。作法和 usePirateBay 一樣，由 scenery.js 在蓋場景前呼叫。
+ * FOREST_LOOK.toon 讓 kart-fx.js 知道要用淡色小光點。
+ */
+const FOREST_REAL = { mood: MOOD.trees, end: MOOD_END.trees };
+const FOREST_TOON = {
+  mood: {
+    zenith: 0x4a3fb8, horizon: 0xffa27e, fog: [3000, 10000], sun: [-0.62, 0.5, 0.6], sunColor: 0xffe2c8, sunPower: 2.7,
+    skyLight: 0xe0d0ff, groundLight: 0xbfeaa8, ambient: 1.5, clouds: [0.5, 0.75], exposure: 1.04, night: 0,
+    rays: 0, shade: 0.1, bloom: 3.4,
+  },
+  end: { zenith: 0x4a3fb8, horizon: 0xffae8c, sun: [-0.45, 0.4, 0.8], sunColor: 0xffd8c0, sunPower: 2.7, skyLight: 0xe4d6ff, groundLight: 0xbfeaa8, ambient: 1.5, exposure: 1.04, rays: 0, bloom: 3.4 },
+};
+export const FOREST_LOOK = { toon: false };
+export function useFairyForest(on) {
+  const pick = on ? FOREST_TOON : FOREST_REAL;
+  MOOD.trees = pick.mood;
+  MOOD_END.trees = pick.end;
+  FOREST_LOOK.toon = on;
+}

@@ -26,11 +26,11 @@ const [out, id = 'neon', quality = 'high', pointsArg = '1015'] = argv.filter((a)
 if (!out) throw new Error('要給輸出檔名');
 const points = pointsArg.split(',').map(Number);
 if (points.some((p) => !Number.isInteger(p) || p < 0)) throw new Error('取樣點要是不小於 0 的整數，可以用逗號給多個');
-const bin = new URL(`../public/games/kart/models/${id === 'bay' ? 'pirate' : 'nightmarket'}.bin`, import.meta.url);
+const bin = new URL(`../public/games/kart/models/${{ bay: 'pirate', forest: 'fairy' }[id] ?? 'nightmarket'}.bin`, import.meta.url);
 // stub：缺的零件用佔位方塊；allStub：連已有的零件都用佔位方塊
 const allStub = Boolean(flags.stub) || !fs.existsSync(bin);
 const stub = !flags['no-stub'];
-if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin 或海盜港 pirate.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
+if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin、海盜港 pirate.bin 或蘑菇精靈村 fairy.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
 const W = 1280;
 const H = 720;
 const nameOf = (p) => {
@@ -81,6 +81,28 @@ await page.evaluate(async ([track, level, stub, allStub, listCalls, off, hide, p
     'pr-buoy': [['paint', [28, 50, 28], [0, 25, 0], 0xff5a4d], ['paint', [30, 14, 30], [0, 25, 0], 0xffffff]],
     'pr-fish': [['paint', [60, 28, 24], [0, 0, 0], 0xffffff], ['paint', [16, 30, 6], [-36, 0, 0], 0xffffff]],
     'pr-isle': [['paint', [500, 130, 280], [0, 65, 0], 0x3fbf5a], ['paint', [24, 70, 24], [60, 165, 0], 0xc98345]],
+    // 蘑菇精靈村（尺寸照 forest-common.md 的介面；顏色是調色盤）
+    'fv-sign': [['paint', [40, 440, 40], [-300, 180, 0], 0x5e3a26], ['paint', [40, 440, 40], [300, 180, 0], 0x5e3a26], ['paint', [680, 110, 30], [0, 330, 0], 0xb9793f], ['glow', [500, 60, 6], [0, 330, 18], 0xffe66b]],
+    'fv-arch': [['paint', [60, 230, 60], [-292, 85, 0], 0x8a5cf0], ['paint', [60, 230, 60], [292, 85, 0], 0x8a5cf0], ['paint', [640, 40, 50], [0, 215, 0], 0x2fd0b0], ['glow', [100, 30, 10], [0, 215, 28], 0xffe66b]],
+    'fv-house-a': [['paint', [130, 100, 120], [0, 50, 0], 0xfff0c8], ['paint', [170, 70, 150], [0, 135, 0], 0x2fd0b0], ['glow', [36, 36, 4], [0, 60, 62], 0xffe66b]],
+    'fv-house-b': [['paint', [120, 120, 110], [0, 60, 0], 0xb9793f], ['paint', [150, 60, 140], [0, 150, 0], 0xff9a3c], ['glow', [36, 36, 4], [0, 70, 57], 0xffe66b]],
+    'fv-house-c': [['paint', [140, 130, 130], [0, 65, 0], 0x5e3a26], ['paint', [170, 50, 150], [0, 155, 0], 0x46b85a], ['glow', [36, 36, 4], [0, 70, 67], 0xffe66b]],
+    'fv-tree-house': [['paint', [60, 420, 60], [0, 210, 0], 0xb9793f], ['paint', [260, 120, 220], [0, 330, 0], 0x46b85a], ['paint', [140, 90, 120], [0, 260, 0], 0xff8ac0], ['glow', [30, 30, 4], [0, 270, 62], 0xffe66b]],
+    'fv-mill': [['paint', [120, 220, 120], [0, 110, 0], 0xfff0c8], ['paint', [150, 80, 150], [0, 250, 0], 0x8a5cf0]],
+    'fv-mill-blades': [['paint', [220, 24, 14], [0, 0, 0], 0xff8ac0], ['paint', [24, 220, 14], [0, 0, 0], 0xff8ac0]],
+    'fv-shroom-a': [['paint', [30, 150, 30], [0, 75, 0], 0xfff0c8], ['glow', [210, 60, 210], [0, 210, 0], 0x2fd0b0]],
+    'fv-shroom-b': [['paint', [24, 80, 24], [0, 40, 0], 0xfff0c8], ['glow', [150, 40, 150], [0, 100, 0], 0x8a5cf0], ['glow', [110, 30, 110], [0, 130, 0], 0xff8ac0]],
+    'fv-shroom-c': [['paint', [14, 36, 14], [0, 18, 0], 0xfff0c8], ['glow', [70, 36, 70], [0, 52, 0], 0xff9a3c]],
+    'fv-shroom-group': [['glow', [30, 30, 30], [-20, 15, 0], 0x2fd0b0], ['glow', [24, 24, 24], [20, 12, 10], 0xff8ac0], ['glow', [18, 18, 18], [0, 9, -20], 0xffe66b]],
+    'fv-tree-a': [['paint', [24, 110, 24], [0, 55, 0], 0xb9793f], ['paint', [140, 140, 140], [0, 170, 0], 0x46b85a]],
+    'fv-tree-b': [['paint', [20, 80, 20], [0, 40, 0], 0xb9793f], ['paint', [110, 100, 110], [0, 120, 0], 0x2fd0b0]],
+    'fv-pine': [['paint', [18, 50, 18], [0, 25, 0], 0x5e3a26], ['paint', [110, 60, 110], [0, 80, 0], 0x1f6b52], ['paint', [80, 60, 80], [0, 130, 0], 0x46b85a], ['paint', [50, 60, 50], [0, 190, 0], 0x1f6b52]],
+    'fv-flower': [['paint', [6, 60, 6], [0, 30, 0], 0x46b85a], ['glow', [40, 30, 40], [0, 75, 0], 0xff8ac0]],
+    'fv-bush': [['paint', [60, 40, 60], [0, 20, 0], 0x46b85a], ['glow', [10, 10, 10], [10, 45, 10], 0xffe66b]],
+    'fv-stump': [['paint', [50, 40, 50], [0, 20, 0], 0xb9793f], ['paint', [40, 26, 36], [34, 13, 10], 0xfff0c8]],
+    'fv-lamp': [['paint', [8, 70, 8], [0, 35, 0], 0x46b85a], ['glow', [24, 28, 24], [0, 82, 0], 0xffe66b]],
+    'fv-bridge-tower': [['paint', [44, 380, 44], [-290, 70, 0], 0xb9793f], ['paint', [44, 380, 44], [290, 70, 0], 0xb9793f], ['paint', [630, 36, 40], [0, 120, 0], 0xb9793f], ['glow', [60, 20, 10], [0, 120, 24], 0xffe66b]],
+    'fv-hill': [['paint', [600, 150, 400], [0, 75, 0], 0x46b85a], ['paint', [90, 60, 90], [-120, 180, 0], 0x1f6b52]],
     // 整圈卡通風新增的零件（介面見 neon-common.md）
     'nm-steamer': [['paint', [200, 300, 200], [0, 150, 0], 0xffd21f], ['paint', [140, 100, 140], [0, 350, 0], 0xff3fa4], ['glow', [210, 12, 210], [0, 100, 0], 0x25dcff]],
     'nm-gacha': [['paint', [190, 240, 190], [0, 120, 0], 0xff3fa4], ['glow', [170, 170, 170], [0, 355, 0], 0x25dcff], ['paint', [60, 30, 60], [0, 440, 0], 0xffd21f]],

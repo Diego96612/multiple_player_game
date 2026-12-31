@@ -29,8 +29,8 @@ export function truss(kit, kind, a, b, size, panels, color, { chord = 1.3, web =
 
 // ---------- 起點龍門架與跨路大門 ----------
 
-// pirate 是海盜港（pirate-bay.js）的起點龍門架：粗木色的梁柱
-const STEEL = { pirate: 0xc98345, water: 0xe9eef2, trees: 0x4f6b4a, neon: 0x2f3350, lantern: 0xb83a2c, valley: 0x7a6a58 };
+// pirate 是海盜港（pirate-bay.js）、fairy 是蘑菇精靈村（fairy-forest.js）的起點龍門架：粗木色與紫色的梁柱
+const STEEL = { fairy: 0x8a5cf0, pirate: 0xc98345, water: 0xe9eef2, trees: 0x4f6b4a, neon: 0x2f3350, lantern: 0xb83a2c, valley: 0x7a6a58 };
 
 /** 腳下的混凝土基座 */
 const footing = (kit, z, w = 16) => {

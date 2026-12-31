@@ -465,7 +465,10 @@ test('森林S彎的建築模型都載得到，小木屋面數有節制，吊橋�
   }
 });
 
-test('森林S彎用高畫質建場景不丟錯，小木屋、瞭望樹屋、帳篷、磨坊、水車、木棧道、吊橋塔都在', async () => {
+test('森林S彎用高畫質建場景不丟錯，小木屋、瞭望樹屋、帳篷、磨坊、水車、木棧道、吊橋塔都在', async (t) => {
+  // 驗的是舊森林：這項測試期間讓夜市、海盜港與精靈村模型載不到（卡通風不生效），測完還原，不影響同檔案的其他測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'trees');
@@ -1242,4 +1245,142 @@ test('海盜港手機檔：pr-*-low 全在 pirate-low.bin（小檔），主檔�
   assert.ok(lowFiles().includes('pirate-low'), '電腦版（全部下載）也要有海盜港的 -low，低畫質才找得到');
   await loadHomeModels('water');
   for (const n of Object.keys(PIRATE)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在海灣找不到 ${n}-low`);
+});
+
+// 會發光的蘑菇精靈村（tools/blender/fairy.py → models/fairy.bin 與 fairy-low.bin）：森林 S 彎的招牌、蘑菇拱門、小屋、樹屋、磨坊、發光蘑菇與林間小物
+const FAIRY = {
+  // 名稱: [精細版上限, 手機版上限, 寬, 高, 原點要不要在寬度中央]
+  'fv-sign': [20000, 2400, 752, 418, true], 'fv-arch': [6000, 800, 784, 400, true], 'fv-tree-house': [12000, 1400, 274, 430, true],
+  'fv-house-a': [5000, 650, 177, 160, true], 'fv-house-b': [5000, 650, 150, 212, true], 'fv-house-c': [5000, 650, 178, 195, true],
+  'fv-mill': [6000, 800, 148, 277, true], 'fv-mill-blades': [6000, 800, 208, 108, true],
+  'fv-shroom-a': [3000, 400, 281, 256, true], 'fv-shroom-b': [1800, 280, 175, 146, true], 'fv-shroom-c': [1800, 280, 84, 70, true],
+  'fv-shroom-group': [900, 180, 76, 35, false], 'fv-tree-a': [1800, 280, 196, 241, true], 'fv-tree-b': [1800, 280, 138, 170, true],
+  'fv-pine': [1800, 280, 139, 228, true], 'fv-flower': [900, 180, 50, 91, true], 'fv-bush': [900, 180, 58, 44, true],
+  'fv-stump': [900, 180, 78, 30, true], 'fv-lamp': [900, 180, 35, 97, true], 'fv-bridge-tower': [6000, 800, 664, 270, true],
+  'fv-hill': [400, 400, 650, 183, true],
+};
+const FAIRY_PALETTE = [0x2fd0b0, 0x46b85a, 0x1f6b52, 0x8a5cf0, 0x3a2470, 0xff8ac0, 0xff9a3c, 0xfff0c8, 0xb9793f, 0x5e3a26, 0xffe66b];
+const fairyTris = (name) => Object.values(sceneryKit(THREE, name).geometries()).reduce((n, g) => n + g.index.count / 3, 0);
+
+test('精靈村：二十一個零件都有精細版與 -low，只用 paint、glow，面數、大小、原點照介面', async () => {
+  await loadSceneryModels();
+  for (const [name, [hi, lo, w, h, centered]] of Object.entries(FAIRY)) {
+    for (const [suffix, max] of [['', hi], ['-low', lo]]) {
+      const kit = sceneryKit(THREE, name + suffix);
+      assert.ok(kit, `少了 ${name}${suffix}`);
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        assert.ok(key === 'paint' || key === 'glow', `${name}${suffix} 有不該出現的材質鍵 ${key}`);
+        assert.ok(g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite), `${name}${suffix} 有非有限數`);
+      }
+      const triangles = fairyTris(name + suffix);
+      assert.ok(triangles > 100 && triangles <= max, `${name}${suffix} 面數 ${triangles}，上限 ${max}`);
+      const b = neonBox(name + suffix);
+      assert.ok(Math.abs(b.max.x - b.min.x - w) <= 15, `${name}${suffix} 寬 ${(b.max.x - b.min.x).toFixed(1)}，應約 ${w}`);
+      assert.ok(Math.abs(b.max.y - h) <= 10, `${name}${suffix} 高 ${b.max.y.toFixed(1)}，應約 ${h}`);
+      if (centered) assert.ok(Math.abs(b.max.x + b.min.x) <= 12, `${name}${suffix} 原點要在寬度中央`);
+    }
+  }
+  // 磨坊的塔身加葉片合計在 6,000／800 以內
+  assert.ok(fairyTris('fv-mill') + fairyTris('fv-mill-blades') <= 6000, '磨坊加葉片超過 6,000 面');
+  assert.ok(fairyTris('fv-mill-low') + fairyTris('fv-mill-blades-low') <= 800, '磨坊手機版加葉片超過 800 面');
+  // 原點：一般零件在底部；招牌柱腳到 y=-40、拱門腳到 y=-30、吊橋塔腳到 y=-120；磨坊葉片的原點在轉軸中心
+  const floor = { 'fv-sign': -40, 'fv-arch': -30, 'fv-bridge-tower': -120 };
+  for (const name of Object.keys(FAIRY).filter((n) => n !== 'fv-mill-blades')) {
+    for (const suffix of ['', '-low']) {
+      const y = neonBox(name + suffix).min.y;
+      assert.ok(Math.abs(y - (floor[name] ?? 0)) <= 10, `${name}${suffix} 最低點 ${y.toFixed(1)}，應約 ${floor[name] ?? 0}`);
+    }
+  }
+  for (const suffix of ['', '-low']) {
+    const b = neonBox(`fv-mill-blades${suffix}`);
+    assert.ok(Math.abs(b.max.y + b.min.y) <= 24 && b.max.z - b.min.z <= 50, `fv-mill-blades${suffix} 原點要在轉軸中心、葉片要薄`);
+  }
+  // 遠景圓丘的 -low 就是同一個
+  const a = sceneryKit(THREE, 'fv-hill').geometries(), b = sceneryKit(THREE, 'fv-hill-low').geometries();
+  for (const k of Object.keys(a)) assert.equal(a[k].attributes.position.count, b[k].attributes.position.count, 'fv-hill-low 應該和 fv-hill 一樣');
+});
+
+test('精靈村：跨路的招牌、蘑菇拱門與吊橋塔內側淨寬夠（路寬 440、半寬 220）', async () => {
+  await loadSceneryModels();
+  const verts = function* (name) {
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      const p = g.attributes.position.array;
+      for (let i = 0; i < p.length; i += 3) yield [p[i], p[i + 1], p[i + 2]];
+    }
+  };
+  for (const suffix of ['', '-low']) {
+    // 招牌：x 在 ±280 以內的東西都在路面上方 160 以上；樹幹柱子內側離中央約 280（內側淨寬 560）
+    let inner = Infinity;
+    for (const [x, y] of verts(`fv-sign${suffix}`)) {
+      if (Math.abs(x) < 280) assert.ok(y >= 160, `fv-sign${suffix} 有零件擋到路：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) inner = Math.min(inner, Math.abs(x));
+    }
+    assert.ok(inner >= 280 && inner <= 292, `fv-sign${suffix} 柱子內側離中央 ${inner.toFixed(1)}，應約 280`);
+    // 拱門：內側半寬 262、內高至少 190（x 在 ±262 以內的東西都在 190 以上），沿 z 厚約 60
+    let archInner = Infinity;
+    for (const [x, y] of verts(`fv-arch${suffix}`)) {
+      if (Math.abs(x) < 262) assert.ok(y >= 190, `fv-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) archInner = Math.min(archInner, Math.abs(x));
+    }
+    assert.ok(archInner >= 262 && archInner <= 272, `fv-arch${suffix} 柄內側離中央 ${archInner.toFixed(1)}，應約 262`);
+    const ab = neonBox(`fv-arch${suffix}`);
+    assert.ok(ab.max.z - ab.min.z <= 72, `fv-arch${suffix} 厚 ${(ab.max.z - ab.min.z).toFixed(1)}`);
+    // 吊橋塔：兩根樹幹內側離中央 256，橋面以上 x 在 ±256 以內的東西都在 180 以上（掛燈與橫梁）
+    let towerInner = Infinity;
+    for (const [x, y] of verts(`fv-bridge-tower${suffix}`)) {
+      if (Math.abs(x) < 256) assert.ok(y >= 180, `fv-bridge-tower${suffix} 有東西擋到橋面：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) towerInner = Math.min(towerInner, Math.abs(x));
+    }
+    assert.ok(towerInner >= 256 && towerInner <= 266, `fv-bridge-tower${suffix} 樹幹內側離中央 ${towerInner.toFixed(1)}，應約 256`);
+  }
+});
+
+test('精靈村：顏色只在精靈村的十一色調色盤內（加遮蔽變暗）', async () => {
+  await loadSceneryModels();
+  const PALETTE = FAIRY_PALETTE.map((h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255]);
+  const c = new THREE.Color();
+  for (const name of Object.keys(FAIRY)) {
+    for (const suffix of ['', '-low']) {
+      for (const g of Object.values(sceneryKit(THREE, name + suffix).geometries())) {
+        const col = g.attributes.color.array;
+        for (let i = 0; i < col.length; i += 3) {
+          c.setRGB(col[i], col[i + 1], col[i + 2]);
+          c.convertLinearToSRGB();
+          const v = [c.r * 255, c.g * 255, c.b * 255];
+          const ok = PALETTE.some((p) => {
+            const k = Math.max(...v) / Math.max(...p);
+            return k >= 0.6 && k <= 1.01 && p.every((x, j) => Math.abs(x * k - v[j]) <= 4);
+          });
+          assert.ok(ok, `${name}${suffix} 有調色盤以外的顏色：${v.map((x) => x.toFixed(0)).join(',')}`);
+        }
+      }
+    }
+  }
+});
+
+test('精靈村手機檔：fv-*-low 全在 fairy-low.bin（小檔），主檔只放精細版；手機在森林會下載它', async () => {
+  const fs = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { parseForged } = await import('../../public/games/kart/forged.js');
+  const read = (n) => {
+    const b = gunzipSync(fs.readFileSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)));
+    return Object.keys(parseForged(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).map((k) => k.split('|')[0]);
+  };
+  const main = new Set(read('fairy')), low = new Set(read('fairy-low'));
+  for (const n of Object.keys(FAIRY)) {
+    assert.ok(main.has(n) && !main.has(`${n}-low`), `fairy.bin 要有 ${n}、不要有 ${n}-low`);
+    assert.ok(low.has(`${n}-low`) && !low.has(n), `fairy-low.bin 要有 ${n}-low、不要有 ${n}`);
+  }
+  assert.ok([...main].every((n) => n.startsWith('fv-') && !n.endsWith('-low')), 'fairy.bin 只放 fv-* 精細版');
+  assert.ok([...low].every((n) => n.startsWith('fv-') && n.endsWith('-low')), 'fairy-low.bin 只放 fv-*-low');
+  const size = (n) => fs.statSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)).size;
+  assert.ok(size('fairy') <= 1.3 * 1024 * 1024, `fairy.bin ${size('fairy')} 位元組，超過 1.3 MB`);
+  assert.ok(size('fairy-low') <= 160 * 1024, `fairy-low.bin ${size('fairy-low')} 位元組，手機檔要在 160 KB 以內`);
+  // 下載清單：森林是原本的房子加精靈村；其他地圖不下載精靈村的檔
+  assert.deepEqual(SCENE_LOW.trees, ['fairy-low']);
+  assert.deepEqual(lowFiles('trees'), ['trees-low', 'fairy-low']);
+  for (const deco of ['neon', 'water', 'valley', 'lantern', 'nowhere']) assert.ok(!lowFiles(deco).includes('fairy-low'), `${deco} 不該下載精靈村的檔`);
+  assert.ok(lowFiles().includes('fairy-low'), '電腦版（全部下載）也要有精靈村的 -low，低畫質才找得到');
+  await loadHomeModels('trees');
+  for (const n of Object.keys(FAIRY)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在森林找不到 ${n}-low`);
 });

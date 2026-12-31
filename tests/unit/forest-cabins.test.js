@@ -8,6 +8,10 @@ import { barriers, groundHeight, trackInfo, treePositions, waterLine } from '../
 import { CABIN_SCALE, FOOTPRINT, FRONT_FAN, ONCOMING_TURN, blockedByBuilding, forestSites, lodgeSites, millSites, oncoming } from '../../public/games/kart/sites.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { loadSceneryModels, sceneryKit } from '../../public/games/kart/scenery-models.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的森林（備用路徑）：讓蘑菇精靈村的模型載不到，沿用舊森林；新場景的測試在 fairy-forest.test.js
+useKitSource(() => null);
 
 const track = TRACKS.find((t) => t.theme.deco === 'trees');
 const { pts, n } = track;

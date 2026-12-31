@@ -20,7 +20,7 @@ import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture }
 
 /** 跨在路上的大門，車子從底下穿過去 */
 export function buildGates(ctx) {
-  if (ctx.pirateOn) return; // 海盜港的大門換成船舵拱門（pirate-bay.js）
+  if (ctx.pirateOn || ctx.fairyOn) return; // 海盜港、蘑菇精靈村的大門換成船舵拱門、蘑菇拱門（pirate-bay.js、fairy-forest.js）
   const { THREE, track, q } = ctx;
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
@@ -422,6 +422,7 @@ function boardwalkModules(ctx, ring, kits) {
 }
 
 export function buildForest(ctx) {
+  if (ctx.fairyOn) return; // 整張換成蘑菇精靈村（fairy-forest.js）
   const { THREE, track, q, group, put, tick } = ctx;
   const fine = q.crowd === 1;
   const { half, landmarks } = trackInfo(track);
@@ -719,7 +720,7 @@ export function buildFestoons(ctx) {
   const { THREE, track } = ctx;
   const deco = track.theme.deco;
   if (deco === 'lantern' || deco === 'valley') return; // 山城已經有燈籠串，峽谷保持荒野的樣子
-  if (ctx.townOn || ctx.pirateOn) return; // 整圈卡通風（neon-town.js、pirate-bay.js）不掛旗
+  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn) return; // 整圈卡通風（neon-town.js、pirate-bay.js、fairy-forest.js）不掛旗
   const { pts, n } = track;
   const w = trackInfo(track).half + 50;
   const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];

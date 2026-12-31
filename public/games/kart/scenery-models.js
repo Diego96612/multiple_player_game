@@ -4,7 +4,7 @@ import { parseForged } from './forged.js';
 import { loadGateRelief } from './gate-look.js';
 
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
-export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots', 'podium', 'nightmarket', 'pirate']);
+export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots', 'podium', 'nightmarket', 'pirate', 'fairy']);
 
 /**
  * 房子的低面數版（Blender 做的 `<名稱>-low`，tools/blender/house_kit.py）：遠處與手機用。
@@ -17,9 +17,10 @@ export const HOMES_LOW = Object.freeze({ water: 'bay-low', trees: 'trees-low', v
  * 房子以外、手機也要的 -low 檔（每張地圖可以有好幾個）：鍵是賽道的 theme.deco。
  * 巨人的夜市（tools/blender/nightmarket.py）的 nm-*-low 都在 models/nightmarket-low.bin，主檔 nightmarket.bin 只放精細版；
  * 熱鬧的海盜港（tools/blender/pirate.py）的 pr-*-low 都在 models/pirate-low.bin，主檔 pirate.bin 只放精細版；
+ * 會發光的蘑菇精靈村（tools/blender/fairy.py）的 fv-*-low 都在 models/fairy-low.bin，主檔 fairy.bin 只放精細版；
  * 電腦版 loadSceneryModels 也會一起下載，低畫質才找得到 -low
  */
-export const SCENE_LOW = Object.freeze({ neon: Object.freeze(['nightmarket-low']), water: Object.freeze(['pirate-low']) });
+export const SCENE_LOW = Object.freeze({ neon: Object.freeze(['nightmarket-low']), water: Object.freeze(['pirate-low']), trees: Object.freeze(['fairy-low']) });
 
 /** 一張地圖（不給就是全部）手機要下載的低面數檔 */
 export function lowFiles(deco) {

@@ -660,7 +660,8 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun, to
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
   geo.setIndex(idx);
-  const tones = toon ? [0x2fd0c0, 0x22aadd, 0x1e8fe0] : WATERS[track.theme.deco];
+  // toon 為 true 是海盜港的海，給三個顏色的陣列（淺、中、深）則是別張卡通地圖的水（森林用青綠色）
+  const tones = Array.isArray(toon) ? toon : toon ? [0x2fd0c0, 0x22aadd, 0x1e8fe0] : WATERS[track.theme.deco];
   const [shallow, middle, deepest] = tones.length > 2 ? tones : [tones[0], tones[0], tones[1]];
   const rapids = track.theme.deco === 'valley' ? 1 : 0; // 只有峽谷的河有淺灘白浪
   const surf = SURF[track.theme.deco] ?? 0;

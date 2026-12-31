@@ -97,7 +97,7 @@ export const pirateSurfaceHook = (ctx) => paletteSurfaceHook(ctx, Object.values(
 // ---- 路面、護欄、橋、隧道（都是沿路掃出來的帶子，併成少數幾個網格） ----
 
 /** 小數取樣點 k 上，離中心線 lat、比路面高 h 的世界座標 [x, 高, z] */
-const at = (track, k, lat, h) => {
+export const at = (track, k, lat, h) => {
   const { pts, n } = track;
   const i = Math.floor(k);
   const f = k - i;
@@ -107,30 +107,34 @@ const at = (track, k, lat, h) => {
 };
 
 /** 一圈截面的點：中心 (lat, h)，半徑 r，sides 個頂點（頭尾相接），給 strip 掃成管子（繩子、橋的圓梁） */
-const ring = (lat, h, r, color, sides = 6) => Array.from({ length: sides + 1 }, (_, k) => {
+export const ring = (lat, h, r, color, sides = 6) => Array.from({ length: sides + 1 }, (_, k) => {
   const a = (k / sides) * Math.PI * 2;
   return [lat + Math.cos(a) * r, h + Math.sin(a) * r, color];
 });
 
 /** 兩個顏色按比例混合（0xRRGGBB） */
-const mixHex = (a, b, t) => [16, 8, 0].reduce((out, sh) => out | (Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t) << sh), 0);
+export const mixHex = (a, b, t) => [16, 8, 0].reduce((out, sh) => out | (Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t) << sh), 0);
 
-/** 一區的路面：底色、兩條粗邊線、稀疏的大箭頭，頭尾各兩排交錯的格子色塊 */
-function zoneRoad(ctx, acc, zone, arrowEvery = 40) {
+/**
+ * 一區的路面：底色、兩條粗邊線、稀疏的大箭頭，頭尾各兩排交錯的格子色塊；
+ * colorAt(zone, i) 可以讓底色在區內漸變（森林的蘑菇大 S 用），沒給就是 zone.road（海盜港）
+ */
+export function zoneRoad(ctx, acc, zone, arrowEvery = 40, colorAt = null) {
   const { track } = ctx;
   const { half } = trackInfo(track);
   const { from, to } = zone;
   // 每 8 個取樣點（約 80）換一階同色系的深淺，差異柔和
-  const alt = mixHex(zone.road, white, 0.11);
   for (let i = from, k = 0; i < to; i += 8, k++) {
-    const c = k % 2 ? alt : zone.road;
+    const base = colorAt ? colorAt(zone, i) : zone.road;
+    const c = k % 2 ? mixHex(base, white, 0.11) : base;
     acc.body.strip(i, Math.min(i + 8, to), () => [[-half, 0.35, c], [0, 0.35, c], [half, 0.35, c]]);
   }
   const lines = acc.glow;
   // 粗白＋粗亮色雙線：內側白、外側該區的亮色
   for (const side of [-1, 1]) {
-    lines.strip(from, to, () => [[side * (half - 50), 0.6, white], [side * (half - 30), 0.6, white]]);
-    lines.strip(from, to, () => [[side * (half - 26), 0.6, zone.edge], [side * (half - 6), 0.6, zone.edge]]);
+    const w = zone.edgeW ?? 20;
+    lines.strip(from, to, () => [[side * (half - 30 - w), 0.6, white], [side * (half - 10 - w), 0.6, white]]);
+    lines.strip(from, to, () => [[side * (half - 6 - w), 0.6, zone.edge], [side * (half - 6), 0.6, zone.edge]]);
   }
   // 格子色塊：一格 20 寬、10 長，白色與該區的暗色
   const blocks = Math.round(track.width / 20);
@@ -240,7 +244,7 @@ function bridge(ctx, acc, range) {
 }
 
 /** 招牌的柱腳：模型的柱子只做到路面下 40，吊橋在空中，柱腳往下接粗木柱到地面（柱腳位置與粗細取自模型本身） */
-function signFeet(ctx, acc, kit, k) {
+export function signFeet(ctx, acc, kit, k, color = darkWood) {
   const { THREE, track } = ctx;
   const geo = kit.geometries().paint ?? Object.values(kit.geometries())[0];
   const p = geo.attributes.position;
@@ -264,7 +268,7 @@ function signFeet(ctx, acc, kit, k) {
     const y = pt.y + Math.cos(rot) * dz - Math.sin(rot) * lat;
     const ground = groundHeight(track, x, y) - 4;
     const h = pt.z - 38 - ground;
-    if (h > 4) acc.parts.push({ geo: new THREE.CylinderGeometry(r * 1.1, r * 1.5, h, 14), at: [x, ground + h / 2, y], color: darkWood });
+    if (h > 4) acc.parts.push({ geo: new THREE.CylinderGeometry(r * 1.1, r * 1.5, h, 14), at: [x, ground + h / 2, y], color });
   }
 }
 

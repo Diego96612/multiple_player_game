@@ -8,6 +8,10 @@ import { QUALITY } from '../../public/games/kart/looks.js';
 import { buildFoliage, streetTrees, hedges, planters } from '../../public/games/kart/foliage.js';
 import * as plant from '../../public/games/kart/plants.js';
 import * as tex from '../../public/games/kart/textures.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的森林（備用路徑）：讓蘑菇精靈村的模型載不到，沿用舊森林；新場景的測試在 fairy-forest.test.js
+useKitSource(() => null);
 
 const tris = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const ctxOf = (track, quality = 'low') => ({ THREE, track, q: QUALITY[quality], neon: track.theme.deco === 'neon', clock: { value: 0 }, group: new THREE.Group(), tick: [] });
