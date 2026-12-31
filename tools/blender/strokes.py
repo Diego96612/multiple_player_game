@@ -454,6 +454,19 @@ C.update({
 })
 
 
+# ---------- 海灣環道「熱鬧的海盜港」的招牌用字 ----------
+S.update({
+    "皿": "de dr|de re rr|ie ir|me mr|br tr",
+    "巷": "gb gi|ob oi|dd rd|bi ti|gi cm|oi sm|fm om oq|fq oq|fm ft tt tq",
+})
+
+C.update({
+    "次": LR("冫", "欠", 30),
+    "盜": [("次", 0, 0, 100, 54), ("皿", 6, 56, 94, 100)],
+    "港": LR("氵", "巷", 28),
+})
+
+
 def strokes(ch, box=(0.0, 0.0, 1.0, 1.0)):
     """一個字的所有筆畫：[[(x, y), …], …]，x、y 在 0～1，y 向下。"""
     x0, y0, x1, y1 = box

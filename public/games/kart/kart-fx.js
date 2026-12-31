@@ -2,6 +2,7 @@
 // 繪圖呼叫共 4 個：煙與碎屑、發光粒子、光帶、底盤燈；數量依畫質限制，50 台車也不會拖垮手機
 import { createPool } from './particles.js';
 import { createSmoke } from './smoke.js';
+import { BAY_LOOK } from './looks.js';
 
 /** 粒子總數上限（煙佔 55%，其餘是火花與發光粒子） */
 export const LIMITS = { high: 3000, mid: 1600, low: 400 };
@@ -21,6 +22,8 @@ export const BOOST_POWER = { mini: 0.65, big: 1.15 };
 /** 每種地圖的地面：dust 塵土、chunks 碎屑、wet 有水花、glints 夜城從後輪飄出的少量彩色小光點（青、桃紅，沒有水霧、水珠與水花） */
 const GROUND = {
   water: { dust: 0xd9c89c, chunks: [0xcdb98a, 0xe6d8ae, 0xb8a275], wet: true },
+  // 海盜港：淡色的小泡泡與沙塵，量少（rate 是煙塵的出量比例），沒有水花
+  bubbles: { dust: 0xe6f6ff, chunks: [0xf6d99a, 0xffffff], wet: false, rate: 0.4 },
   trees: { dust: 0x8f7a52, chunks: [0x4f8f3a, 0x78b04a, 0xc98a3a, 0x6b4a2a], blade: true },
   neon: { dust: 0x8e96c0, chunks: [0x6a6f86, 0x8a8fa8], glints: [0x25dcff, 0xff3fa4] },
   lantern: { dust: 0xa8895f, chunks: [0x8a6a45, 0xb09068, 0x6d5535] },
@@ -95,7 +98,7 @@ function glowTexture(THREE) {
 export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0xffffff, ambient = 0xbfd8ff, sunPower = 3, ambientPower = 2.7, groundAt = null }) {
   const total = LIMITS[quality];
   const segments = TRAIL[quality];
-  const ground = GROUND[deco] ?? GROUND.trees;
+  const ground = deco === 'water' && BAY_LOOK.toon ? GROUND.bubbles : GROUND[deco] ?? GROUND.trees;
   // 車越多，每台分到的粒子越少
   const share = Math.min(1, (quality === 'low' ? 5 : 10) / Math.max(1, players.length));
   const group = new THREE.Group();
@@ -307,7 +310,7 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
 
     // 壓到草地或砂地：塵土加上碎屑，海灘還有水花
     if (k.offroad && onRoad && Math.abs(speed) > 40) {
-      stream(car, 'dirt', 40, dt, () => puff({ at: spot(REAR.x - 1, 2, any([-REAR.z, REAR.z]) + rnd(-3, 3)), vel: push(rnd(-60, -10), rnd(20, 60), rnd(-25, 25), 0.35), color: ground.dust, end: 0xd8d2c4, size: 3.5, grow: rnd(18, 26), life: rnd(0.8, 1.5), alpha: 0.5, drag: 1.5, buoy: 6, floor }));
+      stream(car, 'dirt', 40 * (ground.rate ?? 1), dt, () => puff({ at: spot(REAR.x - 1, 2, any([-REAR.z, REAR.z]) + rnd(-3, 3)), vel: push(rnd(-60, -10), rnd(20, 60), rnd(-25, 25), 0.35), color: ground.dust, end: 0xd8d2c4, size: 3.5, grow: rnd(18, 26), life: rnd(0.8, 1.5), alpha: 0.5, drag: 1.5, buoy: 6, floor }));
       stream(car, 'bits', 30, dt, () => chunk({ at: spot(REAR.x - 1, 2, any([-REAR.z, REAR.z]) + rnd(-3, 3)), vel: push(rnd(-80, -10), rnd(60, 130), rnd(-60, 60), 0.35), color: any(ground.chunks), size: rnd(0.9, 1.9), life: rnd(0.9, 1.4), aspect: ground.blade ? rnd(1.8, 3) : rnd(1, 1.6), floor }));
       if (ground.wet) stream(car, 'splash', 44, dt, () => spark({ at: spot(REAR.x, 2, any([-REAR.z, REAR.z])), vel: push(rnd(-70, -10), rnd(50, 130), rnd(-50, 50), 0.4), color: 0xd4eeff, size: 1.1, life: rnd(0.5, 0.9), grav: 380, bounce: 0.15, stretch: 0.03, alpha: 0.8, floor }));
     }
@@ -327,7 +330,7 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
         color: any(ground.glints ?? [0xffffff, 0xd8efff]), size: rnd(0.45, 0.8), life: rnd(0.28, 0.45), stretch: 0.075, alpha: 0.42,
       }));
       for (const side of [-1, 1]) {
-        stream(car, `fine${side}`, 12 * fast, dt, () => puff({ at: spot(REAR.x - 1, 1.5, side * (REAR.z + 1)), vel: push(rnd(-50, -15), rnd(8, 24), side * rnd(5, 24), 0.3), color: ground.dust, end: 0xd8d4cc, size: 2, grow: rnd(10, 16), life: rnd(0.5, 0.9), alpha: 0.15, drag: 2, floor }));
+        stream(car, `fine${side}`, 12 * fast * (ground.rate ?? 1), dt, () => puff({ at: spot(REAR.x - 1, 1.5, side * (REAR.z + 1)), vel: push(rnd(-50, -15), rnd(8, 24), side * rnd(5, 24), 0.3), color: ground.dust, end: 0xd8d4cc, size: 2, grow: rnd(10, 16), life: rnd(0.5, 0.9), alpha: 0.15, drag: 2, floor }));
       }
       stream(car, 'pebble', 4 * fast, dt, () => chunk({ at: spot(rnd(-18, -10), 1.5, rnd(-14, 14)), vel: push(rnd(-70, -25), rnd(40, 90), rnd(-24, 24), 0.4), color: any(ground.chunks), size: rnd(0.5, 0.9), life: rnd(0.7, 1.1), floor }));
     }

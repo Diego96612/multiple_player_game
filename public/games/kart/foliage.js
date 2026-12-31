@@ -591,7 +591,7 @@ function buildOldStreet(ctx) {
 /** 把整張地圖的植物種上去 */
 export function buildFoliage(ctx) {
   const { track, q, neon } = ctx;
-  if (neon) return;
+  if (neon || ctx.pirateOn) return; // 海盜港自己種棕櫚與灌木（pirate-bay.js）
   const { deco } = track.theme;
   const wild = deco === 'trees';
   const far = scatter(track, {

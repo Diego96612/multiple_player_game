@@ -355,11 +355,12 @@ const PALETTE = [deep, violet, yellow, pink, cyan, white];
 /**
  * 大門、起點橫幅、摩天輪原本是用很多顏色做的模型：不重建，改用這組材質，頂點色一律吸附到最接近的調色盤顏色，
  * 就和夜市同一套色。kit.js 的 surface() 會呼叫它（ctx.surfaceHook）。
+ * 共用版：palette 是十六進位色的陣列，glowTint 是非發光材質的自體發光色與強度（海盜港也用這個）。
  */
-export function townSurfaceHook(ctx) {
+export function paletteSurfaceHook(ctx, palette, glowTint = [violet, 0.25], key = 'town-snap') {
   const { THREE } = ctx;
   const cache = new Map();
-  const colors = PALETTE.map((hex) => new THREE.Color(hex));
+  const colors = palette.map((hex) => new THREE.Color(hex));
   const make = (kind, fade) => {
     const lit = kind === 'glow';
     const mat = lit
@@ -367,7 +368,7 @@ export function townSurfaceHook(ctx) {
       : ctx.q.pbr
         ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0, envMapIntensity: 0.3, side: THREE.DoubleSide })
         : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    if (!lit) mat.emissive = new THREE.Color(violet).multiplyScalar(0.25);
+    if (!lit) mat.emissive = new THREE.Color(glowTint[0]).multiplyScalar(glowTint[1]);
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uPalette = { value: colors };
       shader.fragmentShader = `uniform vec3 uPalette[${colors.length}];\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
@@ -382,12 +383,14 @@ export function townSurfaceHook(ctx) {
     diffuseColor.rgb = best;
   }`);
     };
-    mat.customProgramCacheKey = () => `town-snap-${lit}`;
+    mat.customProgramCacheKey = () => `${key}-${lit}`;
     return fade ? fadeNear(mat) : mat;
   };
   return (kind, fade) => {
-    const key = `${kind === 'glow'}:${Boolean(fade)}`;
-    if (!cache.has(key)) cache.set(key, make(kind, fade));
-    return cache.get(key);
+    const id = `${kind === 'glow'}:${Boolean(fade)}`;
+    if (!cache.has(id)) cache.set(id, make(kind, fade));
+    return cache.get(id);
   };
 }
+
+export const townSurfaceHook = (ctx) => paletteSurfaceHook(ctx, PALETTE);

@@ -26,11 +26,11 @@ const [out, id = 'neon', quality = 'high', pointsArg = '1015'] = argv.filter((a)
 if (!out) throw new Error('要給輸出檔名');
 const points = pointsArg.split(',').map(Number);
 if (points.some((p) => !Number.isInteger(p) || p < 0)) throw new Error('取樣點要是不小於 0 的整數，可以用逗號給多個');
-const bin = new URL('../public/games/kart/models/nightmarket.bin', import.meta.url);
+const bin = new URL(`../public/games/kart/models/${id === 'bay' ? 'pirate' : 'nightmarket'}.bin`, import.meta.url);
 // stub：缺的零件用佔位方塊；allStub：連已有的零件都用佔位方塊
 const allStub = Boolean(flags.stub) || !fs.existsSync(bin);
 const stub = !flags['no-stub'];
-if (allStub && stub) console.log('夜市模型 nightmarket.bin 還沒出現，全部改用佔位方塊（只是示意位置與大小）');
+if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin 或海盜港 pirate.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
 const W = 1280;
 const H = 720;
 const nameOf = (p) => {
@@ -62,6 +62,25 @@ await page.evaluate(async ([track, level, stub, allStub, listCalls, off, hide, p
     'nm-cart': [['paint', [150, 60, 90], [0, 50, 0], 0xff3fa4], ['paint', [160, 20, 100], [0, 110, 0], 0xffd21f], ['glow', [140, 8, 8], [0, 95, 46], 0xffffff]],
     'nm-goldfish': [['paint', [190, 80, 80], [0, 0, 0], 0xffd21f], ['glow', [14, 20, 84], [40, 10, 0], 0x4a22a0], ['paint', [10, 70, 6], [-100, 0, 0], 0xff3fa4]],
     'nm-arrow': 'arrow',
+    // 海盜港（尺寸照 bay-common.md 的介面；顏色是調色盤）
+    'pr-sign': [['paint', [40, 440, 40], [-340, 180, 0], 0x6e4226], ['paint', [40, 440, 40], [340, 180, 0], 0x6e4226], ['paint', [760, 110, 30], [0, 330, 0], 0xc98345], ['glow', [560, 60, 6], [0, 330, 18], 0xffd23a]],
+    'pr-wheel-arch': [['paint', [34, 230, 40], [-318, 85, 0], 0xc98345], ['paint', [34, 230, 40], [318, 85, 0], 0xc98345], ['paint', [670, 30, 40], [0, 215, 0], 0xc98345], ['paint', [100, 100, 24], [0, 280, 0], 0xff5a4d]],
+    'pr-ship': [['paint', [460, 100, 130], [0, 10, 0], 0x6e4226], ['paint', [16, 380, 16], [0, 230, 0], 0xc98345], ['paint', [10, 220, 200], [0, 240, 0], 0xffffff], ['paint', [10, 130, 160], [0, 360, 0], 0xff5a4d]],
+    'pr-house-a': [['paint', [140, 110, 120], [0, 55, 0], 0xf6d99a], ['paint', [160, 60, 140], [0, 135, 0], 0xff5a4d], ['glow', [40, 40, 4], [0, 70, 62], 0xffd23a]],
+    'pr-house-b': [['paint', [120, 170, 110], [0, 85, 0], 0xffffff], ['paint', [140, 50, 130], [0, 195, 0], 0x1e8fe0]],
+    'pr-house-c': [['paint', [160, 100, 130], [0, 50, 0], 0xc98345], ['paint', [170, 70, 140], [0, 135, 0], 0x2fd0c0]],
+    'pr-tower': [['paint', [150, 330, 150], [0, 165, 0], 0xffffff], ['paint', [120, 60, 120], [0, 360, 0], 0xff5a4d], ['glow', [100, 50, 100], [0, 400, 0], 0xffd23a]],
+    'pr-chest': [['paint', [130, 70, 90], [0, 35, 0], 0xc98345], ['glow', [100, 30, 70], [0, 85, 0], 0xffd23a]],
+    'pr-barrels': [['paint', [60, 70, 60], [-30, 35, 0], 0xc98345], ['paint', [60, 70, 60], [30, 35, 0], 0x6e4226], ['paint', [60, 40, 60], [0, 90, 0], 0xc98345]],
+    'pr-crane': [['paint', [30, 260, 30], [0, 130, 0], 0xc98345], ['paint', [150, 20, 20], [60, 250, 0], 0xc98345], ['paint', [50, 40, 50], [120, 200, 0], 0x6e4226]],
+    'pr-dock': [['paint', [120, 6, 120], [0, -3, 0], 0xc98345], ['paint', [14, 60, 14], [-50, -30, -50], 0x6e4226], ['paint', [14, 60, 14], [50, -30, 50], 0x6e4226]],
+    'pr-palm': [['paint', [18, 150, 18], [0, 75, 0], 0xc98345], ['paint', [100, 30, 100], [0, 165, 0], 0x3fbf5a]],
+    'pr-bush': [['paint', [50, 46, 50], [0, 23, 0], 0x3fbf5a], ['glow', [14, 14, 14], [0, 48, 0], 0xff5a4d]],
+    'pr-lamp': [['paint', [8, 70, 8], [0, 35, 0], 0x6e4226], ['glow', [26, 26, 26], [0, 80, 0], 0xffd23a]],
+    'pr-boat': [['paint', [90, 16, 36], [0, 8, 0], 0xff5a4d], ['paint', [60, 6, 26], [0, 18, 0], 0xffffff]],
+    'pr-buoy': [['paint', [28, 50, 28], [0, 25, 0], 0xff5a4d], ['paint', [30, 14, 30], [0, 25, 0], 0xffffff]],
+    'pr-fish': [['paint', [60, 28, 24], [0, 0, 0], 0xffffff], ['paint', [16, 30, 6], [-36, 0, 0], 0xffffff]],
+    'pr-isle': [['paint', [500, 130, 280], [0, 65, 0], 0x3fbf5a], ['paint', [24, 70, 24], [60, 165, 0], 0xc98345]],
     // 整圈卡通風新增的零件（介面見 neon-common.md）
     'nm-steamer': [['paint', [200, 300, 200], [0, 150, 0], 0xffd21f], ['paint', [140, 100, 140], [0, 350, 0], 0xff3fa4], ['glow', [210, 12, 210], [0, 100, 0], 0x25dcff]],
     'nm-gacha': [['paint', [190, 240, 190], [0, 120, 0], 0xff3fa4], ['glow', [170, 170, 170], [0, 355, 0], 0x25dcff], ['paint', [60, 30, 60], [0, 440, 0], 0xffd21f]],

@@ -112,7 +112,10 @@ test('每個大門名稱、每個廣告都有立體字模型，字都在路面�
   }
 });
 
-test('高、中畫質場景的大門用立體字，低畫質（手機）仍用畫布字', async () => {
+test('高、中畫質場景的大門用立體字，低畫質（手機）仍用畫布字', async (t) => {
+  // 驗的是舊場景：這項測試期間讓夜市與海盜港模型載不到（卡通風不生效），測完還原，不影響同檔案的其他測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS[0];
@@ -361,7 +364,10 @@ test('海灣的海岸模組（海岬、小島、礁石、漂流木）都載得�
   for (const name of woods) assert.ok(sceneryKit(THREE, name).geometries().wood, `${name} 少了木頭`);
 });
 
-test('海灣的海岸地景放進場景：海岬在水裡、礁石與漂流木在沙灘上、都不擋路；手機用省面的小島模型', async () => {
+test('海灣的海岸地景放進場景：海岬在水裡、礁石與漂流木在沙灘上、都不擋路；手機用省面的小島模型', async (t) => {
+  // 驗的是舊海灣：這項測試期間讓夜市與海盜港模型載不到（卡通風不生效），測完還原，不影響同檔案的其他測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const { SHOULDER, bayIsles, trackDistance, trackInfo, waterLine } = await import('../../public/games/kart/terrain.js');
   const track = TRACKS.find((t) => t.theme.deco === 'water');
@@ -414,7 +420,10 @@ test('海灣的海岸地景放進場景：海岬在水裡、礁石與漂流木�
   assert.ok(low.has('island-canopy'), '手機仍要有樹冠，只是比較稀疏簡化');
 });
 
-test('海灣的海與沙灘：水色由淺到深分三段、岸邊翻白浪，沙灘有一條濕沙帶', async () => {
+test('海灣的海與沙灘：水色由淺到深分三段、岸邊翻白浪，沙灘有一條濕沙帶', async (t) => {
+  // 驗的是舊海灣：這項測試期間讓夜市與海盜港模型載不到（卡通風不生效），測完還原，不影響同檔案的其他測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   const { GROUND_RECIPES } = await import('../../public/games/kart/photo-materials.js');
   const track = TRACKS.find((t) => t.theme.deco === 'water');
   const { scene } = createKartScene(THREE, { track, players: [{ id: 1, name: 'P1', color: '#ff0000' }], quality: 'high' });
@@ -1107,4 +1116,130 @@ test('巨人的夜市手機檔：nm-*-low 全在 nightmarket-low.bin（小檔）
   for (const n of all) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在霓虹高架找不到 ${n}-low`);
   const phone = fs.readFileSync(new URL('../../public/games/kart/phone-view.js', import.meta.url), 'utf8');
   assert.match(phone, /loadHomeModels\(track\.theme\.deco\)/, '手機畫面要依這張地圖下載低面數檔');
+});
+
+// 熱鬧的海盜港（tools/blender/pirate.py → models/pirate.bin 與 pirate-low.bin）：海灣環道的招牌、拱門、船、小屋、燈塔與碼頭小物
+const PIRATE = {
+  // 名稱: [精細版上限, 手機版上限, 寬, 高, 原點要不要在寬度中央]
+  'pr-sign': [20000, 2400, 828, 401, true], 'pr-wheel-arch': [6000, 800, 718, 480, true], 'pr-ship': [14000, 1400, 450, 426, false],
+  'pr-house-a': [5000, 650, 156, 170, true], 'pr-house-b': [5000, 650, 150, 227, true], 'pr-house-c': [5000, 650, 170, 213, true],
+  'pr-tower': [6000, 800, 148, 418, true], 'pr-chest': [5000, 650, 119, 113, true], 'pr-barrels': [2500, 350, 116, 84, true],
+  'pr-crane': [5000, 650, 207, 255, false], 'pr-dock': [900, 180, 120, 11, true], 'pr-palm': [1800, 280, 159, 182, false],
+  'pr-bush': [900, 180, 54, 44, true], 'pr-lamp': [900, 180, 22, 93, true], 'pr-boat': [900, 180, 91, 23, true],
+  'pr-buoy': [900, 180, 40, 52, true], 'pr-fish': [900, 180, 68, 21, false], 'pr-isle': [400, 400, 500, 154, true],
+};
+const PIRATE_PALETTE = [0x1e8fe0, 0x123a7a, 0x2fd0c0, 0xff5a4d, 0xffd23a, 0xffffff, 0xf6d99a, 0xc98345, 0x6e4226, 0x3fbf5a];
+const pirateVerts = function* (name) {
+  for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+    const p = g.attributes.position.array;
+    for (let i = 0; i < p.length; i += 3) yield [p[i], p[i + 1], p[i + 2]];
+  }
+};
+
+test('海盜港：十八個零件都有精細版與 -low，只用 paint、glow，面數、大小、原點照介面', async () => {
+  await loadSceneryModels();
+  for (const [name, [hi, lo, w, h, centered]] of Object.entries(PIRATE)) {
+    for (const [suffix, max] of [['', hi], ['-low', lo]]) {
+      const kit = sceneryKit(THREE, name + suffix);
+      assert.ok(kit, `少了 ${name}${suffix}`);
+      let triangles = 0;
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        assert.ok(key === 'paint' || key === 'glow', `${name}${suffix} 有不該出現的材質鍵 ${key}`);
+        assert.ok(g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite), `${name}${suffix} 有非有限數`);
+        triangles += g.index.count / 3;
+      }
+      assert.ok(triangles > 100 && triangles <= max, `${name}${suffix} 面數 ${triangles}，上限 ${max}`);
+      const b = neonBox(name + suffix);
+      assert.ok(Math.abs(b.max.x - b.min.x - w) <= 15, `${name}${suffix} 寬 ${(b.max.x - b.min.x).toFixed(1)}，應約 ${w}`);
+      assert.ok(Math.abs(b.max.y - h) <= 10, `${name}${suffix} 高 ${b.max.y.toFixed(1)}，應約 ${h}`);
+      if (centered) assert.ok(Math.abs(b.max.x + b.min.x) <= 12, `${name}${suffix} 原點要在寬度中央`);
+    }
+  }
+  // 原點：一般零件在底部；招牌柱腳到 y=-40、拱門腳到 y=-30、棧道樁腳到 y=-60、船在水線（水面下去掉）
+  const floor = { 'pr-sign': -40, 'pr-wheel-arch': -30, 'pr-dock': -60, 'pr-ship': -15, 'pr-fish': -17 };
+  for (const name of Object.keys(PIRATE)) {
+    for (const suffix of ['', '-low']) {
+      const y = neonBox(name + suffix).min.y;
+      assert.ok(Math.abs(y - (floor[name] ?? 0)) <= 10, `${name}${suffix} 最低點 ${y.toFixed(1)}，應約 ${floor[name] ?? 0}`);
+    }
+  }
+  // 棧道面高 y=0（木板頂面），沿 z 長 120 可以接續排
+  const dock = neonBox('pr-dock');
+  assert.ok(dock.max.z - dock.min.z <= 122, `pr-dock 長 ${(dock.max.z - dock.min.z).toFixed(1)}`);
+  // 遠景小島的 -low 就是同一個
+  const a = sceneryKit(THREE, 'pr-isle').geometries(), b = sceneryKit(THREE, 'pr-isle-low').geometries();
+  for (const k of Object.keys(a)) assert.equal(a[k].attributes.position.count, b[k].attributes.position.count, 'pr-isle-low 應該和 pr-isle 一樣');
+});
+
+test('海盜港：跨路的招牌與船舵拱門內側淨寬夠（路寬 510，跑道加寬一倍）', async () => {
+  await loadSceneryModels();
+  for (const suffix of ['', '-low']) {
+    // 招牌：x 在 ±315 以內的東西都要在路面上方 160 以上；柱子內側離中央約 315
+    let postInner = Infinity;
+    for (const [x, y] of pirateVerts(`pr-sign${suffix}`)) {
+      if (Math.abs(x) < 315) assert.ok(y >= 160, `pr-sign${suffix} 有零件擋到路：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) postInner = Math.min(postInner, Math.abs(x));
+    }
+    assert.ok(postInner >= 315 && postInner <= 326, `pr-sign${suffix} 柱子內側離中央 ${postInner.toFixed(1)}，應約 315`);
+    assert.ok(neonBox(`pr-sign${suffix}`).max.z - neonBox(`pr-sign${suffix}`).min.z <= 64, `pr-sign${suffix} 太厚`);
+    // 拱門：內側半寬 300（地面以上離中心 300 以內沒有東西），頂上內高至少 200，沿 z 厚約 40
+    let innerTop = Infinity;
+    for (const [x, y] of pirateVerts(`pr-wheel-arch${suffix}`)) {
+      if (y >= 0) assert.ok(Math.hypot(x, y) >= 298, `pr-wheel-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (Math.abs(x) < 40) innerTop = Math.min(innerTop, y);
+    }
+    assert.ok(innerTop >= 200, `pr-wheel-arch${suffix} 內高 ${innerTop.toFixed(1)}，至少 200`);
+    const ab = neonBox(`pr-wheel-arch${suffix}`);
+    assert.ok(ab.max.z - ab.min.z <= 60, `pr-wheel-arch${suffix} 厚 ${(ab.max.z - ab.min.z).toFixed(1)}`);
+  }
+});
+
+test('海盜港：顏色只在海盜港的十色調色盤內（加遮蔽變暗）', async () => {
+  await loadSceneryModels();
+  const PALETTE = PIRATE_PALETTE.map((h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255]);
+  const c = new THREE.Color();
+  for (const name of Object.keys(PIRATE)) {
+    for (const suffix of ['', '-low']) {
+      for (const g of Object.values(sceneryKit(THREE, name + suffix).geometries())) {
+        const col = g.attributes.color.array;
+        for (let i = 0; i < col.length; i += 3) {
+          c.setRGB(col[i], col[i + 1], col[i + 2]);
+          c.convertLinearToSRGB();
+          const v = [c.r * 255, c.g * 255, c.b * 255];
+          const ok = PALETTE.some((p) => {
+            const k = Math.max(...v) / Math.max(...p);
+            return k >= 0.6 && k <= 1.01 && p.every((x, j) => Math.abs(x * k - v[j]) <= 4);
+          });
+          assert.ok(ok, `${name}${suffix} 有調色盤以外的顏色：${v.map((x) => x.toFixed(0)).join(',')}`);
+        }
+      }
+    }
+  }
+});
+
+test('海盜港手機檔：pr-*-low 全在 pirate-low.bin（小檔），主檔只放精細版；手機在海灣會下載它', async () => {
+  const fs = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { parseForged } = await import('../../public/games/kart/forged.js');
+  const read = (n) => {
+    const b = gunzipSync(fs.readFileSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)));
+    return Object.keys(parseForged(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).map((k) => k.split('|')[0]);
+  };
+  const main = new Set(read('pirate')), low = new Set(read('pirate-low'));
+  for (const n of Object.keys(PIRATE)) {
+    assert.ok(main.has(n) && !main.has(`${n}-low`), `pirate.bin 要有 ${n}、不要有 ${n}-low`);
+    assert.ok(low.has(`${n}-low`) && !low.has(n), `pirate-low.bin 要有 ${n}-low、不要有 ${n}`);
+  }
+  assert.ok([...main].every((n) => n.startsWith('pr-') && !n.endsWith('-low')), 'pirate.bin 只放 pr-* 精細版');
+  assert.ok([...low].every((n) => n.startsWith('pr-') && n.endsWith('-low')), 'pirate-low.bin 只放 pr-*-low');
+  const size = (n) => fs.statSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)).size;
+  assert.ok(size('pirate') <= 1.3 * 1024 * 1024, `pirate.bin ${size('pirate')} 位元組，超過 1.3 MB`);
+  assert.ok(size('pirate-low') <= 160 * 1024, `pirate-low.bin ${size('pirate-low')} 位元組，手機檔要在 160 KB 以內`);
+  // 下載清單：海灣是原本的房子加海盜港；其他地圖不下載海盜港的檔
+  assert.deepEqual(SCENE_LOW.water, ['pirate-low']);
+  assert.deepEqual(lowFiles('water'), ['bay-low', 'pirate-low']);
+  for (const deco of ['neon', 'trees', 'valley', 'lantern', 'nowhere']) assert.ok(!lowFiles(deco).includes('pirate-low'), `${deco} 不該下載海盜港的檔`);
+  assert.ok(lowFiles().includes('pirate-low'), '電腦版（全部下載）也要有海盜港的 -low，低畫質才找得到');
+  await loadHomeModels('water');
+  for (const n of Object.keys(PIRATE)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在海灣找不到 ${n}-low`);
 });

@@ -192,7 +192,7 @@ export function volumeTexture(THREE, size = 48) {
  * @param {any} clouds 2D 雲雜訊貼圖
  * @param {{value:number}} clock
  * @param {any} sun 主光方向（和水面、daylight 共用同一個 Vector3）
- * @param {{toon?:boolean}} [o] toon 為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
+ * @param {{toon?:boolean|'day'}} [o] toon 為 'day' 時是海盜港的卡通白天（藍色漸層加圓胖的白雲）；為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
  */
 export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {}) {
   const mat = new THREE.ShaderMaterial({
@@ -212,7 +212,7 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
       uClouds: { value: clouds },
       uCover: { value: new THREE.Vector2(...mood.clouds) },
       uNight: { value: mood.night },
-      uToon: { value: toon ? 1 : 0 },
+      uToon: { value: toon === 'day' ? 2 : toon ? 1 : 0 },
       uGlare: { value: mood.glare ?? 0 }, // 城市光害：星星變少變暗，地平線一圈暖色的天空輝光
       uVolume: { value: null },
       uSteps: { value: 32 },
@@ -308,6 +308,38 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
         vec3 dir = normalize( vDir );
         float up = max( dir.y, 0.0 );
         // 卡通風的夜空：深紫到藍的乾淨漸層，加上大小兩種圓圓的星星（黃、桃紅、青、白），不畫雲、照片、太陽與月亮
+        if ( uToon > 1.5 ) {
+          // 卡通風的白天：乾淨的藍色漸層加圓胖的白雲（每朵由幾個圓疊成，底部平平的），慢慢飄
+          vec3 day = mix( uHorizon, uZenith, pow( up, 0.6 ) );
+          if ( dir.y > 0.1 ) {
+            // 用方位角與仰角當座標（雲不會被拉歪）：每格最多一朵，三到五個圓球疊成、底部平平的胖雲，水平擺放、數量少而大
+            float el = asin( clamp( dir.y, -1.0, 1.0 ) );
+            vec2 g = vec2( atan( dir.z, dir.x ) * cos( el ) * 2.2 + uTime * 0.004, ( el - 0.12 ) * 4.2 );
+            vec2 cell = floor( g );
+            vec2 f = fract( g ) - 0.5;
+            float seed = hash( vec3( cell, 3.0 ) );
+            if ( seed > 0.62 && cell.y < 2.0 ) {
+              vec2 c0 = vec2( ( hash( vec3( cell, 7.0 ) ) - 0.5 ) * 0.12, -0.12 + ( hash( vec3( cell, 9.0 ) ) - 0.5 ) * 0.1 );
+              vec2 q = f - c0;
+              float k = 0.5 + hash( vec3( cell, 5.0 ) ) * 0.5;
+              float d = 1e3;
+              d = min( d, length( q - vec2( -0.27, 0.0 ) * k ) - 0.13 * k );
+              d = min( d, length( q - vec2( -0.1, 0.07 ) * k ) - 0.19 * k );
+              d = min( d, length( q - vec2( 0.1, 0.09 ) * k ) - 0.21 * k );
+              d = min( d, length( q - vec2( 0.28, 0.0 ) * k ) - 0.14 * k );
+              float bottom = smoothstep( -0.13 * k, -0.125 * k, q.y );
+              float body = ( 1.0 - smoothstep( 0.0, 0.012, d ) ) * bottom;
+              float fade = smoothstep( 0.1, 0.25, dir.y );
+              vec3 cloud = mix( vec3( 0.88, 0.94, 1.0 ), vec3( 1.0 ), smoothstep( -0.1, 0.12, q.y ) );
+              day = mix( day, cloud, body * fade );
+            }
+          }
+          gl_FragColor = vec4( day, 1.0 );
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          gl_FragColor.rgb = mix( uHaze, gl_FragColor.rgb, smoothstep( 0.0, 0.17, dir.y ) );
+          return;
+        }
         if ( uToon > 0.5 ) {
           vec3 toon = mix( uHorizon, uZenith, pow( up, 0.55 ) );
           float fadeUp = smoothstep( 0.04, 0.3, dir.y );

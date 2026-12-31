@@ -66,6 +66,8 @@ let source = null;
 export function useKitSource(fn) {
   source = fn;
 }
+/** 目前換進去的模型來源（沒換就是 null）；海盜港（pirate-bay.js）共用同一個掛鉤，測試讓模型載不到時兩張地圖一起退回原本的樣子 */
+export const kitSource = () => source;
 // 天際線的 nm-sky-* 不另做精細版，手機也用同一個
 export const kitFor = (THREE, fine, name) => (source ? source(THREE, fine, name) : (fine && sceneryKit(THREE, name)) || sceneryKit(THREE, `${name}-low`) || (name.startsWith('nm-sky') ? sceneryKit(THREE, name) : null));
 

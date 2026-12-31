@@ -14,6 +14,7 @@ import { inOldStreet } from './lantern-scape.js';
 import { oldStreetReady } from './lantern-street.js';
 import { buildNightMarket, inNightMarket, neonTownReady, nightMarketReady, zoneOf } from './night-market.js';
 import { buildNeonTown } from './neon-town.js';
+import { buildPirateBay } from './pirate-bay.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
@@ -424,7 +425,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
 
 function buildSurface(ctx) {
   // 整圈卡通風（neon-town.js）有自己的路面與護牆，原本的柏油、路緣、起跑線都不畫（起跑線就是青、桃紅方格的區域交界）
-  if (ctx.townOn) return;
+  if (ctx.townOn || ctx.pirateOn) return; // 海盜港（pirate-bay.js）也有自己的路面
   const { THREE, track, q, group } = ctx;
   const { half, corner } = trackInfo(track);
   const deco = track.theme.deco;
@@ -547,7 +548,7 @@ function buildPads({ THREE, track, clock, group, neon }) {
 
 function buildJumps(ctx) {
   const { THREE, track, group, neon } = ctx;
-  const stripes = ctx.townOn ? [0xffd21f, 0xff3fa4] : neon ? [0xff3df5, 0x1c1e3a] : [0xffcf3a, 0x2b2b30];
+  const stripes = ctx.pirateOn ? [0xffd23a, 0xff5a4d] : ctx.townOn ? [0xffd21f, 0xff3fa4] : neon ? [0xff3df5, 0x1c1e3a] : [0xffcf3a, 0x2b2b30];
   for (const { seg } of track.jumps) {
     const p = track.pts[seg];
     const w = track.width * 0.92;
@@ -577,7 +578,7 @@ const JERSEY = [[0, -2], [0, 0.8], [1.5, 2.6], [2.4, 8.6], [3.8, 8.6], [4.8, 2.6
 /** 整圈兩側的護欄（橋和隧道有自己的欄杆），位置和引擎的碰撞共用 barriers() */
 function buildBarriers(ctx) {
   // 整圈卡通風的護牆由 neon-town.js 與 night-market.js 畫（位置一樣照 barriers()）
-  if (ctx.townOn) return;
+  if (ctx.townOn || ctx.pirateOn) return;
   const { THREE, track, q, group } = ctx;
   const { pts, n } = track;
   const neon = track.theme.deco === 'neon';
@@ -751,6 +752,7 @@ function mergeRibbons(THREE, list) {
 }
 
 function buildBridges(ctx) {
+  if (ctx.pirateOn) return; // 海盜港的吊橋由 pirate-bay.js 畫
   const { THREE, track, group } = ctx;
   const { half } = trackInfo(track);
   const look = BRIDGES[track.theme.deco];
@@ -1381,6 +1383,7 @@ export function buildRoad(ctx) {
   // 整圈改成同一套卡通風（neon-town.js）：夜市加上新的零件都齊了才開，不然只有夜市那一段是新的
   own.townOn = neonTownReady(THREE, ctx.track, ctx.q.crowd === 1);
   ctx.townOn = own.townOn;
+  own.pirateOn = Boolean(ctx.pirateOn);
   buildSurface(own);
   if (!own.townOn) buildStreetWalk(own);
   group.traverse((o) => { o.receiveShadow = true; });
@@ -1388,8 +1391,9 @@ export function buildRoad(ctx) {
   buildJumps(own);
   buildBridges(own);
   buildBarriers(own);
-  if (!own.townOn) buildTunnels(own);
+  if (!own.townOn && !own.pirateOn) buildTunnels(own);
   if (own.nmOn) buildNightMarket(own);
   if (own.townOn) buildNeonTown(own);
+  if (own.pirateOn) buildPirateBay(own);
   ctx.group.add(group);
 }

@@ -95,3 +95,25 @@ export function useNeonTown(on) {
   MOOD.neon = pick.mood;
   MOOD_END.neon = pick.end;
 }
+
+/**
+ * 海盜港（pirate-bay.js）用的天色與光線：明亮的海藍天空、白色卡通雲、陽光明亮、陰影柔和、沒有光束；
+ * 只有模型齊了（pirateReady）才換上，其他時候維持上面原本的寫實海灣。作法和 useNeonTown 一樣：由 scenery.js 在蓋場景前呼叫，
+ * toon 旗標讓 kart-fx.js 知道要用淡色泡泡與沙塵。
+ */
+const BAY_REAL = { mood: MOOD.water, end: MOOD_END.water };
+const BAY_TOON = {
+  mood: {
+    zenith: 0x0f5fd8, horizon: 0x6fb8f4, fog: [2600, 9500], sun: [0.55, 0.62, -0.56], sunColor: 0xfff6e0, sunPower: 2.6,
+    skyLight: 0xcfe8ff, groundLight: 0xe8e2b0, ambient: 1.6, clouds: [0.5, 0.74], exposure: 0.92, night: 0,
+    rays: 0, shade: 0.12, bloom: 3.2,
+  },
+  end: { zenith: 0x1a68dc, horizon: 0x7cc0f6, sun: [0.7, 0.55, -0.5], sunColor: 0xfff0d0, sunPower: 2.6, skyLight: 0xd6efff, groundLight: 0xe8e2b0, ambient: 1.6, exposure: 0.92, rays: 0, bloom: 3.2 },
+};
+export const BAY_LOOK = { toon: false };
+export function usePirateBay(on) {
+  const pick = on ? BAY_TOON : BAY_REAL;
+  MOOD.water = pick.mood;
+  MOOD_END.water = pick.end;
+  BAY_LOOK.toon = on;
+}

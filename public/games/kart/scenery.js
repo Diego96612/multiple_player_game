@@ -6,7 +6,7 @@ import * as model from './models.js';
 import { object, place } from './kit.js';
 import { fenceKit, gantryKit, grandstandKit, signFrameKit, spectator, tyreKit } from './structures.js';
 import { CHEER, FONT, animate, fadeNear, instances, pick, ribbon, signTexture, wordTexture } from './parts.js';
-import { MOOD, QUALITY, useNeonTown } from './looks.js';
+import { MOOD, QUALITY, useNeonTown, usePirateBay } from './looks.js';
 import { environmentMap, material } from './materials.js';
 import { buildSky } from './sky.js';
 import { buildTerrain, buildWater } from './ground.js';
@@ -18,6 +18,7 @@ import { AD_TEXT, bannerText } from './sign-text.js';
 import { inOldStreet } from './lantern-scape.js';
 import { inNightMarket, neonTownReady, nightMarketReady } from './night-market.js';
 import { townGround, townSurfaceHook } from './neon-town.js';
+import { pirateGround, pirateReady, pirateSurfaceHook } from './pirate-bay.js';
 import { buildBay, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 import { buildValley } from './valley.js';
 
@@ -53,27 +54,27 @@ function buildTrackside(ctx) {
   const s = pts[0];
   const span = track.width + 74;
   const solidGantry = fine ? sceneryKit(THREE, `gantry-${deco}`) : null;
-  const arch = object(ctx, solidGantry || gantryKit(THREE, span, deco, fine), 'gantry', { fade: true });
+  const arch = object(ctx, solidGantry || gantryKit(THREE, span, ctx.pirateOn ? 'pirate' : deco, fine), 'gantry', { fade: true });
   // Blender 版龍門架已含橫幅與字，退回程式版時才畫布橫幅
   if (!solidGantry) {
     const banner = signTexture(THREE, 1024, 112, (c2, w, h) => {
-      c2.fillStyle = ctx.townOn ? '#2a1458' : neon ? '#130a2a' : '#c9302a';
+      c2.fillStyle = ctx.pirateOn ? '#123a7a' : ctx.townOn ? '#2a1458' : neon ? '#130a2a' : '#c9302a';
       c2.fillRect(0, 0, w, h);
       for (let x = 0; x < 9; x++) {
         for (let y = 0; y < 4; y++) {
           for (const base of [0, w - 9 * 28]) {
-            c2.fillStyle = (x + y) % 2 ? (ctx.townOn ? '#4a22a0' : '#111') : '#fff';
+            c2.fillStyle = (x + y) % 2 ? (ctx.pirateOn ? '#1e8fe0' : ctx.townOn ? '#4a22a0' : '#111') : '#fff';
             c2.fillRect(base + x * 28, y * 28, 28, 28);
           }
         }
       }
-      c2.fillStyle = ctx.townOn ? '#25dcff' : neon ? '#4df4ff' : '#fff';
+      c2.fillStyle = ctx.pirateOn ? '#ffd23a' : ctx.townOn ? '#25dcff' : neon ? '#4df4ff' : '#fff';
       c2.font = `900 78px ${FONT}`;
       c2.textAlign = 'center';
       c2.textBaseline = 'middle';
       c2.fillText(bannerText(track.name), w / 2, h / 2 + 4, w - 9 * 56 - 30);
     });
-    const signMat = fadeNear(neon ? new THREE.MeshBasicMaterial({ map: banner, color: 0xffffff, toneMapped: false }) : new THREE.MeshLambertMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.35 }));
+    const signMat = fadeNear(neon || ctx.pirateOn ? new THREE.MeshBasicMaterial({ map: banner, color: 0xffffff, toneMapped: false, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.35 }));
     for (const dir of [-1, 1]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(span - 12, 11), signMat);
       face.position.set(dir * 4.3, 110, 0);
@@ -86,7 +87,7 @@ function buildTrackside(ctx) {
   arch.position.set(s.x, s.z, s.y);
   arch.rotation.y = -s.angle;
   // 整圈卡通風（neon-town.js）：看台與觀眾、箭頭牌、輪胎牆、廣告看板都不放（路邊的大箭頭與招牌由模型零件負責）
-  if (ctx.townOn) {
+  if (ctx.townOn || ctx.pirateOn) {
     ctx.put = put;
     return;
   }
@@ -295,23 +296,28 @@ export function buildScenery(THREE, track, quality = 'high') {
   // 整圈卡通風（neon-town.js）：模型齊了才換天色（見 looks.js 的 useNeonTown），不然維持原本的城市
   const town = neon && neonTownReady(THREE, track, q.crowd === 1);
   if (neon) useNeonTown(town);
+  // 海盜港（pirate-bay.js）：模型齊了才換天色與整張地圖，不然維持原本的海灣
+  const pirate = deco === 'water' && pirateReady(THREE, track, q.crowd === 1);
+  if (deco === 'water') usePirateBay(pirate);
   const mood = MOOD[deco] ?? MOOD.water;
   const clock = { value: 0 };
   const sun = new THREE.Vector3(...mood.sun).normalize();
   const group = new THREE.Group();
   group.name = 'scenery';
   const tick = [];
-  const ctx = { THREE, track, q, neon, town, townOn: town, mood, clock, group, tick, lanternGeo: model.lantern(THREE, q.crowd === 1) };
+  const ctx = { THREE, track, q, neon, town, townOn: town, pirateOn: pirate, mood, clock, group, tick, lanternGeo: model.lantern(THREE, q.crowd === 1) };
   ctx.solid = material(ctx, 'smooth');
   // 大門、起點橫幅、摩天輪的材質吸附到夜市的調色盤（kit.js 的 surface 會呼叫）
   if (town) ctx.surfaceHook = townSurfaceHook(ctx);
+  if (pirate) ctx.surfaceHook = pirateSurfaceHook(ctx);
 
-  const sky = buildSky(THREE, mood, tex.cloudNoise(THREE, q.small), clock, sun, { toon: town });
+  const sky = buildSky(THREE, mood, tex.cloudNoise(THREE, q.small), clock, sun, { toon: pirate ? 'day' : town });
   const { mesh: terrain, depth } = buildTerrain(THREE, track, q);
   if (town) townGround(THREE, terrain, q, track);
+  if (pirate) pirateGround(THREE, terrain, depth, q);
   group.add(terrain);
   buildRoad(ctx);
-  if (!neon) group.add(buildWater(THREE, track, terrain, depth, mood, q, clock, sun));
+  if (!neon) group.add(buildWater(THREE, track, terrain, depth, mood, q, clock, sun, pirate));
 
   buildTrackside(ctx);
   buildGates(ctx);

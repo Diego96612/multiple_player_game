@@ -30,6 +30,7 @@ function findBlender() {
   return 'blender';
 }
 
+// 場景清單是 scenery-models.js 的 SCENES（海盜港是 pirate：tools/blender/pirate.py → pirate.bin、pirate-low.bin）
 // --scene=lantern,signs 只重建這幾個場景模型，不動車子；--cars 只重建車子、輪子和引擎，不動場景；
 // 其他參數是車身名稱（試做用，模型檔裡就只有這幾台）
 const sceneArg = process.argv.find((a) => a.startsWith('--scene='));
@@ -108,7 +109,7 @@ for (const scene of scenes) {
   for (const [name, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(work, `${scene}.scene.json`), 'utf8')))) built[name] = toTyped(m);
   const file = path.join(OUT, `${scene}.bin`);
   writePacked(file, { ...keepOthers(file, built), ...built });
-  // 房子的 -low 版（house_kit.py 寫的 <場景>.low.json）：每張地圖自己一個 models/<場景>-low.bin，
+  // 房子與場景物件的 -low 版（house_kit.py、nightmarket.py、pirate.py 寫的 <場景>.low.json）：每張地圖自己一個 models/<場景>-low.bin，
   // 五張地圖可以同時做、不會搶同一個檔；遊戲端在 scenery-models.js 的 HOMES_LOW 登記
   const lowJson = path.join(work, `${scene}.low.json`);
   if (fs.existsSync(lowJson)) {

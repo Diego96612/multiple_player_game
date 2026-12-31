@@ -646,7 +646,7 @@ const WATERS = {
 /** 岸邊成排捲上來的白浪（只有海灣這種外海才有） */
 const SURF = { water: 1 };
 
-export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
+export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun, toon = false) {
   const geo = new THREE.BufferGeometry();
   const src = terrain.geometry.attributes.position;
   const pos = new Float32Array(src.array);
@@ -660,7 +660,7 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('depth', new THREE.BufferAttribute(depth, 1));
   geo.setIndex(idx);
-  const tones = WATERS[track.theme.deco];
+  const tones = toon ? [0x2fd0c0, 0x22aadd, 0x1e8fe0] : WATERS[track.theme.deco];
   const [shallow, middle, deepest] = tones.length > 2 ? tones : [tones[0], tones[0], tones[1]];
   const rapids = track.theme.deco === 'valley' ? 1 : 0; // 只有峽谷的河有淺灘白浪
   const surf = SURF[track.theme.deco] ?? 0;
@@ -687,7 +687,32 @@ export function buildWater(THREE, track, terrain, depth, mood, q, clock, sun) {
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `
+    fragmentShader: toon ? `
+      #include <fog_pars_fragment>
+      uniform float uTime;
+      uniform sampler2D uWaves;
+      uniform vec3 uShallow, uMid, uDeep;
+      varying float vDepth;
+      varying vec3 vWorld;
+      // 卡通海：青綠、淺藍、海藍三層色塊，加上少量慢慢動的白色波紋帶與岸邊的白邊，沒有反射與高光
+      void main() {
+        vec2 p = vWorld.xz;
+        float a = texture2D( uWaves, p / 300.0 + uTime * vec2( 0.006, 0.003 ) ).x;
+        float wade = vDepth + ( a - 0.5 ) * 4.0;
+        vec3 col = wade < 11.0 ? uShallow : wade < 44.0 ? uMid : uDeep;
+        float band = sin( vDepth * 0.3 - uTime * 0.45 + a * 1.5 );
+        float foam = smoothstep( 0.94, 0.985, band ) * smoothstep( 4.0, 12.0, vDepth ) * ( 1.0 - smoothstep( 70.0, 110.0, vDepth ) );
+        foam += smoothstep( 3.6, 0.9, vDepth );
+        // 少量白色短波紋：用低頻的亮度圖，只取最亮的一小撮
+        float rip = texture2D( uWaves, p / 640.0 + vec2( uTime * 0.01, uTime * 0.005 ) ).x;
+        foam += smoothstep( 0.64, 0.7, rip ) * smoothstep( 0.0, 0.3, sin( p.x / 37.0 + p.y / 53.0 + uTime * 0.3 ) ) * 0.7 * smoothstep( 10.0, 24.0, vDepth );
+        col = mix( col, vec3( 1.0 ), clamp( foam, 0.0, 1.0 ) );
+        float alpha = max( smoothstep( 0.0, 6.0, vDepth ) * 0.96, clamp( foam, 0.0, 1.0 ) );
+        gl_FragColor = vec4( col, alpha * smoothstep( -0.35, 0.05, vDepth ) );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }` : `
       #include <fog_pars_fragment>
       uniform float uTime;
       uniform sampler2D uWaves;
