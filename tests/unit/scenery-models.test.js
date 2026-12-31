@@ -160,10 +160,12 @@ test('天燈山城的八個模型都載得到，老街房屋面數有節制', as
 
 test('天燈山城用高畫質建場景不丟錯，廟、塔、涼亭、老街房屋、石燈籠、燈籠柱都在', async () => {
   await loadSceneryModels();
+  useKitSource(() => null); // 驗的是原本的天燈山城（備用路徑）：讓元宵燈會的模型載不到
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'lantern');
   assert.ok(track);
   const { scene } = createKartScene(THREE, { track, players: P, quality: 'high' });
+  useKitSource(null);
   const names = new Set();
   scene.traverse((o) => names.add(o.name));
   for (const name of ['temple', 'pagoda', 'pavilion', 'teahouses', 'stone-lanterns', 'poles']) assert.ok(names.has(name), `場景裡少了 ${name}`);
