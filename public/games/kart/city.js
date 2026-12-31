@@ -34,6 +34,8 @@ function buildWheel(ctx, at) {
   // 高、中畫質用 Blender 版（輪、腳架、吊艙），手機或模型沒載到時用下面程式拼的版本
   const fine = q.crowd === 1 && sceneryKit(THREE, 'wheel') && sceneryKit(THREE, 'wheel-legs') && sceneryKit(THREE, 'gondola');
   if (fine) return buildModelWheel(ctx, at);
+  // 整圈卡通風（neon-town.js）：只畫 Blender 版（顏色吸附到調色盤），手機沒有這組模型就不畫摩天輪
+  if (ctx.townOn) return null;
   const R = 165;
   const hub = R + 32;
   const side = 11;
@@ -134,11 +136,13 @@ function buildModelWheel(ctx, at) {
   // 輪圈內外兩圈燈條（glow）整組換色；輻條光點和輪轂燈盤（glow^）是固定的霓虹漸層
   const rim = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: 0xbfe6ff });
   const strips = kit.geometries().glow;
-  for (const m of frame.children) if (m.geometry === strips) m.material = rim;
+  // 整圈卡通風：燈條也是調色盤吸附的發光材質（ctx.surfaceHook），不另外上色
+  for (const m of frame.children) if (m.geometry === strips && !ctx.townOn) m.material = rim;
   spin.add(frame);
   wheel.add(spin);
-  const tones = [0xd84a7a, 0x3a8ad8, 0xe8a83a, 0x2ab8a0];
-  const cabins = place(ctx, sceneryKit(THREE, 'gondola'), Array.from({ length: 32 }, () => ({ x: 0, y: 0 })), { tint: (_, i) => tones[i % 4], name: 'gondolas' });
+  // 整圈卡通風：吊艙是六個調色盤顏色（黃、桃紅、青、白、兩種紫）
+  const tones = ctx.townOn ? [0xffd21f, 0xff3fa4, 0x25dcff, 0xffffff, 0x4a22a0, 0x2a1458] : [0xd84a7a, 0x3a8ad8, 0xe8a83a, 0x2ab8a0];
+  const cabins = place(ctx, sceneryKit(THREE, 'gondola'), Array.from({ length: 32 }, () => ({ x: 0, y: 0 })), { tint: (_, i) => tones[i % tones.length], name: 'gondolas' });
   for (const m of cabins) {
     m.frustumCulled = false;
     m.castShadow = false;
@@ -165,7 +169,7 @@ function buildModelWheel(ctx, at) {
       for (const c of cabins) c.setMatrixAt(i, m);
     }
     for (const c of cabins) c.instanceMatrix.needsUpdate = true;
-    rim.color.setHSL((t * 0.02) % 1, q.pbr ? 0.55 : 0.45, 0.7);
+    if (!ctx.townOn) rim.color.setHSL((t * 0.02) % 1, q.pbr ? 0.55 : 0.45, 0.7);
   });
 }
 
@@ -551,6 +555,11 @@ export function buildCity(ctx) {
   const { pts } = track;
   const n = pts.length;
   ctx.spot = tex.softSpot(THREE, 64);
+  // 整圈卡通風（neon-town.js 已經蓋好建築、路燈、天際線）：不蓋寫實的公寓、街道、捷運、音樂廳、電視塔、車流，只留摩天輪
+  if (ctx.townOn) {
+    buildWheel(ctx, landmarks.find((m) => m.type === 'wheel'));
+    return;
+  }
   // 夜市那一段：兩旁不蓋公寓、不放路燈（模型沒載到就整段維持原本的城市）
   const market = nightMarketReady(THREE, track, q.crowd === 1);
   const inMarket = (i) => market && inNightMarket(track, i);

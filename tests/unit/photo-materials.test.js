@@ -12,6 +12,10 @@ import { TEXTURE_LIMIT_MB, TEXTURE_SET, sizesFor } from '../../tools/textures/re
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { HOUSE_LOOKS } from '../../public/games/kart/house-materials.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的霓虹城市（備用路徑）：讓夜市與整圈卡通風的模型載不到，沿用舊城市；新場景的測試在 neon-town.test.js
+useKitSource(() => null);
 
 const DIR = fileURLToPath(new URL('../../public/games/kart/textures/', import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'textures.json'), 'utf8'));

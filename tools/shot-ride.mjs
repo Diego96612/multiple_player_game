@@ -6,10 +6,12 @@
 // --pick=x,y 印出畫面這個像素往前打到的物件名稱（找是什麼東西畫在那裡）。
 // --hide=名稱,... 藏起指定名稱的網格。
 // --off 強制不載入夜市模型（夜市這一段維持原本的樣子，用來比對）。
+// --aerial=高度,退後距離 改成從高處往下看（俯看全景，用來檢查擺放），鏡頭在車後上方，看向車子。
 // --calls 會多印一行：視錐裡的網格依名稱統計。
 // 每一張印出三角形數與繪圖呼叫數（包含陰影、後製各道繪圖，一次畫面全部加起來）。
-// 夜市模型（models/nightmarket.bin）還沒出現時，會自動改用腳本裡的佔位方塊（尺寸照 docs/CARTOON-STYLE.md 的規格），
-// 透過 night-market.js 的 useKitSource 換進去；專案程式本身沒有備用造型。--stub 強制用佔位方塊、--no-stub 強制不用。
+// 夜市模型（models/nightmarket.bin）裡還沒出現的零件（包含整圈卡通風新增的 nm-steamer、nm-gacha、nm-tv、nm-shop-a/b、nm-arch、nm-lamp、nm-sky-a/b/c），
+// 會自動改用腳本裡的佔位方塊（尺寸照 docs/CARTOON-STYLE.md 與工作單的介面），已經有的零件用真模型；
+// 透過 night-market.js 的 useKitSource 換進去，專案程式本身沒有備用造型。--stub 全部用佔位方塊、--no-stub 一律不用佔位（缺的零件就是沒有）。
 // 容器沒有顯示卡，走 swiftshader 軟體繪圖，所以會慢，但畫出來的結果一樣。
 import fs from 'node:fs';
 import { chromium } from 'playwright';
@@ -25,8 +27,10 @@ if (!out) throw new Error('要給輸出檔名');
 const points = pointsArg.split(',').map(Number);
 if (points.some((p) => !Number.isInteger(p) || p < 0)) throw new Error('取樣點要是不小於 0 的整數，可以用逗號給多個');
 const bin = new URL('../public/games/kart/models/nightmarket.bin', import.meta.url);
-const stub = flags['no-stub'] ? false : Boolean(flags.stub) || !fs.existsSync(bin);
-if (stub) console.log('夜市模型 nightmarket.bin 還沒出現，改用佔位方塊（只是示意位置與大小）');
+// stub：缺的零件用佔位方塊；allStub：連已有的零件都用佔位方塊
+const allStub = Boolean(flags.stub) || !fs.existsSync(bin);
+const stub = !flags['no-stub'];
+if (allStub && stub) console.log('夜市模型 nightmarket.bin 還沒出現，全部改用佔位方塊（只是示意位置與大小）');
 const W = 1280;
 const H = 720;
 const nameOf = (p) => {
@@ -47,7 +51,7 @@ page.on('pageerror', (e) => console.error('錯誤：', e.message));
 page.on('console', (m) => m.type() === 'error' && console.error('主控台：', m.text()));
 await page.goto(`http://127.0.0.1:${port}/`);
 
-await page.evaluate(async ([track, level, stub, listCalls, off, hide, pick]) => {
+await page.evaluate(async ([track, level, stub, allStub, listCalls, off, hide, pick, aerial]) => {
   // 佔位方塊：[材質鍵, 寬高深, 中心（原點在底部中央，正面朝 +z）, 顏色]
   const BOXES = {
     'nm-sign': [['paint', [230, 66, 14], [0, 133, 0], 0xff3fa4], ['glow', [200, 36, 4], [0, 133, 8], 0xffd21f], ['paint', [36, 210, 30], [-170, 65, 0], 0xff3fa4], ['paint', [36, 210, 30], [170, 65, 0], 0xff3fa4]],
@@ -58,6 +62,17 @@ await page.evaluate(async ([track, level, stub, listCalls, off, hide, pick]) => 
     'nm-cart': [['paint', [150, 60, 90], [0, 50, 0], 0xff3fa4], ['paint', [160, 20, 100], [0, 110, 0], 0xffd21f], ['glow', [140, 8, 8], [0, 95, 46], 0xffffff]],
     'nm-goldfish': [['paint', [190, 80, 80], [0, 0, 0], 0xffd21f], ['glow', [14, 20, 84], [40, 10, 0], 0x4a22a0], ['paint', [10, 70, 6], [-100, 0, 0], 0xff3fa4]],
     'nm-arrow': 'arrow',
+    // 整圈卡通風新增的零件（介面見 neon-common.md）
+    'nm-steamer': [['paint', [200, 300, 200], [0, 150, 0], 0xffd21f], ['paint', [140, 100, 140], [0, 350, 0], 0xff3fa4], ['glow', [210, 12, 210], [0, 100, 0], 0x25dcff]],
+    'nm-gacha': [['paint', [190, 240, 190], [0, 120, 0], 0xff3fa4], ['glow', [170, 170, 170], [0, 355, 0], 0x25dcff], ['paint', [60, 30, 60], [0, 440, 0], 0xffd21f]],
+    'nm-tv': [['paint', [240, 360, 200], [0, 180, 0], 0x4a22a0], ['glow', [200, 200, 6], [0, 200, 101], 0x25dcff], ['paint', [6, 70, 6], [0, 395, 0], 0xffd21f]],
+    'nm-shop-a': [['paint', [130, 110, 130], [0, 55, 0], 0xffd21f], ['glow', [70, 60, 4], [0, 60, 66], 0x25dcff], ['paint', [140, 20, 140], [0, 120, 0], 0xff3fa4]],
+    'nm-shop-b': [['paint', [130, 140, 130], [0, 70, 0], 0xff3fa4], ['glow', [70, 60, 4], [0, 80, 66], 0xffd21f], ['paint', [140, 20, 140], [0, 150, 0], 0x25dcff]],
+    'nm-arch': [['paint', [20, 190, 24], [-160, 65, 0], 0x4a22a0], ['paint', [20, 190, 24], [160, 65, 0], 0x4a22a0], ['glow', [340, 24, 24], [0, 150, 0], 0xff3fa4]],
+    'nm-lamp': [['paint', [8, 70, 8], [0, 35, 0], 0x4a22a0], ['glow', [28, 28, 28], [0, 85, 0], 0xffd21f]],
+    'nm-sky-a': [['paint', [200, 450, 100], [0, 225, 0], 0x2a1458], ['glow', [200, 10, 102], [0, 380, 0], 0x25dcff]],
+    'nm-sky-b': [['paint', [200, 650, 100], [0, 325, 0], 0x2a1458], ['glow', [10, 650, 102], [60, 325, 0], 0xff3fa4]],
+    'nm-sky-c': [['paint', [200, 850, 100], [0, 425, 0], 0x2a1458], ['glow', [200, 10, 102], [0, 700, 0], 0xffd21f]],
   };
   const at = '/games/kart/';
   const [THREE, { TRACKS }, scene3d, { createPost }, photo, models, hdri, engine, net, forged, loadout] = await Promise.all([
@@ -87,6 +102,11 @@ await page.evaluate(async ([track, level, stub, listCalls, off, hide, pick]) => 
   } else if (stub) {
     const [{ useKitSource }, { mergeParts }] = await Promise.all([import(`${at}night-market.js`), import(`${at}models.js`)]);
     useKitSource((T, fine, name) => {
+      // 真模型有的零件用真的（天際線沒有 -low 版，手機也用同一個）
+      if (!allStub) {
+        const real = (fine && models.sceneryKit(T, name)) || models.sceneryKit(T, `${name}-low`) || (name.startsWith('nm-sky') ? models.sceneryKit(T, name) : null);
+        if (real) return real;
+      }
       const parts = BOXES[name];
       if (!parts) return null;
       if (parts === 'arrow') {
@@ -132,6 +152,13 @@ await page.evaluate(async ([track, level, stub, listCalls, off, hide, pick]) => 
     cam.userData.yaw = null;
     cam.userData.lift = null;
     for (let i = p - 60; i <= p; i++) step(i);
+    if (aerial.length === 2) {
+      // 俯看：鏡頭抬到車子後上方，看向車子
+      const q = t.pts[p % t.n];
+      cam.position.set(q.x - Math.cos(q.angle) * aerial[1], q.z + aerial[0], q.y - Math.sin(q.angle) * aerial[1]);
+      cam.lookAt(q.x + Math.cos(q.angle) * 200, q.z, q.y + Math.sin(q.angle) * 200);
+      cam.updateMatrixWorld(true);
+    }
     // 畫兩次：第一次先把後製用的畫面填起來；數字取第二次
     post.render(world.scene, cam, { x: 0, y: 0, w: 1280, h: 720, speed: 0.35 });
     renderer.info.reset();
@@ -160,7 +187,7 @@ await page.evaluate(async ([track, level, stub, listCalls, off, hide, pick]) => 
     return { triangles, calls, names, hit };
   };
   window.done = true;
-}, [id, quality, stub, Boolean(flags.calls), Boolean(flags.off), (flags.hide ?? '').split(',').filter(Boolean), (flags.pick ?? '').split(',').filter(Boolean).map(Number)]);
+}, [id, quality, stub, allStub, Boolean(flags.calls), Boolean(flags.off), (flags.hide ?? '').split(',').filter(Boolean), (flags.pick ?? '').split(',').filter(Boolean).map(Number), (flags.aerial ?? '').split(',').filter(Boolean).map(Number)]);
 await page.waitForFunction(() => window.done, null, { timeout: 300_000 });
 
 for (const p of points) {

@@ -46,8 +46,9 @@ export async function createPhoneView({ canvas, trackId, players, myId, cc = 150
   const THREE = await import('/vendor/three/three.module.js');
   await loadForged('low'); // 鑄造的車身模型（失敗會丟出清楚的錯誤，呼叫端退回純手把）
   await loadPhotoTextures('low'); // 照片材質（手機用 512，載不到就用程式貼圖）
-  // 只下載道具模型 items.bin、人偶模型 pilots.bin 與這張地圖的房子低面數版（例如 bay-low.bin），不載其他場景模型；
-  // 載不到時道具改畫平面圖示、角色改畫拼貼造型、房子改用程式拼的版本
+  // 只下載道具模型 items.bin、人偶模型 pilots.bin 與這張地圖的低面數檔（例如 bay-low.bin；霓虹高架另外加夜市的
+  // nightmarket-low.bin，見 scenery-models.js 的 lowFiles），不載其他場景模型；每個檔各自成功或失敗，
+  // 載不到時道具改畫平面圖示、角色改畫拼貼造型、房子改用程式拼的版本、夜市物件維持原樣
   const track = getTrack(trackId);
   await Promise.all([loadItemModels(), loadPilotModels(), loadHomeModels(track.theme.deco)]);
   const boxes = makeBoxes(track);

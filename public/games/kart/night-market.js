@@ -18,8 +18,26 @@ export const NM = Object.freeze({ from: 950, to: 1300, crest: 1032, wallFrom: 10
 export const NM_COLOR = Object.freeze({ deep: 0x2a1458, violet: 0x4a22a0, yellow: 0xffd21f, pink: 0xff3fa4, cyan: 0x25dcff, white: 0xffffff });
 const { deep, violet, yellow, pink, cyan } = NM_COLOR;
 
-/** 一定要有的模型零件（每個還有 -low 手機版） */
+/**
+ * 整圈霓虹高架的底色區域（取樣點，頭尾相接）：每區一個底色（road）加上黃、桃紅、青三個亮色，deep 是同色相的暗一階（牆腳、橋底、輪廓用）。
+ * 950～1300 是夜市，維持深紫；其餘三區各有自己的底色，區與區之間有一排青、桃紅方格當交界。所有底色都只放在這裡。
+ */
+export const NEON_ZONES = Object.freeze([
+  Object.freeze({ id: 'blue', name: '深藍', from: 0, to: 460, road: 0x1a50b0, deep: 0x0f2a6a, ground: 0x1c3496, hero: 'nm-gacha' }),
+  Object.freeze({ id: 'magenta', name: '深洋紅', from: 460, to: 950, road: 0xc41c54, deep: 0x5e1030, ground: 0x6a1a52, hero: 'nm-tv' }),
+  Object.freeze({ id: 'violet', name: '深紫（夜市）', from: 950, to: 1300, road: violet, deep, ground: 0x3a1a80, hero: null }),
+  Object.freeze({ id: 'teal', name: '深青綠', from: 1300, to: 1737, road: 0x0f7a6a, deep: 0x074238, ground: 0x0c5a6a, hero: 'nm-steamer' }),
+]);
+/** 取樣點 i 屬於哪一區（i 可以超出範圍，會繞回來） */
+export function zoneOf(track, i) {
+  const k = ((i % track.n) + track.n) % track.n;
+  return NEON_ZONES.find((z) => k >= z.from && k < z.to) ?? NEON_ZONES[NEON_ZONES.length - 1];
+}
+
+/** 夜市本身一定要有的模型零件（每個還有 -low 手機版） */
 const PARTS = Object.freeze(['nm-sign', 'nm-boba', 'nm-goldfish', 'nm-scoop', 'nm-candy', 'nm-ringtoss', 'nm-cart', 'nm-arrow']);
+/** 整圈改成同一套卡通風還要的零件（天際線的 nm-sky-* 不另做 -low，手機用同一個） */
+export const TOWN_PARTS = Object.freeze(['nm-steamer', 'nm-gacha', 'nm-tv', 'nm-shop-a', 'nm-shop-b', 'nm-arch', 'nm-lamp', 'nm-sky-a', 'nm-sky-b', 'nm-sky-c']);
 
 /** 這個取樣點在不在夜市這一段（只有霓虹高架有） */
 export function inNightMarket(track, i) {
@@ -48,11 +66,17 @@ let source = null;
 export function useKitSource(fn) {
   source = fn;
 }
-const kitFor = (THREE, fine, name) => (source ? source(THREE, fine, name) : (fine && sceneryKit(THREE, name)) || sceneryKit(THREE, `${name}-low`));
+// 天際線的 nm-sky-* 不另做精細版，手機也用同一個
+export const kitFor = (THREE, fine, name) => (source ? source(THREE, fine, name) : (fine && sceneryKit(THREE, name)) || sceneryKit(THREE, `${name}-low`) || (name.startsWith('nm-sky') ? sceneryKit(THREE, name) : null));
 
 /** 夜市模型有沒有齊：road.js、city.js 靠它決定要不要動這一段；少一個零件就整段維持原本的樣子 */
 export function nightMarketReady(THREE, track, fine) {
   return track.theme.deco === 'neon' && PARTS.every((name) => !!kitFor(THREE, fine, name));
+}
+
+/** 整圈卡通風（neon-town.js）的模型有沒有齊：夜市零件加上 TOWN_PARTS；沒齊就只有夜市那一段是新的，其餘維持原本的城市 */
+export function neonTownReady(THREE, track, fine) {
+  return nightMarketReady(THREE, track, fine) && TOWN_PARTS.every((name) => !!kitFor(THREE, fine, name));
 }
 
 /**
@@ -102,7 +126,7 @@ export function nmMaterials(ctx) {
 }
 
 /** 收集三角形：頂點色，一條一條沿路掃出來的帶子或單獨的四邊形 */
-class Mesh {
+export class Mesh {
   constructor(THREE, track) {
     Object.assign(this, { THREE, track, pos: [], col: [], uv: [], idx: [], color: new THREE.Color() });
   }
@@ -165,7 +189,7 @@ class Mesh {
 }
 
 /** 小數取樣點 k 上，離中心線 lat、比路面高 h 的世界座標 [x, y(高), z] */
-function at(track, k, lat, h) {
+export function at(track, k, lat, h) {
   const { pts, n } = track;
   const i = Math.floor(k);
   const f = k - i;
@@ -183,28 +207,34 @@ const PLATFORM_OUT = 430;
 /** 平台頂面比路面低多少（差不多高，護欄的底部剛好蓋住接縫） */
 const PLATFORM_DROP = 3;
 
-/** 路面：乾淨的紫色，兩條粗黃邊線、青色外側光帶、大黃箭頭，頭尾各一條明確的色塊接回原本路面 */
-function road(ctx, acc) {
+/** 這一段（夜市）用的區域：深紫 */
+const MARKET_ZONE = NEON_ZONES.find((z) => z.id === 'violet');
+
+/**
+ * 路面：乾淨的底色，兩條粗黃邊線、青色外側光帶、大黃箭頭，頭尾各一條明確的色塊接回原本路面或下一區。
+ * from～to 是取樣點範圍（可以超過 n，會繞回來）；arrowEvery 是箭頭的間距（取樣點）
+ */
+export function road(ctx, acc, from = NM.from, to = NM.to, zone = MARKET_ZONE, arrowEvery = 28) {
   const { track } = ctx;
   const { half } = trackInfo(track);
-  acc.body.strip(NM.from, NM.to, () => [[-half, 0.35, violet], [0, 0.35, violet], [half, 0.35, violet]]);
+  acc.body.strip(from, to, () => [[-half, 0.35, zone.road], [0, 0.35, zone.road], [half, 0.35, zone.road]]);
 
   // 發光的線：兩條粗黃邊線（各 16 寬）與最外側的青色光帶（10 寬）
   const lines = acc.glow;
   const band = (a, b, color, h) => [[a, h, color], [b, h, color]];
   for (const side of [-1, 1]) {
-    lines.strip(NM.from, NM.to, () => band(side * (half - 32), side * (half - 16), yellow, 0.6));
-    lines.strip(NM.from, NM.to, () => band(side * (half - 10), side * half, cyan, 0.6));
+    lines.strip(from, to, () => band(side * (half - 32), side * (half - 16), yellow, 0.6));
+    lines.strip(from, to, () => band(side * (half - 10), side * half, cyan, 0.6));
   }
   // 頭尾的色塊：兩排交錯的青、桃紅方格，一格 20 寬、10 長
   const blocks = Math.round(track.width / 20);
   const checker = (shift) => () => Array.from({ length: blocks * 2 }, (_, k) => [-half + ((k >> 1) + (k & 1)) * 20, 0.7, ((k >> 1) + shift) % 2 ? pink : cyan]);
-  for (const [from, shift] of [[NM.from, 0], [NM.from + 1, 1], [NM.to - 2, 0], [NM.to - 1, 1]]) lines.strip(from, from + 1, checker(shift));
+  for (const [a, shift] of [[from, 0], [from + 1, 1], [to - 2, 0], [to - 1, 1]]) lines.strip(a, a + 1, checker(shift));
 
-  // 大黃箭頭：箭尖朝前的胖箭頭（長 92、寬 132），沿著路中央每 140 一個，避開加速板；順著路面的起伏貼上去
+  // 大黃箭頭：箭尖朝前的胖箭頭（長 92、寬 132），沿著路中央每 arrowEvery 個取樣點一個，避開加速板；順著路面的起伏貼上去
   const [L, W] = [9.2, 13.2];
-  for (let i = NM.from + 12; i <= NM.to - 12; i += 28) {
-    if (track.pads.some((pad) => Math.abs(pad.seg - i) < PAD.length / track.spacing + 4)) continue;
+  for (let i = from + 12; i <= to - 12; i += arrowEvery) {
+    if (track.pads.some((pad) => Math.abs(pad.seg - (i % track.n)) < PAD.length / track.spacing + 4)) continue;
     const pt = (k, lat) => [...at(track, k, lat, 0.65), yellow];
     const [tip, notch] = [pt(i + L / 2, 0), pt(i - L / 2 + L * 0.38, 0)];
     lines.quad(tip, pt(i - L / 2, -W * 5), notch, notch);
@@ -212,30 +242,32 @@ function road(ctx, acc) {
   }
 }
 
-/** 兩側的護牆：紫色實心牆，頂上與內側各一條粗青光帶；位置照 barriers()（和引擎的碰撞一致） */
-function rails(ctx, acc) {
+/** 兩側的護牆：實心牆，頂上與內側各一條粗青光帶；位置照 barriers()（和引擎的碰撞一致） */
+export function rails(ctx, acc, from = NM.from, to = NM.to, zone = MARKET_ZONE) {
   const { track } = ctx;
   const wall = barriers(track);
   const solid = acc.body;
   const lights = acc.glow;
+  const n = track.n;
   [-1, 1].forEach((side, at) => {
-    const w = (i) => wall[at][i];
-    solid.strip(NM.from, NM.to, (i) => [[side * w(i), -2, deep], [side * w(i), 11, violet], [side * (w(i) + 7), 11, violet], [side * (w(i) + 7), -2, deep]]);
-    lights.strip(NM.from, NM.to, (i) => [[side * (w(i) + 0.4), 11.2, cyan], [side * (w(i) + 6.6), 11.2, cyan]]);
-    lights.strip(NM.from, NM.to, (i) => [[side * (w(i) - 0.2), 5.5, cyan], [side * (w(i) - 0.2), 9.5, cyan]]);
+    const w = (i) => wall[at][((i % n) + n) % n];
+    solid.strip(from, to, (i) => [[side * w(i), -2, zone.deep], [side * w(i), 11, zone.road], [side * (w(i) + 7), 11, zone.road], [side * (w(i) + 7), -2, zone.deep]]);
+    lights.strip(from, to, (i) => [[side * (w(i) + 0.4), 11.2, cyan], [side * (w(i) + 6.6), 11.2, cyan]]);
+    lights.strip(from, to, (i) => [[side * (w(i) - 0.2), 5.5, cyan], [side * (w(i) - 0.2), 9.5, cyan]]);
   });
 }
 
-/** 高架橋面（這一段的橋面改成深紫，邊緣一條青光帶）；road.js 的 buildBridges 在這一段不畫橋面 */
-function deck(ctx, acc) {
+/** 高架橋面（橋面改成同色相的暗色，邊緣一條青光帶）；road.js 的 buildBridges 在這一段不畫橋面 */
+export function deck(ctx, acc, a = NM.from, b = NM.to, zone = MARKET_ZONE) {
   const { track } = ctx;
   const { half } = trackInfo(track);
   const e = half + 9;
-  const to = Math.min(NM.to, track.bridges[0].to);
-  const from = Math.max(NM.from, track.bridges[0].from);
+  const to = Math.min(b, track.bridges[0].to);
+  const from = Math.max(a, track.bridges[0].from);
+  if (to <= from) return;
   const body = acc.body;
   // 橋面頂部在路面底下不重畫（會和路面打架），只從路緣往外與底部
-  body.strip(from, to, () => [[-half, 0.1, deep], [-e, 0.1, deep], [-e, -13, deep], [-e * 0.6, -17, deep], [e * 0.6, -17, deep], [e, -13, deep], [e, 0.1, deep], [half, 0.1, deep]]);
+  body.strip(from, to, () => [[-half, 0.1, zone.deep], [-e, 0.1, zone.deep], [-e, -13, zone.deep], [-e * 0.6, -17, zone.deep], [e * 0.6, -17, zone.deep], [e, -13, zone.deep], [e, 0.1, zone.deep], [half, 0.1, zone.deep]]);
   for (const side of [-1, 1]) acc.glow.strip(from, to, () => [[side * (e + 0.3), -3, cyan], [side * (e + 0.3), -8.5, cyan]]);
 }
 
@@ -342,7 +374,7 @@ function plaza(ctx, acc) {
 }
 
 /** 把幾個幾何接成一個（都要有 position、normal、color、uv）；flags 給的話多一個 aGlow 屬性（每個幾何一個值） */
-function joined(THREE, geos, flags = null) {
+export function joined(THREE, geos, flags = null) {
   const list = geos.filter(Boolean).map((g) => (g.index ? g.toNonIndexed() : g));
   const out = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'color', 'uv']) {
@@ -374,7 +406,7 @@ function partGeometry(THREE, kit) {
 }
 
 /** 同一個零件的實例：一個 InstancedMesh、一次繪圖呼叫（paint 吃光、glow 不吃光，見 nmMaterials 的 prop） */
-function spawn(ctx, mats, kit, matrices, name, { frustum = true } = {}) {
+export function spawn(ctx, mats, kit, matrices, name, { frustum = true } = {}) {
   const { THREE, group } = ctx;
   const mesh = new THREE.InstancedMesh(partGeometry(THREE, kit), mats.prop, matrices.length);
   mesh.name = name;
@@ -387,7 +419,7 @@ function spawn(ctx, mats, kit, matrices, name, { frustum = true } = {}) {
 }
 
 /** 只有一件的零件（招牌、套圈圈）直接烤進整段的網格：搬到世界座標，paint 併進 body、glow 併進 glow */
-function bake(THREE, acc, kit, matrix) {
+export function bake(THREE, acc, kit, matrix) {
   for (const [key, geo] of Object.entries(kit.geometries())) {
     const moved = geo.clone().applyMatrix4(matrix);
     (key.replace(/[*^]$/, '') === 'glow' ? acc.glowGeos : acc.paintGeos).push(moved);

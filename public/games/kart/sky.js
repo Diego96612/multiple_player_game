@@ -192,8 +192,9 @@ export function volumeTexture(THREE, size = 48) {
  * @param {any} clouds 2D 雲雜訊貼圖
  * @param {{value:number}} clock
  * @param {any} sun 主光方向（和水面、daylight 共用同一個 Vector3）
+ * @param {{toon?:boolean}} [o] toon 為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
  */
-export function buildSky(THREE, mood, clouds, clock, sun) {
+export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {}) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -211,6 +212,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       uClouds: { value: clouds },
       uCover: { value: new THREE.Vector2(...mood.clouds) },
       uNight: { value: mood.night },
+      uToon: { value: toon ? 1 : 0 },
       uGlare: { value: mood.glare ?? 0 }, // 城市光害：星星變少變暗，地平線一圈暖色的天空輝光
       uVolume: { value: null },
       uSteps: { value: 32 },
@@ -228,7 +230,7 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
         gl_Position = p.xyww;
       }`,
     fragmentShader: `
-      uniform float uTime, uNight, uSteps, uGlare;
+      uniform float uTime, uNight, uSteps, uGlare, uToon;
       uniform vec3 uZenith, uHorizon, uHaze, uSun, uDay, uMoon, uSunColor;
       uniform sampler2D uClouds;
       #ifndef VOLUME
@@ -305,6 +307,33 @@ export function buildSky(THREE, mood, clouds, clock, sun) {
       void main() {
         vec3 dir = normalize( vDir );
         float up = max( dir.y, 0.0 );
+        // 卡通風的夜空：深紫到藍的乾淨漸層，加上大小兩種圓圓的星星（黃、桃紅、青、白），不畫雲、照片、太陽與月亮
+        if ( uToon > 0.5 ) {
+          vec3 toon = mix( uHorizon, uZenith, pow( up, 0.55 ) );
+          float fadeUp = smoothstep( 0.04, 0.3, dir.y );
+          for ( int layer = 0; layer < 2; layer++ ) {
+            float scale = layer == 0 ? 150.0 : 42.0;
+            float radius = layer == 0 ? 0.26 : 0.3;
+            float rate = layer == 0 ? 0.993 : 0.972;
+            vec3 p = dir * scale;
+            vec3 cell = floor( p );
+            float seed = hash( cell + float( layer ) * 17.0 );
+            if ( seed > rate ) {
+              vec3 at = cell + vec3( 0.5 ) + ( vec3( hash( cell + 5.0 ), hash( cell + 9.0 ), hash( cell + 13.0 ) ) - 0.5 ) * 0.4;
+              float d = length( p - at );
+              float glow = smoothstep( radius, radius * 0.55, d );
+              float pick = hash( cell + 21.0 );
+              vec3 tint = pick < 0.5 ? vec3( 1.0 ) : pick < 0.7 ? vec3( 1.0, 0.82, 0.12 ) : pick < 0.85 ? vec3( 1.0, 0.25, 0.64 ) : vec3( 0.15, 0.86, 1.0 );
+              float twinkle = 0.75 + 0.25 * sin( uTime * 1.6 + seed * 90.0 );
+              toon = mix( toon, tint, glow * fadeUp * twinkle );
+            }
+          }
+          gl_FragColor = vec4( toon, 1.0 );
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          gl_FragColor.rgb = mix( uHaze, gl_FragColor.rgb, smoothstep( 0.0, 0.17, dir.y ) );
+          return;
+        }
         // 程式版天空漸層
         vec3 gradSky = mix( uHorizon, uZenith, pow( up, 0.5 ) );
         #ifdef HDRI_SKY

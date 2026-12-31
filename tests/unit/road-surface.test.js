@@ -5,6 +5,10 @@ import * as THREE from 'three';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { loadPhotoTextures } from '../../public/games/kart/photo-materials.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的霓虹城市（備用路徑）：讓夜市與整圈卡通風的模型載不到，沿用舊城市；新場景的測試在 neon-town.test.js
+useKitSource(() => null);
 
 /** 測試用的假解圖：不用真的解 jpg，只要有個物件讓 Three.js 包成貼圖 */
 const fakeDecode = async (name) => ({ name, width: 8, height: 8 });

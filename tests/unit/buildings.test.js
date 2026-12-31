@@ -8,6 +8,10 @@ import { slab } from '../../public/games/kart/kit.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { trackDistance, trackInfo } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的霓虹城市（備用路徑）：讓夜市與整圈卡通風的模型載不到，沿用舊城市；新場景的測試在 neon-town.test.js
+useKitSource(() => null);
 
 const triangles = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const total = (kit) => Object.values(kit.geometries()).reduce((a, g) => a + triangles(g), 0);

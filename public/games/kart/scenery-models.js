@@ -13,6 +13,19 @@ export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley
  */
 export const HOMES_LOW = Object.freeze({ water: 'bay-low', trees: 'trees-low', valley: 'valley-low', lantern: 'lantern-low', neon: 'cityfront-low' });
 
+/**
+ * 房子以外、手機也要的 -low 檔（每張地圖可以有好幾個）：鍵是賽道的 theme.deco。
+ * 巨人的夜市（tools/blender/nightmarket.py）的 nm-*-low 都在 models/nightmarket-low.bin，主檔 nightmarket.bin 只放精細版；
+ * 電腦版 loadSceneryModels 也會一起下載，低畫質才找得到 -low
+ */
+export const SCENE_LOW = Object.freeze({ neon: Object.freeze(['nightmarket-low']) });
+
+/** 一張地圖（不給就是全部）手機要下載的低面數檔 */
+export function lowFiles(deco) {
+  const decos = deco === undefined ? [...new Set([...Object.keys(HOMES_LOW), ...Object.keys(SCENE_LOW)])] : [deco];
+  return [...new Set(decos.flatMap((d) => [HOMES_LOW[d], ...(SCENE_LOW[d] ?? [])].filter(Boolean)))];
+}
+
 let meshes = null;
 let pending = null;
 
@@ -55,18 +68,17 @@ function loadScenes(names) {
 
 export function loadSceneryModels() {
   // 天燈牌樓的浮雕圖集跟著電腦版的場景模型一起下載（手機只呼叫 loadHomeModels，不會載到）
-  return Promise.all([loadScenes([...SCENES, ...Object.values(HOMES_LOW)]), loadGateRelief()]);
+  return Promise.all([loadScenes([...SCENES, ...lowFiles()]), loadGateRelief()]);
 }
 
 /**
- * 只下載房子的低面數版：手機畫場景時用。給 deco（賽道的 theme.deco）就只下載那張地圖的檔；
+ * 只下載房子與場景物件的低面數版（HOMES_LOW 加 SCENE_LOW）：手機畫場景時用。給 deco（賽道的 theme.deco）就只下載那張地圖的檔；
  * 不給（還不知道是哪張地圖）就全部下載。每個檔各自成功或失敗，一個檔載不到不影響其他檔，
  * 載不到的那張地圖退回程式拼的房子
  * @param {string} [deco]
  */
 export function loadHomeModels(deco) {
-  const names = deco === undefined ? Object.values(HOMES_LOW) : [HOMES_LOW[deco]].filter(Boolean);
-  return loadScenes(names);
+  return loadScenes(lowFiles(deco));
 }
 
 /** 只下載道具模型（models/items.bin）：手機不畫場景模型，只要這一個檔 */

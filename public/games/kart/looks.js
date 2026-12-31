@@ -75,3 +75,23 @@ export const MOOD_END = {
     rays: 0.18, shade: 0, bloom: 0.85,
   },
 };
+
+/**
+ * 整圈卡通風的霓虹高架（neon-town.js）用的天色與光線：乾淨的深紫到藍漸層、沒有雲與光害，光偏紫；
+ * 只有模型齊了（neonTownReady）才換上，其他時候維持上面原本的寫實夜景。
+ * daylight.js 只認 deco，所以由 scenery.js 在蓋場景前呼叫 useNeonTown 把 MOOD.neon、MOOD_END.neon 換成對的那一組（同一時間只畫一張地圖）
+ */
+const NEON_REAL = { mood: MOOD.neon, end: MOOD_END.neon };
+const NEON_TOON = {
+  mood: {
+    zenith: 0x1a0e48, horizon: 0x3340a8, fog: [900, 6500], sun: [0.4, 0.62, -0.68], sunColor: 0xd8d0ff, sunPower: 1.5,
+    skyLight: 0x8a8ae0, groundLight: 0x4a3a9a, ambient: 2.4, clouds: [0.66, 0.92], exposure: 1.1, night: 1,
+    rays: 0, shade: 0, bloom: 0.8, glare: 0,
+  },
+  end: { zenith: 0x240f5a, horizon: 0x3a3ab8, sun: [-0.32, 0.7, -0.64], sunColor: 0xd8d0ff, clouds: [0.66, 0.92], exposure: 1.1 },
+};
+export function useNeonTown(on) {
+  const pick = on ? NEON_TOON : NEON_REAL;
+  MOOD.neon = pick.mood;
+  MOOD_END.neon = pick.end;
+}

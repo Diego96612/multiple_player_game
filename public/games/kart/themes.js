@@ -712,6 +712,7 @@ export function buildFestoons(ctx) {
   const { THREE, track } = ctx;
   const deco = track.theme.deco;
   if (deco === 'lantern' || deco === 'valley') return; // 山城已經有燈籠串，峽谷保持荒野的樣子
+  if (ctx.townOn) return; // 整圈卡通風（neon-town.js）不掛旗
   const { pts, n } = track;
   const w = trackInfo(track).half + 50;
   const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];

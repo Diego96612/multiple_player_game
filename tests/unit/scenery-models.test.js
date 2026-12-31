@@ -2,12 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { loadPilotModels, loadSceneryModels, pilotModelsError, sceneryKit } from '../../public/games/kart/scenery-models.js';
+import { SCENE_LOW, loadHomeModels, loadPilotModels, loadSceneryModels, lowFiles, pilotModelsError, sceneryKit } from '../../public/games/kart/scenery-models.js';
 import { AD_TEXT, GATE_TEXT, LONG, UPRIGHT, signChars } from '../../public/games/kart/sign-text.js';
 import { STROKES } from '../../public/games/kart/strokes-data.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { trackDistance } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
 
 test('海灣的八個模型都載得到，房子面數有節制', async () => {
   await loadSceneryModels();
@@ -500,7 +501,10 @@ test('招牌用到的每個字都有筆畫，strokes-data.js 涵蓋所有用字�
   }
 });
 
-test('霓虹高架高、中畫質用立體招牌（合併成少數幾個網格，中畫質範圍較小）、音樂廳與車站用立體名牌', async () => {
+test('霓虹高架高、中畫質用立體招牌（合併成少數幾個網格，中畫質範圍較小）、音樂廳與車站用立體名牌', async (t) => {
+  // 驗的是舊城市：這項測試期間讓夜市載不到（整圈卡通風不生效），測完還原，不影響同檔案的夜市測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'neon');
@@ -556,7 +560,10 @@ test('霓虹高架的四個地標（摩天輪、音樂廳、電視塔、捷運�
   assert.ok(top > 830 && top < 860, `天線頂 ${top}`);
 });
 
-test('霓虹高架高畫質用 Blender 地標，摩天輪會轉、吊艙保持水平；低畫質仍用程式版', async () => {
+test('霓虹高架高畫質用 Blender 地標，摩天輪會轉、吊艙保持水平；低畫質仍用程式版', async (t) => {
+  // 驗的是舊城市：這項測試期間讓夜市載不到（整圈卡通風不生效），測完還原，不影響同檔案的夜市測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'neon');
@@ -634,7 +641,10 @@ test('霓虹高架的外牆細部（陽台、鐵窗、冷氣、曬衣架、水�
   assert.ok(sceneryKit(THREE, 'laundry').geometries().smooth);
 });
 
-test('霓虹高架：離賽道近的大樓用 Blender 外牆細部，遠的用程式版，手機完全不用', async () => {
+test('霓虹高架：離賽道近的大樓用 Blender 外牆細部，遠的用程式版，手機完全不用', async (t) => {
+  // 驗的是舊城市：這項測試期間讓夜市載不到（整圈卡通風不生效），測完還原，不影響同檔案的夜市測試
+  useKitSource(() => null);
+  t.after(() => useKitSource(null));
   await loadSceneryModels();
   const P = [{ id: 1, name: 'P1', color: '#ff0000' }];
   const track = TRACKS.find((t) => t.theme.deco === 'neon');
@@ -922,6 +932,7 @@ test('巨人的夜市：八個物件都有精細版與手機版，只用 paint�
     }
   }
   const size = fs.statSync(new URL('../../public/games/kart/models/nightmarket.bin', import.meta.url)).size;
+  // 主檔只放精細版（八個巨型物件加霓虹高架其餘路段的建築），-low 都在 nightmarket-low.bin
   assert.ok(size <= 1024 * 1024, `nightmarket.bin ${size} 位元組，超過 1 MB`);
 });
 
@@ -982,4 +993,112 @@ test('巨人的夜市：大小與原點照規格；招牌下緣在 100 以上、
       }
     }
   }
+});
+
+// 霓虹高架其餘路段（tools/blender/nightmarket.py）：大樓、小店、拱門、路燈、遠景剪影；-low 另外輸出成 nightmarket-low.bin 給手機
+const NEON_REST = {
+  // 名稱: [精細版上限, 手機版上限, 寬, 高]
+  'nm-steamer': [6000, 700, 200, 375], 'nm-gacha': [6000, 700, 190, 435], 'nm-tv': [6000, 700, 240, 366],
+  'nm-shop-a': [4000, 500, 130, 152], 'nm-shop-b': [4000, 500, 132, 172],
+  'nm-arch': [3000, 500, 466, 222], 'nm-lamp': [800, 200, 30, 85],
+  'nm-sky-a': [400, 400, 176, 454], 'nm-sky-b': [400, 400, 224, 654], 'nm-sky-c': [400, 400, 168, 853],
+};
+const neonBox = (name) => {
+  const b = new THREE.Box3();
+  for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+    g.computeBoundingBox();
+    b.union(g.boundingBox);
+  }
+  return b;
+};
+
+test('霓虹高架其餘路段：十個零件都有精細版與 -low，只用 paint、glow，面數、大小、原點照介面', async () => {
+  await loadSceneryModels();
+  for (const [name, [hi, lo, w, h]] of Object.entries(NEON_REST)) {
+    for (const [suffix, max] of [['', hi], ['-low', lo]]) {
+      const kit = sceneryKit(THREE, name + suffix);
+      assert.ok(kit, `少了 ${name}${suffix}`);
+      let triangles = 0;
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        assert.ok(key === 'paint' || key === 'glow', `${name}${suffix} 有不該出現的材質鍵 ${key}`);
+        assert.ok(g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite), `${name}${suffix} 有非有限數`);
+        triangles += g.index.count / 3;
+      }
+      assert.ok(triangles > 100 && triangles <= max, `${name}${suffix} 面數 ${triangles}，上限 ${max}`);
+      const b = neonBox(name + suffix);
+      assert.ok(Math.abs(b.max.x - b.min.x - w) <= 12, `${name}${suffix} 寬 ${(b.max.x - b.min.x).toFixed(1)}，應約 ${w}`);
+      assert.ok(Math.abs(b.max.y - h) <= 8, `${name}${suffix} 高 ${b.max.y.toFixed(1)}，應約 ${h}`);
+      assert.ok(Math.abs(b.max.x + b.min.x) <= 4, `${name}${suffix} 原點要在寬度中央`);
+      if (name !== 'nm-arch') assert.ok(Math.abs(b.min.y) <= 2.5, `${name}${suffix} 原點要在底部（${b.min.y.toFixed(1)}）`);
+    }
+  }
+  // 拱門：腳往下到 y=-30，沿 z 不厚；內側半寬 150、半圓頂內高至少 130，路面上方沒有東西擋路
+  for (const suffix of ['', '-low']) {
+    const b = neonBox(`nm-arch${suffix}`);
+    assert.ok(Math.abs(b.min.y + 30) <= 2.5 && b.max.z - b.min.z <= 36, `nm-arch${suffix} 腳底 ${b.min.y.toFixed(1)}、厚 ${(b.max.z - b.min.z).toFixed(1)}`);
+    for (const g of Object.values(sceneryKit(THREE, `nm-arch${suffix}`).geometries())) {
+      const p = g.attributes.position.array;
+      for (let i = 0; i < p.length; i += 3) {
+        const x = p[i], y = p[i + 1];
+        if (y < 0) continue;
+        assert.ok(Math.hypot(x, Math.max(y - 22, 0)) >= 149, `nm-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      }
+    }
+  }
+  // 遠景剪影的 -low 就是同一個
+  for (const n of ['nm-sky-a', 'nm-sky-b', 'nm-sky-c']) {
+    const a = sceneryKit(THREE, n).geometries(), b = sceneryKit(THREE, `${n}-low`).geometries();
+    for (const k of Object.keys(a)) assert.equal(a[k].attributes.position.count, b[k].attributes.position.count, `${n}-low 應該和 ${n} 一樣`);
+  }
+});
+
+test('霓虹高架其餘路段：顏色只有六種（加遮蔽變暗）', async () => {
+  await loadSceneryModels();
+  const PALETTE = [0x2a1458, 0x4a22a0, 0xffd21f, 0xff3fa4, 0x25dcff, 0xffffff].map((h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255]);
+  const c = new THREE.Color();
+  for (const name of Object.keys(NEON_REST)) {
+    for (const suffix of ['', '-low']) {
+      for (const g of Object.values(sceneryKit(THREE, name + suffix).geometries())) {
+        const col = g.attributes.color.array;
+        for (let i = 0; i < col.length; i += 3) {
+          c.setRGB(col[i], col[i + 1], col[i + 2]);
+          c.convertLinearToSRGB();
+          const v = [c.r * 255, c.g * 255, c.b * 255];
+          const ok = PALETTE.some((p) => {
+            const k = Math.max(...v) / Math.max(...p);
+            return k >= 0.6 && k <= 1.01 && p.every((x, j) => Math.abs(x * k - v[j]) <= 4);
+          });
+          assert.ok(ok, `${name}${suffix} 有調色盤以外的顏色：${v.map((x) => x.toFixed(0)).join(',')}`);
+        }
+      }
+    }
+  }
+});
+
+test('巨人的夜市手機檔：nm-*-low 全在 nightmarket-low.bin（小檔），主檔沒有 -low；手機在霓虹高架會下載它', async () => {
+  const fs = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { parseForged } = await import('../../public/games/kart/forged.js');
+  const read = (n) => {
+    const b = gunzipSync(fs.readFileSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)));
+    return Object.keys(parseForged(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).map((k) => k.split('|')[0]);
+  };
+  const main = new Set(read('nightmarket')), low = new Set(read('nightmarket-low'));
+  const all = ['nm-sign', 'nm-boba', 'nm-goldfish', 'nm-scoop', 'nm-candy', 'nm-ringtoss', 'nm-cart', 'nm-arrow', ...Object.keys(NEON_REST)];
+  for (const n of all) {
+    assert.ok(main.has(n) && !main.has(`${n}-low`), `nightmarket.bin 要有 ${n}、不要有 ${n}-low`);
+    assert.ok(low.has(`${n}-low`), `nightmarket-low.bin 少了 ${n}-low`);
+  }
+  assert.ok([...low].every((n) => n.endsWith('-low')), 'nightmarket-low.bin 只放 -low');
+  const size = fs.statSync(new URL('../../public/games/kart/models/nightmarket-low.bin', import.meta.url)).size;
+  assert.ok(size <= 200 * 1024, `nightmarket-low.bin ${size} 位元組，手機檔要在 200 KB 以內`);
+  // 下載清單：霓虹高架是城市街景的房子加夜市；其他地圖不下載夜市檔
+  assert.deepEqual(SCENE_LOW.neon, ['nightmarket-low']);
+  assert.deepEqual(lowFiles('neon'), ['cityfront-low', 'nightmarket-low']);
+  for (const deco of ['water', 'trees', 'valley', 'lantern', 'nowhere']) assert.ok(!lowFiles(deco).includes('nightmarket-low'), `${deco} 不該下載夜市檔`);
+  assert.ok(lowFiles().includes('nightmarket-low'), '電腦版（全部下載）也要有夜市的 -low，低畫質才找得到');
+  await loadHomeModels('neon');
+  for (const n of all) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在霓虹高架找不到 ${n}-low`);
+  const phone = fs.readFileSync(new URL('../../public/games/kart/phone-view.js', import.meta.url), 'utf8');
+  assert.match(phone, /loadHomeModels\(track\.theme\.deco\)/, '手機畫面要依這張地圖下載低面數檔');
 });

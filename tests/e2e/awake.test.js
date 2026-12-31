@@ -9,11 +9,16 @@ const { openScreen, openPhone, scanQr } = party;
 const mode = (page) => page.evaluate(async () => (await import('/awake.js')).awake.mode);
 
 test('主畫面進大廳就取得 Wake Lock（localhost 是安全連線），有人加入後仍保持', async () => {
-  const screen = await openScreen('', (p) => p.addInitScript(() => {
-    window.__locks = 0;
-    const orig = navigator.wakeLock?.request.bind(navigator.wakeLock);
-    if (orig) navigator.wakeLock.request = (t) => { window.__locks++; return orig(t); };
-  }));
+  // 無頭 Chromium 預設拒絕 Wake Lock 權限（NotAllowedError），程式會照設計退到備用影片；
+  // 這裡明確授權，才是在驗證「拿得到 Wake Lock 就不用備用影片」，而不是環境的權限預設
+  const screen = await openScreen('', async (p) => {
+    await p.context().grantPermissions(['screen-wake-lock']);
+    await p.addInitScript(() => {
+      window.__locks = 0;
+      const orig = navigator.wakeLock?.request.bind(navigator.wakeLock);
+      if (orig) navigator.wakeLock.request = (t) => { window.__locks++; return orig(t); };
+    });
+  });
   await screen.waitForFunction(() => window.__locks >= 1);
   await screen.waitForFunction(async () => (await import('/awake.js')).awake.mode === 'lock');
   assert.equal(await screen.locator('#awakeVideo').count(), 0, '有 Wake Lock 就不用備用影片');

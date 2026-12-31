@@ -7,6 +7,10 @@ import { trackDistance, treePositions } from '../../public/games/kart/terrain.js
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
 import { FAR_SHADOW_TURN, patchFarShadow } from '../../public/games/kart/scenery.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的霓虹城市（備用路徑）：讓夜市與整圈卡通風的模型載不到，沿用舊城市；新場景的測試在 neon-town.test.js
+useKitSource(() => null);
 
 const P = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, color: '#ff0000' }));
 

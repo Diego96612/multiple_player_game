@@ -18,11 +18,11 @@ const FIRE = [0xfff6c8, 0xffc23a, 0xff7a1a, 0xff3d2e];
 /** 噴射強弱：迷你加速、香菇類大加速、加速帶、300cc */
 export const BOOST_POWER = { mini: 0.65, big: 1.15 };
 
-/** 每種地圖的地面：dust 塵土、chunks 碎屑、wet 有水花、mist 濕路水霧 */
+/** 每種地圖的地面：dust 塵土、chunks 碎屑、wet 有水花、glints 夜城從後輪飄出的少量彩色小光點（青、桃紅，沒有水霧、水珠與水花） */
 const GROUND = {
   water: { dust: 0xd9c89c, chunks: [0xcdb98a, 0xe6d8ae, 0xb8a275], wet: true },
   trees: { dust: 0x8f7a52, chunks: [0x4f8f3a, 0x78b04a, 0xc98a3a, 0x6b4a2a], blade: true },
-  neon: { dust: 0x8e96c0, chunks: [0x6a6f86, 0x8a8fa8], mist: true },
+  neon: { dust: 0x8e96c0, chunks: [0x6a6f86, 0x8a8fa8], glints: [0x25dcff, 0xff3fa4] },
   lantern: { dust: 0xa8895f, chunks: [0x8a6a45, 0xb09068, 0x6d5535] },
   valley: { dust: 0xb85a34, chunks: [0x9a4a2c, 0xc87a4a, 0x7a3a22] },
 };
@@ -312,11 +312,10 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
       if (ground.wet) stream(car, 'splash', 44, dt, () => spark({ at: spot(REAR.x, 2, any([-REAR.z, REAR.z])), vel: push(rnd(-70, -10), rnd(50, 130), rnd(-50, 50), 0.4), color: 0xd4eeff, size: 1.1, life: rnd(0.5, 0.9), grav: 380, bounce: 0.15, stretch: 0.03, alpha: 0.8, floor }));
     }
 
-    // 夜城濕路：高速時輪胎後面捲起一層水霧和水珠
-    if (ground.mist && onRoad && speed > 110 && !k.offroad) {
+    // 夜城：高速時後輪飄出少量彩色小光點（青、桃紅），沒有水霧與水珠
+    if (ground.glints && onRoad && speed > 110 && !k.offroad) {
       for (const side of [-1, 1]) {
-        stream(car, `mist${side}`, 16 + fast * 18, dt, () => puff({ at: spot(REAR.x - 1, 2, side * REAR.z), vel: push(rnd(-45, -10), rnd(10, 36), side * rnd(0, 22), 0.3), color: 0xc6cff0, end: 0x9aa4cc, size: 3.5, grow: rnd(20, 30), life: rnd(0.8, 1.3), alpha: 0.2, drag: 1.8, buoy: 12, floor }));
-        stream(car, `drops${side}`, 10, dt, () => spark({ at: spot(REAR.x - 1, 2, side * REAR.z), vel: push(rnd(-70, -20), rnd(40, 110), side * rnd(0, 40), 0.4), color: 0xa9bcff, size: 0.9, life: rnd(0.4, 0.8), grav: 380, bounce: 0.2, stretch: 0.03, alpha: 0.7, floor }));
+        stream(car, `glint${side}`, 4 + fast * 6, dt, () => spark({ at: spot(REAR.x - 1, 2, side * REAR.z), vel: push(rnd(-50, -15), rnd(15, 50), side * rnd(0, 20), 0.3), color: any(ground.glints), size: rnd(1.2, 1.8), life: rnd(0.7, 1.1), grav: -20, bounce: 0, stretch: 0.01, alpha: 0.9, floor }));
       }
     }
 
@@ -325,7 +324,7 @@ export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0x
       const boosted = k.boost ? 1.8 : 1;
       stream(car, 'air', 24 * fast * boosted, dt, () => spark({
         at: spot(rnd(-10, 22), rnd(5, 28), any([-1, 1]) * rnd(16, 30)), vel: push(0, rnd(-4, 6), 0, rnd(0.45, 0.7)),
-        color: any([0xffffff, 0xd8efff]), size: rnd(0.45, 0.8), life: rnd(0.28, 0.45), stretch: 0.075, alpha: 0.42,
+        color: any(ground.glints ?? [0xffffff, 0xd8efff]), size: rnd(0.45, 0.8), life: rnd(0.28, 0.45), stretch: 0.075, alpha: 0.42,
       }));
       for (const side of [-1, 1]) {
         stream(car, `fine${side}`, 12 * fast, dt, () => puff({ at: spot(REAR.x - 1, 1.5, side * (REAR.z + 1)), vel: push(rnd(-50, -15), rnd(8, 24), side * rnd(5, 24), 0.3), color: ground.dust, end: 0xd8d4cc, size: 2, grow: rnd(10, 16), life: rnd(0.5, 0.9), alpha: 0.15, drag: 2, floor }));

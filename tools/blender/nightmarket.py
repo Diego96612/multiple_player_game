@@ -24,7 +24,19 @@
 - nm-cart 夜市攤車（圓角車身、條紋雨棚、一排燈泡、胖輪子）｜寬 150｜同上
 - nm-arrow 牆上大箭頭（白色發光的胖箭頭本體、深紫粗邊）｜高 90｜同上
   箭頭本體是白色 glow，遊戲端用 instanceColor 染成黃、桃紅、青；深紫粗邊是 paint，另外一個網格。
+霓虹高架其餘路段（同一套風格，會大量重複擺）｜面數上限：精細／手機：
+- nm-steamer 蒸籠樓（四層竹蒸籠、桃紅粗箍、直條編紋、縫裡的白色蒸氣口、頂上矮胖的包子）｜寬 200、高約 375｜6,000／700
+- nm-gacha 扭蛋機塔（深紫玻璃球裡的扭蛋貼齊球面、白色弧形高光、上下黃色球座、桃紅胖機身與轉鈕）｜寬 190、高約 435｜6,000／700
+- nm-tv 電視機大樓（三台圓角老電視疊起來，發光螢幕是波浪、圓點、笑臉，兔耳天線）｜寬 240、高約 366｜6,000／700
+- nm-shop-a 帳篷小店（桃紅屋身、青黃條紋圓帳篷頂、條紋雨棚、發光大圓窗）｜寬約 134、高約 152｜4,000／500
+- nm-shop-b 外帶小店（黃色屋身、桃紅平屋頂、沒有字的愛心圓招牌、外帶圓窗）｜寬 132、高約 172｜4,000／500
+- nm-arch 發光拱門：原點在路面中央高度 0，內側半寬 150（光管內緣），半圓頂內高 172，腳往下到 y=-30；
+  兩面寬光帶與內緣光管是白色 glow（遊戲端可以用 instanceColor 染色）｜寬 430、沿 z 厚 34（腳墩）、拱身 20～26｜3,000／500
+- nm-lamp 圓球路燈｜高 85｜800／200
+- nm-sky-a／b／c 遠景大樓剪影（平頂圓角的階梯塔，幾條粗光邊與少少的大圓窗）｜高 450／650／850｜400，-low 就是同一個
 名稱加 -low 的是手機版：外形、顏色、位置一樣，減面減得多，燈泡與珍珠少一點、段數少，沒有眼睛高光這類小東西。
+精細版輸出到 <場景>.scene.json（打包成 nightmarket.bin），-low 輸出到 <場景>.low.json（forge.js 打包成 nightmarket-low.bin，
+手機在霓虹高架只下載這個小檔；電腦版兩個都下載）。
 
 材質鍵只用兩種：paint（一般上色，顏色在頂點色，烘了淡淡的遮蔽）與 glow（自體發光，不烘遮蔽）。
 顏色只有深紫 0x2a1458、0x4a22a0，黃 0xffd21f、桃紅 0xff3fa4、青 0x25dcff 和白色；珍珠、眼珠用最深的紫。
@@ -1041,6 +1053,652 @@ def arrow():
     field(border, lo, hi, 0.6, Q(3600, 380), ("paint", INK), hmax=Q(1.0, 1.6))
 
 
+# ================= 霓虹高架其餘路段：大樓、小店、拱門、路燈、遠景 =================
+def ball2(top, bot, cen, rad, R=None, seg=None, rings=None, key="paint"):
+    """上下兩色的扭蛋球：本地 y 上半部 top 色、下半部 bot 色（經緯球，法線解析算出）。"""
+    seg = seg or Q(12, 6)
+    rings = rings or Q(8, 4)
+    rings += rings % 2  # 一定要有赤道那一圈，兩色才會剛好在中間分開
+    rad = V3(rad if hasattr(rad, "__len__") else (rad, rad, rad))
+    cen = V3(cen)
+    R = np.eye(3) if R is None else np.asarray(R, float)
+    loc = [(0, 1, 0)]
+    for i in range(1, rings):
+        th = math.pi * i / rings
+        for j in range(seg):
+            ph = TAU * j / seg
+            loc.append((math.sin(th) * math.cos(ph), math.cos(th), math.sin(th) * math.sin(ph)))
+    loc.append((0, -1, 0))
+    U = np.asarray(loc, float)
+    N = U / rad
+    N /= np.linalg.norm(N, axis=1)[:, None]
+    Fs = []
+    last = len(U) - 1
+    for j in range(seg):
+        Fs.append((0, 1 + j, 1 + (j + 1) % seg))
+    for i in range(rings - 2):
+        a, b = 1 + i * seg, 1 + (i + 1) * seg
+        for j in range(seg):
+            jn = (j + 1) % seg
+            Fs += [(a + j, b + j, b + jn), (a + j, b + jn, a + jn)]
+    base = 1 + (rings - 2) * seg
+    for j in range(seg):
+        Fs.append((base + j, last, base + (j + 1) % seg))
+    Fs = np.asarray(Fs)
+    up = U[Fs].mean(1)[:, 1] > 0
+    for sel, color in ((Fs[up], top), (Fs[~up], bot)):
+        used, inv = np.unique(sel.ravel(), return_inverse=True)
+        emit(key, color, (U[used] * rad) @ R.T + cen, N[used] @ R.T, inv.reshape(-1, 3))
+
+
+def pipe(key, color, pts, r, sides=None, cap=True):
+    """沿折線掃出來的圓管（遠景的粗光邊用）：段數少、法線解析算出，兩端蓋圓圓的小帽。"""
+    sides = sides or Q(8, 6)
+    pts = [V3(p) for p in pts]
+    n = len(pts)
+    T = []
+    for i in range(n):
+        a, b = pts[max(i - 1, 0)], pts[min(i + 1, n - 1)]
+        t = b - a
+        T.append(t / np.linalg.norm(t))
+    ref = np.array([0, 0, 1.0]) if abs(T[0][2]) < 0.9 else np.array([1.0, 0, 0])
+    nrm = np.cross(T[0], ref)
+    nrm /= np.linalg.norm(nrm)
+    Vs, Ns, Fs = [], [], []
+    for i in range(n):
+        nrm = nrm - T[i] * (nrm @ T[i])
+        nrm /= np.linalg.norm(nrm)
+        bi = np.cross(T[i], nrm)
+        for j in range(sides):
+            a = TAU * j / sides
+            o = math.cos(a) * nrm + math.sin(a) * bi
+            Vs.append(pts[i] + o * r)
+            Ns.append(o)
+    for i in range(n - 1):
+        for j in range(sides):
+            jn = (j + 1) % sides
+            a, b, cc, d = i * sides + j, i * sides + jn, (i + 1) * sides + jn, (i + 1) * sides + j
+            Fs += [(a, b, cc), (a, cc, d)]
+    if cap:
+        for end, sgn in ((0, -1), (n - 1, 1)):
+            ring0 = end * sides
+            # 一圈縮小的環加一個頂點：圓圓的帽子
+            mid = len(Vs)
+            for j in range(sides):
+                o = Ns[ring0 + j]
+                Vs.append(pts[end] + o * r * 0.62 + T[end] * sgn * r * 0.75)
+                Ns.append(o * 0.62 + T[end] * sgn * 0.78)
+            tip = len(Vs)
+            Vs.append(pts[end] + T[end] * sgn * r)
+            Ns.append(T[end] * sgn)
+            for j in range(sides):
+                jn = (j + 1) % sides
+                Fs += [(ring0 + j, ring0 + jn, mid + jn), (ring0 + j, mid + jn, mid + j), (mid + j, mid + jn, tip)]
+    Ns = np.asarray(Ns, float)
+    Ns /= np.linalg.norm(Ns, axis=1)[:, None]
+    emit(key, color, Vs, Ns, Fs)
+
+
+def local(f, cen, R):
+    """把本地座標寫的隱函數搬到世界座標（R 的欄是本地 x、y、z 在世界的方向）。"""
+    cen, R = V3(cen), np.asarray(R, float)
+    return lambda P: f((P - cen) @ R)
+
+
+def lbox(cen, R, lo, hi, pad=2.0):
+    """本地的範圍方塊 → 世界座標的範圍。"""
+    cen, R = V3(cen), np.asarray(R, float)
+    cs = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) @ R.T + cen
+    return cs.min(0) - pad, cs.max(0) + pad
+
+
+def yaw(a):
+    return basis((math.sin(a), 0, math.cos(a)), (0, 1, 0))
+
+
+def awning(half, a, b, th, lobes, amp, bow=3.0):
+    """條紋雨棚的隱函數：從後緣 a=(z, y) 斜斜伸到前緣 b，左右半寬 half；前緣一片一片圓圓的（lobes 片，凸 amp）。"""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    u = (b - a) / np.linalg.norm(b - a)
+    L = float(np.linalg.norm(b - a))
+    sw = 2 * half / lobes
+
+    def f(P):
+        x = P[:, 0]
+        k = (x + half) / sw
+        lob = amp * np.abs(np.cos(math.pi * (k - np.floor(k) - 0.5))) ** 0.8
+        lift = bow * np.clip(1 - (x / half) ** 2, 0, 1)
+        qz, qy = P[:, 2] - a[0], P[:, 1] - lift - a[1]
+        s = np.clip(qz * u[0] + qy * u[1], 0, L + lob)
+        d = np.hypot(qz - s * u[0], qy - s * u[1]) - th
+        dx = np.abs(x) - half
+        return np.hypot(np.maximum(d, 0), np.maximum(dx, 0)) + np.minimum(np.maximum(d, dx), 0)
+    return f
+
+
+def stripes_by_x(half, n, colors):
+    """雨棚依 x 切成 n 條，輪流上色：回傳 (cuts, look, pick)。"""
+    sw = 2 * half / n
+    cuts = [((-half + i * sw, 0, 0), (1, 0, 0)) for i in range(1, n)]
+    pick = lambda C: (np.floor((C[:, 0] + half) / sw).astype(int) % 2)
+    return cuts, [("paint", colors[0]), ("paint", colors[1])], pick
+
+
+def sdisc(key, color, f, cen, normal, r, lift=1.0, n=None, rings=None):
+    """貼在曲面上的圓窗：平面圓先投影到隱函數 f 的表面，再沿法線抬起 lift；輪廓是正圓，邊緣不會有稜角。"""
+    n = n or Q(28, 12)
+    rings = rings or Q(3, 1)
+    cen = V3(cen)
+    R = np.asarray(basis(normal, (0, 1, 0)))
+    pts = [cen]
+    for i in range(1, rings + 1):
+        for j in range(n):
+            a = TAU * j / n
+            pts.append(cen + R @ V3((math.cos(a) * r * i / rings, math.sin(a) * r * i / rings, 0)))
+    P = np.asarray(pts, float)
+    for _ in range(4):
+        g = grad(f, P, 0.05)
+        P -= (f(P) / np.maximum((g * g).sum(1), 1e-9))[:, None] * g
+    g = grad(f, P, 0.05)
+    g /= np.maximum(np.linalg.norm(g, axis=1), 1e-9)[:, None]
+    P += g * lift
+    Fs = [(0, 1 + j, 1 + (j + 1) % n) for j in range(n)]
+    for i in range(rings - 1):
+        a, b = 1 + i * n, 1 + (i + 1) * n
+        for j in range(n):
+            jn = (j + 1) % n
+            Fs += [(a + j, b + j, b + jn), (a + j, b + jn, a + jn)]
+    emit(key, color, P, g, Fs)
+
+
+# ---------- nm-steamer 蒸籠樓 ----------
+STEAM_TIERS = [(0.0, 76.0, 100.0), (80.0, 156.0, 99.0), (160.0, 236.0, 98.0), (240.0, 312.0, 97.0)]  # (底, 頂, 半徑)
+
+
+def lathe(key, color, prof, n):
+    """旋轉面：prof 是 [(半徑, 高度)] 的折線，每一段各自一圈法線（斷面上是平的、圓周方向平滑），繞 y 軸 n 段。"""
+    Vs, Ns, Fs = [], [], []
+    ang = [TAU * j / n for j in range(n)]
+    for (r0, y0), (r1, y1) in zip(prof, prof[1:]):
+        dr, dy = r1 - r0, y1 - y0
+        ln = math.hypot(dr, dy)
+        nr, ny = dy / ln, -dr / ln
+        base = len(Vs)
+        for r, y in ((r0, y0), (r1, y1)):
+            for a in ang:
+                Vs.append((math.sin(a) * r, y, math.cos(a) * r))
+                Ns.append((math.sin(a) * nr, ny, math.cos(a) * nr))
+        for j in range(n):
+            jn = (j + 1) % n
+            Fs += [(base + j, base + n + j, base + n + jn), (base + j, base + n + jn, base + jn)]
+    emit(key, color, Vs, Ns, Fs)
+
+
+def round_lathe(key, color, prof, n):
+    """旋轉面，法線沿斷面平滑（圓滾滾的箍）：prof 是 [(半徑, 高度, 斷面法線 nr, ny)]。"""
+    Vs, Ns, Fs = [], [], []
+    for r, y, nr, ny in prof:
+        ln = math.hypot(nr, ny)
+        for j in range(n):
+            a = TAU * j / n
+            Vs.append((math.sin(a) * r, y, math.cos(a) * r))
+            Ns.append((math.sin(a) * nr / ln, ny / ln, math.cos(a) * nr / ln))
+    for i in range(len(prof) - 1):
+        for j in range(n):
+            jn = (j + 1) % n
+            a, b = i * n, (i + 1) * n
+            Fs += [(a + j, b + j, b + jn), (a + j, b + jn, a + jn)]
+    emit(key, color, Vs, Ns, Fs)
+
+
+def slats(color, R, y0, y1, n):
+    """竹片直條編紋：圓筒分成 n 片一樣寬的竹片，每片中間鼓、兩邊收，片與片之間是一條整齊的直線。"""
+    Vs, Ns, Fs = [], [], []
+    tilt = 0.32
+    for j in range(n):
+        for k, f in enumerate((0.0, 0.5, 1.0)):
+            a = TAU * (j + f) / n
+            ac = TAU * (j + 0.5) / n
+            na = ac + (a - ac) * (1 + tilt * 9)
+            rr = R - (0.0 if k == 1 else 1.2)
+            for y in (y0, y1):
+                Vs.append((math.sin(a) * rr, y, math.cos(a) * rr))
+                Ns.append((math.sin(na), 0.0, math.cos(na)))
+        b = j * 6
+        for q in (0, 2):
+            Fs += [(b + q, b + q + 2, b + q + 3), (b + q, b + q + 3, b + q + 1)]
+    emit("paint", color, Vs, Ns, Fs)
+
+
+def steamer():
+    tiers = STEAM_TIERS
+    hoop = 15.0  # 上下兩道粗箍的高度
+    n = Q(36, 12)
+    for y0, y1, R in tiers:
+        # 竹蒸籠（黃）：寬扁的圓盒，側面整齊的竹片直條；上下兩道桃紅粗箍，圓滾滾的
+        if LOW:
+            lathe("paint", YELLOW, [(R - 1, y0 + hoop), (R - 1, y1 - hoop)], n)
+            lathe("paint", PINK, [(R, y0), (R, y0 + hoop)], n)
+            lathe("paint", PINK, [(R, y1 - hoop), (R, y1)], n)
+            lathe("paint", PINK, [(R, y1), (0.0, y1)], n) if y1 == tiers[-1][1] else None
+        else:
+            slats(YELLOW, R - 3, y0 + hoop - 1, y1 - hoop + 1, 44)
+            for yb, sgn in ((y0, 1), (y1, -1)):
+                prof = []
+                for i in range(5):
+                    ph = math.pi * i / 4  # 斷面從縫裡繞出來再繞回去
+                    prof.append((R - 9 + 9 * math.sin(ph), yb + sgn * (hoop / 2 - hoop / 2 * math.cos(ph)), math.sin(ph), -sgn * math.cos(ph)))
+                prof.append((R - 9, yb + sgn * hoop, -1.0, 0.0))
+                round_lathe("paint", PINK, prof if sgn > 0 else prof[::-1], n)
+    if not LOW:
+        lathe("paint", PINK, [(tiers[-1][2] - 9, tiers[-1][1]), (0.0, tiers[-1][1])], 24)
+    # 層與層之間的縫：裡面一圈白色的蒸氣口（縮在裡面，不會凸出來）
+    for (_, y1, R), (y0n, _, _) in zip(tiers, tiers[1:]):
+        lathe("paint", WHITE, [(R - Q(9, 2), y1 - 1), (R - 6, (y1 + y0n) / 2), (R - Q(9, 2), y0n + 1)] if not LOW else [(R - 4, y1 - 1), (R - 4, y0n + 1)], Q(24, 10))
+    # 正面的圓拱門（深紫）
+    door = lambda P: extrude(rbox2(P[:, 0], P[:, 1], 0, 36, 22, 32, 18), P[:, 2], 99.5, 5.0, 4.0)
+    field(door, (-27, 1, 91), (27, 71, 107), 0.8, Q(200, 20), ("paint", VIOLET))
+    # 發光的大圓窗（青）：每層三扇，層層錯開，正圓
+    wins = [(38, a) for a in (-1.2, 1.2, math.pi)] + [(118, a) for a in (-0.5, 0.6, -2.3)] + [(198, a) for a in (0.0, -1.5, 2.0)] + [(276, a) for a in (-0.7, 0.8, 2.9)]
+    if LOW:
+        wins = [w for i, w in enumerate(wins) if i % 3 < 2 and i not in (6, 7)][:6]
+    for y, a in wins:
+        out = (math.sin(a), 0, math.cos(a))
+        R = [R for y0, y1, R in tiers if y0 <= y < y1][0]
+        lift = Q(-1.6, 0.8)  # 手機版的蒸籠是十二邊形，窗要浮出平面一點才不會被稜線切到
+        disc("glow", CYAN, (out[0] * (R + lift), y, out[2] * (R + lift)), 15.5, Q(28, 12), out)
+    # 頂上的大包子（白色）：矮矮胖胖，頂上一圈扭扭的摺子收在中間
+    yb, H, BR = 308.0, 60.0, 92.0
+
+    def bun(P):
+        q = P - V3((0, yb, 0))
+        th = np.arctan2(q[:, 0], q[:, 2])
+        t = np.clip(q[:, 1] / H, 0, 1)
+        pleat = 2.6 * np.cos(10 * th + 5 * t) * np.clip((t - 0.45) / 0.35, 0, 1) * np.clip((1.04 - t) / 0.2, 0, 1)
+        body = ellipsoid((0, yb, 0), (BR, H, BR))(P) + pleat
+        knot = ellipsoid((0, yb + H - 2, 0), (16, 9, 16))(P)
+        return smin(body, knot, 10.0)
+    field(bun, (-98, yb - 4, -98), (98, yb + H + 12, 98), 1.1, Q(950, 140), ("paint", WHITE), hmax=Q(2.2, 4.5))
+
+    def on_bun(ang, y, lift):
+        r = BR * math.sqrt(max(0.0, 1 - ((y - yb) / H) ** 2))
+        out = Vector((math.sin(ang), (y - yb) / H * 0.8, math.cos(ang))).normalized()
+        return (math.sin(ang) * (r + lift), y, math.cos(ang) * (r + lift)), basis(tuple(out), (0, 1, 0))
+    for sx in (-1, 1):
+        p, R = on_bun(sx * 0.27, 336, -1.4)
+        ball("paint", INK, p, (6.5, 8.5, 4.0), Q(10, 6), Q(6, 3), R)
+        if not LOW:
+            p, R = on_bun(sx * 0.5, 328, -1.2)
+            ball("paint", PINK, p, (9.0, 5.0, 2.6), 10, 5, R)
+
+
+# ---------- nm-gacha 扭蛋機塔 ----------
+def gacha():
+    # 圓角大機身（桃紅）坐在深紫底座上
+    field(rbox((0, 9, 0), (95, 9, 88), 8.0), (-98, -2, -91), (98, 20, 91), 1.2, Q(300, 36), ("paint", VIOLET))
+    field(rbox((0, 104, 0), (86, 90, 78), 30.0), (-90, 12, -82), (90, 196, 82), 1.5, Q(900, 110), ("paint", PINK))
+    # 正面的大轉鈕：黃色圓盤，中間一支白色握把
+    knob = lambda P: extrude(np.hypot(P[:, 0], P[:, 1] - 132) - 30, P[:, 2], 80.0, 6.0, 5.0)
+    field(knob, (-34, 98, 70), (34, 166, 90), 0.8, Q(400, 30), ("paint", YELLOW))
+    field(rbox((0, 132, 88), (25, 7, 5), 4.8), (-29, 122, 80), (29, 142, 96), 0.6, Q(180, 20), ("paint", WHITE))
+    # 出口：深紫圓角洞，裡面掉出一顆扭蛋
+    hole = lambda P: extrude(rbox2(P[:, 0], P[:, 1], 0, 56, 34, 22, 13), P[:, 2], 77.0, 4.0, 3.0)
+    field(hole, (-38, 30, 70), (38, 82, 84), 0.8, Q(220, 24), ("paint", INK))
+    if not LOW:
+        ball2(CYAN, WHITE, (10, 50, 82), 11, basis((0.3, 0.2, 1), (0.4, 1, 0)), 14, 8)
+    gc, gr = V3((0, 326, 0)), 90.0
+    # 下球座（黃）：短脖子加一個碗，從下面包住大球
+    seat = lambda P: smin(smax(sphere(tuple(gc), gr + 7)(P), P[:, 1] - (gc[1] - gr + 40), 3.0), revolve(lambda r, y: rbox2(r, y, 0, 218, 58, 28, 8))(P), 10.0)
+    field(seat, (-100, 186, -100), (100, gc[1] - gr + 46, 100), 1.1, Q(650, 52), ("paint", YELLOW))
+    # 大玻璃球：深紫的球心當作暗暗的玻璃，扭蛋（四種顏色）貼著球面，外緣剛好切齊球形輪廓
+    ball("paint", VIOLET, tuple(gc), gr - 1.0, Q(22, 10), Q(12, 5))
+    g = math.pi * (3 - math.sqrt(5))
+    n, rc = Q(26, 13), Q(23.0, 30.0)
+    groups = [[] for _ in range(4)]
+    for i in range(n):
+        y = 1 - 2 * (i + 0.5) / n
+        if y < -0.55 or y > 0.62:  # 被上下球座蓋住的就不做
+            continue
+        rr = math.sqrt(1 - y * y)
+        d = np.array([math.cos(g * i) * rr, y, math.sin(g * i) * rr])
+        groups[i % 4].append(sphere(tuple(gc + d * (gr - rc * 0.55)), rc))
+    shell = sphere(tuple(gc), gr + 0.8)
+    for col, grp in zip((PINK, CYAN, YELLOW, WHITE), groups):
+        if grp:
+            f = (lambda grp: lambda P: smax(union(grp)(P), shell(P), 1.2))(grp)
+            field(f, tuple(gc - gr - 3), tuple(gc + gr + 3), 1.1, Q(420, 56), ("paint", col))
+    # 玻璃的反光：左上方一道粗粗的白色發光弧，旁邊一顆小亮點
+    C = V3((-0.55, 0.42, 0.72))
+    C /= np.linalg.norm(C)
+    u = np.cross(C, (0, 1, 0))
+    u /= np.linalg.norm(u)
+    v = np.cross(u, C)
+    pts = []
+    for k in range(9):
+        th = 1.1 + 1.5 * k / 8
+        dvec = math.cos(0.5) * C + math.sin(0.5) * (math.cos(th) * u + math.sin(th) * v)
+        pts.append(tuple(gc + dvec * (gr + 1.5)))
+    field(chain(pts, 6.0, 2.0), tuple(gc - gr - 10), tuple(gc + gr + 10), 0.9, Q(360, 40), ("glow", WHITE))
+    dot = gc + (C * math.cos(0.12) + u * math.sin(0.12)) * (gr + 1.5)
+    ball("glow", WHITE, tuple(dot), (5.5, 5.5, 2.5), Q(14, 8), Q(6, 3), basis(tuple(C), (0, 1, 0)))
+    # 上球座（黃）：像帽子一樣蓋住球頂，頂上一顆平平的圓鈕
+    top_y = gc[1] + gr - 30
+    cap = lambda P: smin(smax(sphere(tuple(gc), gr + 6)(P), -(P[:, 1] - top_y), 3.0), revolve(lambda r, y: rbox2(r, y, 0, gc[1] + gr + 10, 20, 9, 5))(P), 8.0)
+    field(cap, (-80, top_y - 4, -80), (80, gc[1] + gr + 22, 80), 1.0, Q(450, 50), ("paint", YELLOW))
+
+
+# ---------- nm-tv 電視機大樓 ----------
+def tv_unit(cen, half, rr, ang, body_col, screen_col, pattern, dial_side):
+    """一台圓角老電視（本地座標正面朝 +z）：發光螢幕在一邊，另一邊兩顆轉鈕和喇叭橫條。"""
+    R = yaw(ang)
+    cen = V3(cen)
+    hx, hy, hz = half
+    lo, hi = (-hx, -hy, -hz), (hx, hy, hz + 12)
+    field(local(rbox((0, 0, 0), half, rr), cen, R), *lbox(cen, R, (-hx, -hy, -hz), (hx, hy, hz)), 1.4, Q(700, 84), ("paint", body_col))
+    sx = -dial_side * hx * 0.2
+    sw, sh = hx * 0.66, hy * 0.72
+    fz = hz
+    bez2 = lambda x, y: rbox2(x, y, sx, 0, sw + 6, sh + 6, 20)
+    bezel = lambda q: extrude(bez2(q[:, 0], q[:, 1]), q[:, 2], fz, 3.0, 2.5)
+    field(local(bezel, cen, R), *lbox(cen, R, (sx - sw - 8, -sh - 8, fz - 4), (sx + sw + 8, sh + 8, fz + 4)), 0.8, Q(220, 0), ("paint", INK)) if not LOW else None
+    scr2 = lambda x, y: rbox2(x, y, sx, 0, sw, sh, 17)
+    screen = lambda q: extrude(scr2(q[:, 0], q[:, 1]), q[:, 2], fz + 1.0, 4.0, 3.5)
+    field(local(screen, cen, R), *lbox(cen, R, (sx - sw - 2, -sh - 2, fz - 4), (sx + sw + 2, sh + 2, fz + 6)), 0.8, Q(200, 30), ("glow", screen_col))
+    W = lambda p: tuple(cen + R @ V3(p))
+    front = fz + 5.0
+    if pattern == "wave":
+        pts = [W((sx - sw * 0.72 + sw * 1.44 * k / 16, 9.0 * math.sin(k / 16 * TAU * 1.5), front)) for k in range(17)]
+        field(chain(pts, 4.2, 2.0), *lbox(cen, R, (sx - sw, -sh, front - 6), (sx + sw, sh, front + 6)), 0.6, Q(200, 26), ("paint", INK))
+    elif pattern == "dots":
+        for i, (px, py) in enumerate(((-0.5, 0.35), (0.0, 0.35), (0.5, 0.35), (-0.25, -0.35), (0.25, -0.35))):
+            if LOW and i > 2:
+                break
+            ball("paint", PINK if i % 2 else INK, W((sx + px * sw * 1.1, py * sh * 1.1, front - 1.2)), (9, 9, 3.2), Q(10, 6), Q(5, 3), R)
+    else:  # 笑臉
+        for ex in (-0.32, 0.32):
+            ball("paint", INK, W((sx + ex * sw, sh * 0.25, front - 1.0)), (5.5, 8.0, 3.0), Q(10, 6), Q(5, 3), R)
+        pts = [W((sx + sw * 0.42 * math.cos(math.pi * (1.15 + 0.7 * k / 10)), -sh * 0.05 + sh * 0.45 * math.sin(math.pi * (1.15 + 0.7 * k / 10)), front)) for k in range(11)]
+        field(chain(pts, 3.4, 1.5), *lbox(cen, R, (sx - sw, -sh, front - 6), (sx + sw, sh, front + 6)), 0.55, Q(180, 24), ("paint", INK))
+    # 另一邊：兩顆轉鈕（白）、三條喇叭橫條（深紫）
+    dx = dial_side * hx * 0.76
+    for k, dy in enumerate((0.42, 0.02)):
+        if LOW and k:
+            break
+        p = W((dx, dy * hy, fz))
+        ball("paint", WHITE, p, (hx * 0.11, hx * 0.11, 6.0), Q(10, 6), Q(5, 3), R)
+    if not LOW:
+        for dy in (-0.36, -0.52, -0.68):
+            pipe("paint", INK, [W((dx - hx * 0.1, dy * hy, fz - 1.0)), W((dx + hx * 0.1, dy * hy, fz - 1.0))], 2.6, 6)
+    return R
+
+
+def tv():
+    # 四支短短的胖腳（深紫）
+    legs = union([cone((x, 0, z), (x, 18, z), 9.5, 7.5) for x in (-86, 86) for z in (-44, 44)])
+    field(legs, (-100, -2, -56), (100, 22, 56), 1.0, Q(260, 30), ("paint", VIOLET))
+    tv_unit((0, 79, 0), (120, 65, 70), 28, 0.0, YELLOW, CYAN, "wave", 1)
+    tv_unit((6, 196, 4), (100, 54, 62), 25, -0.12, PINK, YELLOW, "dots", -1)
+    R = tv_unit((-4, 288, 6), (80, 42, 52), 21, 0.14, CYAN, WHITE, "smile", 1)
+    # 頂上的兔耳天線：兩支斜斜的白桿，頂端一顆發光小球
+    base = V3((-4, 330, 6))
+    field(ellipsoid(tuple(base), (20, 8, 16)), tuple(base - 24), tuple(base + 24), 0.8, Q(160, 20), ("paint", VIOLET))
+    for sx, col in ((-1, PINK), (1, YELLOW)):
+        tip = base + R @ V3((sx * 36, 30, 0))
+        pipe("paint", WHITE, [base, tip], 2.8, Q(8, 5), cap=not LOW)
+        ball("glow", col, tuple(tip), 6.5, Q(10, 6), Q(5, 3))
+
+
+# ---------- nm-shop-a、nm-shop-b 圓胖小店 ----------
+def shop_window(cen, r, glow_col, frame_col):
+    """發光的大圓窗：鼓起來的圓玻璃加一圈粗框。"""
+    x, y, z = cen
+    if not LOW:
+        field(torus((x, y, z), r, 4.5, (0, 0, 1)), (x - r - 7, y - r - 7, z - 7), (x + r + 7, y + r + 7, z + 7), 0.6, 420, ("paint", frame_col))
+    disc("glow", glow_col, (x, y, z + Q(1.5, 0.8)), r + Q(1.0, 3.0), Q(36, 14))
+
+
+def shop_a():
+    # 胖胖的桃紅屋身，頂上青黃條紋的圓帳篷
+    field(rbox((0, 56, 0), (58, 56, 50), 24.0), (-62, -2, -54), (62, 116, 54), 1.1, Q(750, 80), ("paint", PINK))
+    # 青黃條紋的圓帳篷頂：斜斜的圓錐，邊緣一片一片垂下來；下面有封底，尖端蓋一頂青色小圓帽
+    k, apex, rim_y, th = 12, 148.0, 104.0, 3.0
+    sl = (apex - rim_y) / 62.0
+
+    def edge(ang):
+        return 60.0 + 5.0 * abs(math.cos(ang * k / 2)) ** 0.8
+
+    s1, s2 = 0.62, 0.8
+
+    def tent(ang, t):
+        re = edge(ang)
+        if t <= s1:
+            rho = 6.0 + (re - 6.0) * t / s1
+            q, o = (rho, apex - sl * rho), (sl, 1.0)
+        elif t <= s2:
+            ph = (t - s1) / (s2 - s1) * math.pi
+            cy = apex - sl * re - th
+            q, o = (re + th * math.sin(ph), cy + th * math.cos(ph)), (math.sin(ph), math.cos(ph))
+        else:
+            rho = re - (re - 6.0) * (t - s2) / (1 - s2)
+            q, o = (rho, apex - sl * re - 2 * th), (0.0, -1.0)
+        sa, ca = math.sin(ang), math.cos(ang)
+        return (q[0] * sa, q[1], q[0] * ca), (o[0] * sa, o[1], o[0] * ca)
+    nt, nr, nb, cols = Q(7, 2), Q(4, 2), Q(2, 1), Q(3, 1)
+    ss = [s1 * (i / nt) for i in range(nt)] + [s1 + (s2 - s1) * i / nr for i in range(nr)] + [s2 + (1 - s2) * i / nb for i in range(nb + 1)]
+    gw = TAU / k
+    for g in range(k):
+        a0 = -math.pi + (g - 0.5) * gw
+        us = [a0 + gw * i / cols for i in range(cols + 1)]
+        sheet("paint", CYAN if g % 2 == 0 else YELLOW, tent, us, ss, urange=(a0, a0 + gw))
+    ball("paint", CYAN, (0, apex - 1.0, 0), (11, 5.5, 11), Q(16, 8), Q(6, 3))
+    # 條紋雨棚（白、青），前緣一片一片圓圓的
+    cuts, look, pick = stripes_by_x(56, 7, (WHITE, CYAN))
+    field(awning(56, (44, 98), (72, 80), 2.6, 7, 5.0), (-60, 72, 40), (60, 106, 82), Q(0.75, 1.3), Q(800, 90), look, cuts, pick, thin=True)
+    # 深紫圓拱門與發光大圓窗
+    door = lambda P: extrude(rbox2(P[:, 0], P[:, 1], -24, 32, 17, 33, 15), P[:, 2], 49.0, 3.5, 3.0)
+    field(door, (-44, -2, 42), (-4, 68, 56), 0.7, Q(220, 22), ("paint", VIOLET))
+    shop_window((24, 42, 50.5), 19, YELLOW, WHITE)
+    ball("glow", YELLOW, (-12, 30, 53), 2.8, 10, 5) if not LOW else None
+
+
+def shop_b():
+    # 高一點的黃色屋身，桃紅平屋頂，屋頂上立一塊沒有字的發光圓招牌
+    field(rbox((0, 60, 0), (60, 60, 48), 20.0), (-64, -2, -52), (64, 124, 52), 1.1, Q(700, 70), ("paint", YELLOW))
+    field(rbox((0, 125, 0), (66, 9, 54), 8.5), (-70, 112, -58), (70, 138, 58), 0.9, Q(420, 44), ("paint", PINK))
+    sign = lambda P: smin(extrude(np.hypot(P[:, 0], P[:, 1] - 150) - 22, P[:, 2], 4.0, 6.0, 5.0), cone((0, 128, 4), (0, 132, 4), 6.0)(P), 3.0)
+    field(sign, (-26, 126, -6), (26, 176, 14), 0.8, Q(320, 40), ("paint", WHITE))
+    disc("glow", CYAN, (0, 150, 10.2), 17.5, Q(36, 14))
+    # 招牌中間一顆桃紅愛心（圖案，不寫字）
+    heart2 = lambda x, y: smin(smin(np.hypot(x + 4.6, y - 2.5) - 6.0, np.hypot(x - 4.6, y - 2.5) - 6.0, 1.0), poly2(x, y, [(-10.4, 1.2), (0, -11), (10.4, 1.2)]), 2.0)
+    heart = lambda P: extrude(heart2(P[:, 0], P[:, 1] - 150), P[:, 2], 12.0, 2.4, 2.0)
+    field(heart, (-14, 136, 8), (14, 162, 16), 0.45, Q(260, 30), ("paint", PINK)) if not LOW else None
+    # 條紋雨棚（白、青）
+    cuts, look, pick = stripes_by_x(58, 7, (WHITE, CYAN))
+    field(awning(58, (42, 106), (70, 88), 2.6, 7, 5.0), (-62, 80, 38), (62, 114, 80), Q(0.75, 1.3), Q(760, 90), look, cuts, pick, thin=True)
+    # 外帶窗口：發光大圓窗加一條白色檯面，旁邊一扇小門
+    shop_window((14, 54, 48.5), 25, PINK, WHITE)
+    field(rbox((14, 26, 52), (30, 4, 8), 3.8), (-20, 20, 42), (48, 32, 62), 0.7, Q(220, 24), ("paint", WHITE))
+    door = lambda P: extrude(rbox2(P[:, 0], P[:, 1], -38, 30, 12, 31, 11), P[:, 2], 47.0, 3.5, 3.0)
+    field(door, (-54, -2, 40), (-22, 64, 54), 0.7, Q(200, 20), ("paint", VIOLET))
+
+
+# ---------- nm-arch 發光拱門 ----------
+ARCH = {"inner": 150.0, "yc": 22.0, "band": 46.0, "half_z": 10.0, "foot": -30.0}
+
+
+def rrect_profile(cu, cv, hu, hv, rr, k):
+    """圓角長方形斷面（u、v 平面），每個圓角 k 段：回傳 [(u, v, nu, nv)]，逆時針。"""
+    out = []
+    for cx, cy, a0 in ((hu - rr, hv - rr, 0.0), (-(hu - rr), hv - rr, 0.5), (-(hu - rr), -(hv - rr), 1.0), (hu - rr, -(hv - rr), 1.5)):
+        for i in range(k + 1):
+            a = math.pi * (a0 + (0.5 * i / k if k else 0.25))
+            out.append((cu + cx + math.cos(a) * rr, cv + cy + math.sin(a) * rr, math.cos(a), math.sin(a)))
+    return out
+
+
+def circle_profile(cu, cv, r, n):
+    return [(cu + math.cos(TAU * i / n) * r, cv + math.sin(TAU * i / n) * r, math.cos(TAU * i / n), math.sin(TAU * i / n)) for i in range(n)]
+
+
+def arch_rm():
+    """拱門中線半徑：內緣的光管凸出拱身 ARCH_TUBE，光管內緣剛好在內側半寬 inner。"""
+    return ARCH["inner"] + ARCH_TUBE + ARCH["band"] / 2
+
+
+ARCH_TUBE = 4.5
+
+
+def arch_path(n_arc, leg, y_start=None):
+    """拱門中線：左腳往上、半圓、右腳往下。回傳 [(中線上的點, 往外的方向)]（都在 x、y 平面）。"""
+    A = ARCH
+    rm = arch_rm()
+    out = []
+    y_start = A["foot"] if y_start is None else y_start
+    for i in range(leg):
+        y = y_start + (A["yc"] - y_start) * i / leg
+        out.append(((-rm, y), (-1.0, 0.0)))
+    for i in range(n_arc + 1):
+        a = math.pi * (1 - i / n_arc)
+        out.append(((math.cos(a) * rm, A["yc"] + math.sin(a) * rm), (math.cos(a), math.sin(a))))
+    for i in range(1, leg + 1):
+        y = A["yc"] + (y_start - A["yc"]) * i / leg
+        out.append(((rm, y), (1.0, 0.0)))
+    return out
+
+
+def sweep(key, color, path, prof):
+    """斷面 prof（u 是往外、v 是 z）沿著拱門中線掃出來的曲面；斷面法線直接搬過去，接縫看不出來。"""
+    m = len(prof)
+    Vs, Ns, Fs = [], [], []
+    for (px, py), (ox, oy) in path:
+        for u, v, nu, nv in prof:
+            Vs.append((px + ox * u, py + oy * u, v))
+            Ns.append((ox * nu, oy * nu, nv))
+    for i in range(len(path) - 1):
+        for j in range(m):
+            jn = (j + 1) % m
+            a, b, cc, d = i * m + j, i * m + jn, (i + 1) * m + jn, (i + 1) * m + j
+            Fs += [(a, b, cc), (a, cc, d)]
+    emit(key, color, Vs, Ns, Fs)
+
+
+def arch():
+    A = ARCH
+    rm = arch_rm()
+    path = arch_path(Q(24, 10), Q(2, 1))
+    lit = arch_path(Q(24, 10), 1, A["foot"] + 50)  # 光條從腳墩裡面開始，底下不會露出來
+    bh = A["band"] / 2
+    # 深紫的拱身：圓角方形斷面
+    sweep("paint", VIOLET, path, rrect_profile(0, 0, bh, A["half_z"], 7.0, Q(3, 1)))
+    # 粗光條（白色發光，遊戲端可以用 instanceColor 染色）：兩面各一條寬光帶，內緣再一條粗光管照亮隧道
+    for sz in (-1, 1):
+        prof = rrect_profile(0, sz * (A["half_z"] + 0.5), 13.0, 3.6, 3.4, Q(1, 0))
+        sweep("glow", WHITE, lit, prof if sz > 0 else prof[::-1])
+    if not LOW:
+        sweep("glow", WHITE, lit, circle_profile(-bh + 8.5 - ARCH_TUBE, 0, 8.5, 10))
+    # 腳下兩塊桃紅大腳墩（內側面也在內側半寬之外，不擋路）
+    fx = A["inner"] + 42
+    feet = union([rbox((sx * fx, A["foot"] + 36, 0), (42, 38, 17), 13.0) for sx in (-1, 1)])
+    field(feet, (-fx - 46, A["foot"] - 2, -20), (fx + 46, A["foot"] + 78, 20), 1.2, Q(500, 60), ("paint", PINK))
+
+
+# ---------- nm-lamp 胖胖的圓球路燈 ----------
+def lamp():
+    base = lambda P: smin(revolve(lambda r, y: rbox2(r, y, 0, 6, 15, 6, 5))(P), cone((0, 8, 0), (0, 58, 0), 6.0, 4.4)(P), 6.0)
+    field(base, (-17, -2, -17), (17, 61, 17), 0.6, Q(210, 66), ("paint", PINK))
+    cup = lambda P: smax(sphere((0, 66, 0), 10.0)(P), P[:, 1] - 64, 1.5)
+    field(cup, (-12, 54, -12), (12, 66, 12), 0.5, Q(60, 20), ("paint", YELLOW))
+    ball("glow", YELLOW, (0, 71, 0), 13.5, Q(24, 12), Q(11, 5))
+
+
+# ---------- nm-sky-a／b／c 遠景大樓剪影 ----------
+def tower(key, color, rings, n=14, p=4.0):
+    """遠景用的圓角塔身：每一圈是圓角方形（超橢圓）的斷面 (y, 半寬, 半深)，最後收成一個頂點；
+    面數很少，表面還是滑順的，法線用相鄰的點算出。"""
+    m = len(rings)
+    ang = np.linspace(0, TAU, n, endpoint=False)
+    cs, sn = np.cos(ang), np.sin(ang)
+    ex = 2.0 / p
+    ux = np.sign(cs) * np.abs(cs) ** ex
+    uz = np.sign(sn) * np.abs(sn) ** ex
+    P = np.zeros((m, n, 3))
+    for i, (y, a, b) in enumerate(rings):
+        P[i, :, 0], P[i, :, 1], P[i, :, 2] = ux * a, y, uz * b
+    top = V3((0, rings[-1][0] + rings[-1][1] * 0.12, 0)) if rings[-1][1] > 0 else None
+    N = np.zeros_like(P)
+    for i in range(m):
+        t_ring = np.roll(P[i], -1, 0) - np.roll(P[i], 1, 0)
+        lo, hi = P[max(i - 1, 0)], P[min(i + 1, m - 1)] if i < m - 1 or top is None else np.repeat(top[None], n, 0)
+        t_up = hi - lo
+        nn = np.cross(t_up, t_ring)
+        out = P[i] - V3((0, P[i, 0, 1], 0))
+        nn *= np.sign((nn * out).sum(1))[:, None]
+        N[i] = nn / np.maximum(np.linalg.norm(nn, axis=1), 1e-9)[:, None]
+    Vs, Ns = list(P.reshape(-1, 3)), list(N.reshape(-1, 3))
+    Fs = []
+    for i in range(m - 1):
+        for j in range(n):
+            jn = (j + 1) % n
+            a, b, cc, d = i * n + j, i * n + jn, (i + 1) * n + jn, (i + 1) * n + j
+            Fs += [(a, b, cc), (a, cc, d)]
+    if top is not None:
+        Vs.append(top)
+        Ns.append(V3((0, 1, 0)))
+        t = len(Vs) - 1
+        for j in range(n):
+            Fs.append(((m - 1) * n + j, (m - 1) * n + (j + 1) % n, t))
+    emit(key, color, Vs, Ns, Fs)
+
+
+def disc(key, color, cen, r, n=14, normal=(0, 0, 1)):
+    """平平的發光圓窗（發光的不吃光，一片扇形就夠，面數最省）。"""
+    cen = V3(cen)
+    R = basis(normal, (0, 1, 0))
+    Vs = [cen] + [cen + R @ V3((math.cos(TAU * j / n) * r, math.sin(TAU * j / n) * r, 0)) for j in range(n)]
+    Ns = [V3(normal)] * (n + 1)
+    emit(key, color, Vs, Ns, [(0, 1 + j, 1 + (j + 1) % n) for j in range(n)])
+
+
+def dome_rings(y0, a, b, h, k=5):
+    """塔頂圓圓收起來的幾圈：從 (y0, a, b) 往上 h 收成一點。"""
+    return [(y0 + h * math.sin(math.pi / 2 * i / k), a * math.cos(math.pi / 2 * i / k) + 0.0, b * math.cos(math.pi / 2 * i / k)) for i in range(1, k)]
+
+
+def sky_a():
+    # 階梯狀：下面胖胖的主樓，上面小一號的一層，平頂圓角
+    rings = [(0, 88, 52), (318, 88, 52), (330, 84, 50), (336, 74, 45), (338, 64, 40), (430, 64, 40), (442, 60, 37), (448, 50, 31), (450, 34, 21)]
+    tower("paint", VIOLET, rings)
+    for sx in (-1, 1):
+        pipe("glow", CYAN, [(sx * 68, 30, 46.5), (sx * 68, 300, 46.5)], 5.5, 6, cap=False)
+    pipe("glow", PINK, [(-76, 326, 50), (76, 326, 50)], 5.5, 6, cap=False)
+    for y in (120, 230):
+        disc("glow", YELLOW, (0, y, 52.6), 27, 24)
+    disc("glow", YELLOW, (0, 392, 40.6), 18, 20)
+
+
+def sky_b():
+    # 三層階梯，每層平頂圓角
+    rings = [(0, 112, 56), (356, 112, 56), (370, 104, 52), (376, 78, 46), (560, 78, 46), (572, 70, 42), (576, 48, 30), (642, 48, 30), (650, 34, 21)]
+    tower("paint", VIOLET, rings)
+    pipe("glow", PINK, [(-96, 330, 54), (96, 330, 54)], 6.0, 6, cap=False)
+    pipe("glow", CYAN, [(0, 400, 47), (0, 540, 47)], 5.0, 6, cap=False)
+    pipe("glow", YELLOW, [(-34, 600, 30.5), (34, 600, 30.5)], 4.5, 6, cap=False)
+    for x, y in ((-50, 120), (50, 236)):
+        disc("glow", YELLOW, (x, y, 56.6), 24, 24)
+
+
+def sky_c():
+    # 細長的高樓，上面兩段越收越細的階梯，平頂
+    rings = [(0, 84, 50), (564, 84, 50), (576, 76, 46), (580, 62, 38), (724, 62, 38), (734, 54, 33), (738, 40, 24), (842, 40, 24), (850, 26, 15)]
+    tower("paint", VIOLET, rings)
+    pipe("glow", YELLOW, [(0, 40, 49), (0, 540, 49)], 6.0, 6, cap=False)
+    pipe("glow", PINK, [(-72, 570, 48), (72, 570, 48)], 5.0, 6, cap=False)
+    pipe("glow", CYAN, [(-34, 728, 35), (34, 728, 35)], 4.5, 6, cap=False)
+    for sx, y in ((-1, 200), (1, 430)):
+        disc("glow", CYAN, (sx * 44, y, 50.6), 21, 22)
+    disc("glow", YELLOW, (0, 790, 24.6), 13, 18)
+
+
 BUILDS = {
     "nm-sign": sign,
     "nm-boba": boba,
@@ -1050,34 +1708,95 @@ BUILDS = {
     "nm-ringtoss": ringtoss,
     "nm-cart": cart,
     "nm-arrow": arrow,
+    "nm-steamer": steamer,
+    "nm-gacha": gacha,
+    "nm-tv": tv,
+    "nm-shop-a": shop_a,
+    "nm-shop-b": shop_b,
+    "nm-arch": arch,
+    "nm-lamp": lamp,
+    "nm-sky-a": sky_a,
+    "nm-sky-b": sky_b,
+    "nm-sky-c": sky_c,
 }
-REACH = {"nm-sign": 16.0, "nm-arrow": 5.0}
+# 原本那八個零件不做去除隱藏面（成品維持不變）
+OLD = ("nm-sign", "nm-boba", "nm-goldfish", "nm-scoop", "nm-candy", "nm-ringtoss", "nm-cart", "nm-arrow")
+
+
+def cull_hidden():
+    """去掉看不到的三角形：三個頂點都被別的零件四面八方包住（藏在裡面），或是貼地朝下的底面。"""
+    allV, allF, base = [], [], 0
+    for _, _, Vs, _, Fs in PARTS:
+        allV.append(Vs)
+        allF.append(Fs + base)
+        base += len(Vs)
+    bvh = BVHTree.FromPolygons(np.concatenate(allV).tolist(), np.concatenate(allF).tolist())
+    floor = min(float(Vs[:, 1].min()) for _, _, Vs, _, _ in PARTS)
+    probe = fib_dirs(48)
+    kept = []
+    for key, color, Vs, Ns, Fs in PARTS:
+        hidden = (Ns[:, 1] < -0.7) & (Vs[:, 1] < floor + 0.6)
+        for i, (co, n) in enumerate(zip(Vs, Ns)):
+            if hidden[i]:
+                continue
+            # 從表面往外一點點出發，往外側半球的每個方向都會撞到東西，才算藏住
+            n = Vector(n)
+            o = Vector(co) + n * 0.3
+            hidden[i] = all(bvh.ray_cast(o, d, 600.0)[0] is not None for d in probe if d.dot(n) > 0.1)
+        cand = np.nonzero(hidden[Fs].all(1))[0]
+        # 長長的三角形（例如天線桿）兩端都埋起來、中間卻露在外面：三角形中心也要藏住才去掉
+        drop = np.zeros(len(Fs), bool)
+        for t in cand:
+            ctr = Vector(Vs[Fs[t]].mean(0))
+            n = Vector(Ns[Fs[t]].sum(0)).normalized()
+            drop[t] = all(bvh.ray_cast(ctr + n * 0.3, d, 600.0)[0] is not None for d in probe if d.dot(n) > 0.1)
+        Fs = Fs[~drop]
+        if not len(Fs):
+            continue
+        used, inv = np.unique(Fs.ravel(), return_inverse=True)
+        kept.append((key, color, Vs[used], Ns[used], inv.reshape(-1, 3)))
+    PARTS[:] = kept
+
+
+# 遠景大樓剪影只有一個版本：-low 就是同一個
+SAME_LOW = ("nm-sky-a", "nm-sky-b", "nm-sky-c")
+REACH = {"nm-sign": 16.0, "nm-arrow": 5.0, "nm-steamer": 18.0, "nm-gacha": 18.0, "nm-tv": 18.0, "nm-arch": 10.0, "nm-lamp": 6.0, "nm-sky-a": 30.0, "nm-sky-b": 30.0, "nm-sky-c": 30.0}
 
 
 def main():
+    """精細版寫到 -- 後面的 <場景>.scene.json，-low 版寫到 <場景>.low.json（forge.js 打包成 nightmarket-low.bin）。"""
     global LOW
     out_path = sys.argv[sys.argv.index("--") + 1]
+    low_path = out_path.replace(".scene.json", ".low.json")
     only = [n for n in os.environ.get("KART_ONLY", "").split(",") if n]
-    meshes = {}
+    meshes, lows = {}, {}
     for base, build in BUILDS.items():
+        data = None
         for name in (base, base + "-low"):
             if only and name not in only:
                 continue
             LOW = name.endswith("-low")
-            c.reset()
-            PARTS.clear()
-            build()
-            data = bake(REACH.get(base, 12.0))
+            if not (LOW and base in SAME_LOW and data is not None):
+                c.reset()
+                PARTS.clear()
+                if base in SAME_LOW:
+                    LOW = False
+                build()
+                if base not in OLD:
+                    cull_hidden()
+                data = bake(REACH.get(base, 12.0))
             tris = 0
             allp = []
             for key, d in data.items():
-                meshes[f"{name}|{key}"] = d
+                (lows if name.endswith("-low") else meshes)[f"{name}|{key}"] = d
                 tris += len(d["index"]) // 3
                 allp.append(np.asarray(d["pos"]).reshape(-1, 3))
             P = np.concatenate(allp)
             lo, hi = P.min(0), P.max(0)
             print(f"面數 {name} {tris}  範圍 x {lo[0]:.1f}～{hi[0]:.1f}  y {lo[1]:.1f}～{hi[1]:.1f}  z {lo[2]:.1f}～{hi[2]:.1f}", flush=True)
     c.save(out_path, meshes)
+    if lows:
+        c.save(low_path, lows)
 
 
 main()

@@ -13,6 +13,10 @@ import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
 import { FINE_STREET, FINE_TOWERS, STREET_D, STREET_STYLES, STREET_W, TOWER_BAY, TOWER_PARTS } from '../../public/games/kart/city-buildings.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 這個檔案驗的是原本的霓虹城市（備用路徑）：讓夜市與整圈卡通風的模型載不到，沿用舊城市；新場景的測試在 neon-town.test.js
+useKitSource(() => null);
 
 const HOUSES = ['villa0', 'villa1', 'villa2', 'shop'];
 const modelFile = (name) => new URL(`../../public/games/kart/models/${name}.bin`, import.meta.url);
