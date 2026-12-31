@@ -9,6 +9,10 @@ import { inOldStreet } from '../../public/games/kart/lantern-scape.js';
 import { MOOD } from '../../public/games/kart/looks.js';
 import { trackDistance, trackInfo } from '../../public/games/kart/terrain.js';
 import { CURB_SLABS, curbSlabs } from '../../public/games/kart/textures.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 場景模型（元宵燈會、礦車遊樂園）載不到時維持原本的樣子，這個檔案驗的是舊場景
+useKitSource(() => null);
 
 await loadPhotoTextures('high', { decode: async (name) => ({ name, width: 8, height: 8 }) });
 

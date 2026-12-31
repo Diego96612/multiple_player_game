@@ -192,7 +192,7 @@ export function volumeTexture(THREE, size = 48) {
  * @param {any} clouds 2D 雲雜訊貼圖
  * @param {{value:number}} clock
  * @param {any} sun 主光方向（和水面、daylight 共用同一個 Vector3）
- * @param {{toon?:boolean|'day'|'dusk'}} [o] toon 為 'dusk' 時是蘑菇精靈村的黃昏（紫藍到暖粉的漸層、淡紫粉的圓胖雲、少量大顆星星）；為 'day' 時是海盜港的卡通白天（藍色漸層加圓胖的白雲）；為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
+ * @param {{toon?:boolean|'day'|'dusk'|'festival'}} [o] toon 為 'festival' 時是天燈山城的元宵夜（深藍到靛青、地平線暖橘紫、一輪正圓的大月亮加柔和光暈）；為 'dusk' 時是蘑菇精靈村的黃昏（紫藍到暖粉的漸層、淡紫粉的圓胖雲、少量大顆星星）；為 'day' 時是海盜港的卡通白天（藍色漸層加圓胖的白雲）；為 true 時（整圈卡通風的霓虹高架）只畫乾淨的漸層加大小星星，沒有雲、照片、太陽月亮
  */
 export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {}) {
   const mat = new THREE.ShaderMaterial({
@@ -212,7 +212,7 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
       uClouds: { value: clouds },
       uCover: { value: new THREE.Vector2(...mood.clouds) },
       uNight: { value: mood.night },
-      uToon: { value: toon === 'dusk' ? 3 : toon === 'day' ? 2 : toon ? 1 : 0 },
+      uToon: { value: toon === 'festival' ? 4 : toon === 'dusk' ? 3 : toon === 'day' ? 2 : toon ? 1 : 0 },
       uGlare: { value: mood.glare ?? 0 }, // 城市光害：星星變少變暗，地平線一圈暖色的天空輝光
       uVolume: { value: null },
       uSteps: { value: 32 },
@@ -317,6 +317,12 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
             vec3 mid = vec3( 0.6, 0.32, 0.86 );
             day = gt < 0.42 ? mix( uHorizon, mid, gt / 0.42 ) : mix( mid, uZenith, ( gt - 0.42 ) / 0.58 );
           }
+          // 元宵夜版：地平線暖橘紫、中段靛青、上方深藍的乾淨三段漸層
+          if ( uToon > 3.5 ) {
+            float gt = pow( up, 0.5 );
+            vec3 mid = vec3( 0.03, 0.07, 0.4 );
+            day = gt < 0.2 ? mix( uHorizon, mid, smoothstep( 0.0, 1.0, gt / 0.2 ) ) : mix( mid, uZenith, ( gt - 0.2 ) / 0.8 );
+          }
           if ( dir.y > 0.1 ) {
             // 用方位角與仰角當座標（雲不會被拉歪）：每格最多一朵，三到五個圓球疊成、底部平平的胖雲，水平擺放、數量少而大
             float el = asin( clamp( dir.y, -1.0, 1.0 ) );
@@ -339,6 +345,8 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
               vec3 cloud = mix( vec3( 0.88, 0.94, 1.0 ), vec3( 1.0 ), smoothstep( -0.1, 0.12, q.y ) );
               // 黃昏版：淡紫粉的雲，底部偏紫、頂部偏粉白
               if ( uToon > 2.5 ) cloud = mix( vec3( 0.8, 0.66, 0.96 ), vec3( 1.0, 0.86, 0.96 ), smoothstep( -0.1, 0.12, q.y ) );
+              // 元宵夜版：底部是暗靛紫，頂部被月光染成暖粉白
+              if ( uToon > 3.5 ) cloud = mix( vec3( 0.2, 0.16, 0.5 ), vec3( 0.95, 0.72, 0.5 ), smoothstep( -0.1, 0.12, q.y ) );
               day = mix( day, cloud, body * fade );
             }
           }
@@ -355,6 +363,13 @@ export function buildSky(THREE, mood, clouds, clock, sun, { toon = false } = {})
               float tw = 0.8 + 0.2 * sin( uTime * 1.3 + ss * 90.0 );
               day = mix( day, tint, glow * smoothstep( 0.18, 0.4, dir.y ) * tw );
             }
+          }
+          // 元宵夜版：一輪又大又圓的月亮（正圓、乾淨的奶油色，沒有任何紋路），外面一圈柔和的光暈
+          if ( uToon > 3.5 ) {
+            float ang = acos( clamp( dot( dir, uMoon ), -1.0, 1.0 ) );
+            day += vec3( 1.0, 0.78, 0.5 ) * ( exp( - ang * ang / 0.03 ) * 0.34 + exp( - ang * ang / 0.2 ) * 0.1 );
+            float disc = 1.0 - smoothstep( 0.115, 0.123, ang );
+            day = mix( day, vec3( 1.0, 0.95, 0.74 ), disc );
           }
           gl_FragColor = vec4( day, 1.0 );
           #include <tonemapping_fragment>

@@ -7,6 +7,10 @@ import { TRACKS } from '../../public/games/kart/tracks.js';
 import { trackDistance, trackInfo } from '../../public/games/kart/terrain.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { STREET_HOUSES, inOldStreet, oldStreetHouses } from '../../public/games/kart/lantern-scape.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 場景模型（元宵燈會、礦車遊樂園）載不到時維持原本的樣子，這個檔案驗的是舊場景
+useKitSource(() => null);
 
 const lantern = TRACKS.find((t) => t.theme.deco === 'lantern');
 const HOUSES = Object.keys(STREET_HOUSES);

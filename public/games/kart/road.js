@@ -17,6 +17,7 @@ import { buildNeonTown } from './neon-town.js';
 import { buildPirateBay } from './pirate-bay.js';
 import { buildFairyForest } from './fairy-forest.js';
 import { buildMineValley } from './mine-valley.js';
+import { buildLanternFestival } from './lantern-festival.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
@@ -427,7 +428,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
 
 function buildSurface(ctx) {
   // 整圈卡通風（neon-town.js）有自己的路面與護牆，原本的柏油、路緣、起跑線都不畫（起跑線就是青、桃紅方格的區域交界）
-  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.mineOn) return; // 海盜港（pirate-bay.js）、蘑菇精靈村（fairy-forest.js）、礦車遊樂園（mine-valley.js）也有自己的路面
+  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn) return; // 海盜港（pirate-bay.js）、蘑菇精靈村（fairy-forest.js）、礦車遊樂園（mine-valley.js）也有自己的路面
   const { THREE, track, q, group } = ctx;
   const { half, corner } = trackInfo(track);
   const deco = track.theme.deco;
@@ -550,7 +551,7 @@ function buildPads({ THREE, track, clock, group, neon }) {
 
 function buildJumps(ctx) {
   const { THREE, track, group, neon } = ctx;
-  const stripes = ctx.mineOn ? [0xffcf2e, 0x20386e] : ctx.fairyOn ? [0xffe66b, 0x8a5cf0] : ctx.pirateOn ? [0xffd23a, 0xff5a4d] : ctx.townOn ? [0xffd21f, 0xff3fa4] : neon ? [0xff3df5, 0x1c1e3a] : [0xffcf3a, 0x2b2b30];
+  const stripes = ctx.lanternOn ? [0xffc533, 0x1f3a7a] : ctx.mineOn ? [0xffcf2e, 0x20386e] : ctx.fairyOn ? [0xffe66b, 0x8a5cf0] : ctx.pirateOn ? [0xffd23a, 0xff5a4d] : ctx.townOn ? [0xffd21f, 0xff3fa4] : neon ? [0xff3df5, 0x1c1e3a] : [0xffcf3a, 0x2b2b30];
   for (const { seg } of track.jumps) {
     const p = track.pts[seg];
     const w = track.width * 0.92;
@@ -580,7 +581,7 @@ const JERSEY = [[0, -2], [0, 0.8], [1.5, 2.6], [2.4, 8.6], [3.8, 8.6], [4.8, 2.6
 /** 整圈兩側的護欄（橋和隧道有自己的欄杆），位置和引擎的碰撞共用 barriers() */
 function buildBarriers(ctx) {
   // 整圈卡通風的護牆由 neon-town.js 與 night-market.js 畫（位置一樣照 barriers()）
-  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.mineOn) return;
+  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn) return;
   const { THREE, track, q, group } = ctx;
   const { pts, n } = track;
   const neon = track.theme.deco === 'neon';
@@ -754,7 +755,7 @@ function mergeRibbons(THREE, list) {
 }
 
 function buildBridges(ctx) {
-  if (ctx.pirateOn || ctx.fairyOn || ctx.mineOn) return; // 海盜港、蘑菇精靈村的吊橋、礦車遊樂園的木桁架橋由 pirate-bay.js、fairy-forest.js、mine-valley.js 畫
+  if (ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn) return; // 海盜港、蘑菇精靈村的吊橋、礦車遊樂園的木桁架橋由 pirate-bay.js、fairy-forest.js、mine-valley.js 畫
   const { THREE, track, group } = ctx;
   const { half } = trackInfo(track);
   const look = BRIDGES[track.theme.deco];
@@ -1388,18 +1389,20 @@ export function buildRoad(ctx) {
   own.pirateOn = Boolean(ctx.pirateOn);
   own.fairyOn = Boolean(ctx.fairyOn);
   own.mineOn = Boolean(ctx.mineOn);
+  own.lanternOn = Boolean(ctx.lanternOn);
   buildSurface(own);
-  if (!own.townOn) buildStreetWalk(own);
+  if (!own.townOn && !own.lanternOn) buildStreetWalk(own);
   group.traverse((o) => { o.receiveShadow = true; });
   buildPads(own);
   buildJumps(own);
   buildBridges(own);
   buildBarriers(own);
-  if (!own.townOn && !own.pirateOn && !own.fairyOn && !own.mineOn) buildTunnels(own);
+  if (!own.townOn && !own.pirateOn && !own.fairyOn && !own.mineOn && !own.lanternOn) buildTunnels(own);
   if (own.nmOn) buildNightMarket(own);
   if (own.townOn) buildNeonTown(own);
   if (own.pirateOn) buildPirateBay(own);
   if (own.fairyOn) buildFairyForest(own);
   if (own.mineOn) buildMineValley(own);
+  if (own.lanternOn) buildLanternFestival(own);
   ctx.group.add(group);
 }

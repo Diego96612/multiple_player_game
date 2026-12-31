@@ -135,7 +135,7 @@ export function rockMaterial(THREE, q, extra = {}) {
 }
 
 /** 把每個頂點的值和相鄰頂點平均，重複 times 次：values 是每頂點 size 個數字的陣列，直接改寫；keep(v) 為 true 的頂點不動 */
-function relax(index, values, size, times, keep) {
+export function relax(index, values, size, times, keep) {
   const count = values.length / size;
   for (let t = 0; t < times; t++) {
     const sum = new Float32Array(values);
@@ -244,7 +244,7 @@ const hillOffsets = (wide, rim) => {
  * 洞穴的岩山（一整個平滑的網格）：頂面沿路往前，兩端是往外鼓的正面，下緣接洞口圓拱、兩側落到地面以下。
  * 頂點全部共用，法線才是平滑的；顏色由 rockMaterial 逐點上水平色帶
  */
-function caveHill(THREE, track, range, hill, wide, w) {
+export function caveHill(THREE, track, range, hill, wide, w) {
   const rim = w + 4;
   const mouth = arch(rim, 28, CAVE_TOP + 4, 28);
   const lip = (o) => {

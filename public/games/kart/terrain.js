@@ -2,7 +2,7 @@
 // 座標沿用 2D 賽道世界（x、y），高度往上為正；水面固定在 WATER_LEVEL
 import { RAMP, WORLD } from './tracks.js';
 import { blockedByBuilding, forestSites, landmarkSites } from './sites.js';
-import { MINE_LOOK } from './looks.js';
+import { LANTERN_LOOK, MINE_LOOK } from './looks.js';
 
 export const WATER_LEVEL = -3;
 
@@ -379,9 +379,37 @@ export function waterLine(track, x, y) {
   }
   if (deco === 'lantern') {
     const pond = 260 - Math.hypot((x - 1280) / 1.25, y - 2440) + wobble(x, y, 9, 68);
-    return Math.max(pond, y - 4120 - wobble(x / 2, 0, 12, 180));
+    const coast = Math.max(pond, y - 4120 - wobble(x / 2, 0, 12, 180));
+    return LANTERN_LOOK.toon ? Math.max(coast, festivalRiver(track, x, y)) : coast;
   }
   return -1e4;
+}
+
+const riverCache = new WeakMap();
+
+/**
+ * 元宵燈會（lantern-festival.js）的河：每座橋底下一條，順著橋的法線方向往兩邊流，兩頭收成圓角（不會流到別段路）；
+ * 回傳離河岸多遠（正數在河裡），沒有河（模型沒齊）時是很大的負數。
+ */
+export function festivalRivers(track) {
+  let list = riverCache.get(track);
+  if (!list) {
+    list = track.bridges.map((b) => {
+      const p = track.pts[Math.floor((b.from + b.to) / 2)];
+      return { x: p.x, y: p.y, nx: p.nx, ny: p.ny, reach: 760, width: 112 };
+    });
+    riverCache.set(track, list);
+  }
+  return list;
+}
+function festivalRiver(track, x, y) {
+  let best = -1e4;
+  for (const r of festivalRivers(track)) {
+    const along = Math.max(-r.reach, Math.min(r.reach, (x - r.x) * r.nx + (y - r.y) * r.ny));
+    const d = Math.hypot(x - r.x - r.nx * along, y - r.y - r.ny * along);
+    best = Math.max(best, r.width - d + wobble(x * 0.6, y * 0.6, 14, 50));
+  }
+  return best;
 }
 
 /** 峽谷的河道折線 [x, y, 半寬]，由上游往下游；照參考照片改成寬而淺的大河，路上就看得到 */
@@ -551,7 +579,7 @@ export function naturalHeight(track, x, y) {
   if (deco === 'neon') return 0;
   const out = outside(x, y);
   const s = waterLine(track, x, y);
-  let h = lieOfLand(track, x, y) + fbm(x / 170, y / 170, 3, 2) * (deco === 'water' ? 16 : deco === 'valley' && MINE_LOOK.toon ? 3 : 26) - 6;
+  let h = lieOfLand(track, x, y) + fbm(x / 170, y / 170, 3, 2) * (deco === 'water' ? 16 : deco === 'valley' && MINE_LOOK.toon ? 3 : deco === 'lantern' && LANTERN_LOOK.toon ? 5 : 26) - 6;
   if (deco === 'trees') {
     // 洞穴兩側的山壁
     const t = track.tunnels[0];
@@ -559,7 +587,7 @@ export function naturalHeight(track, x, y) {
     h += smooth(840, 120, Math.hypot((x - mid.x) * 1.3, (y - mid.y) * 0.8)) * 95;
   }
   if (deco === 'valley') h += canyonWalls(track, x, y, s);
-  if (deco === 'lantern') {
+  if (deco === 'lantern' && !LANTERN_LOOK.toon) {
     h -= smooth(500, 80, Math.hypot(x - 3720, y - 1470)) * 100; // 拱橋下的山谷
     // 一階一階的梯田
     const k = Math.max(0, h) / 15;
@@ -572,6 +600,11 @@ export function naturalHeight(track, x, y) {
     const hill = smooth(80, 1600, out) * 110 * (0.5 + fbm(x / 1200, y / 1200, 4, 44) * 1.1);
     const far = smooth(1400, 6200, out) * 300 * (0.35 + fbm(x / 2600, y / 2600, 3, 46) * 1.1);
     h += (hill + far) * smooth(40, -1200, s);
+  } else if (out > 80 && deco === 'lantern' && LANTERN_LOOK.toon) {
+    // 元宵燈會的遠山：圓潤低緩的大丘（不用脊狀碎形，才不會有皺褶與尖刺），遠景的圓山由 lf-hill 負責
+    const low = smooth(80, 1600, out) * 90 * (0.4 + fbm(x / 1600, y / 1600, 2, 4));
+    const high = smooth(1400, 5800, out) * 360 * (0.25 + fbm(x / 3000, y / 3000, 2, 6)) ** 1.3;
+    h += (low + high) * smooth(40, -1200, s);
   } else if (out > 80) {
     // 場外的遠山：脊狀碎形，有主稜線和細碎的岩稜
     // 峽谷的遠景改用 Blender 的平頂台地（valley-scape.js），場外地形只留低緩的基座，不再長出尖峰
@@ -582,7 +615,7 @@ export function naturalHeight(track, x, y) {
     h += (hill + smooth(1400, 5800, out) * high * peak ** 1.3 * 1.25) * smooth(40, -1200, s);
   }
   // 水邊往下斜
-  const [bank, slope, deep] = SHORE[deco];
+  const [bank, slope, deep] = deco === 'lantern' && LANTERN_LOOK.toon ? [190, 0.13, 26] : SHORE[deco];
   if (s > -bank) h = lerp(h, 0, smooth(-bank, 0, s));
   if (s > 0) h = -Math.min(deep, s * slope);
   // 峽谷的河是寬而淺的辮狀河：河床高低起伏，露出一塊塊沙洲，淺的地方等一下會翻白浪

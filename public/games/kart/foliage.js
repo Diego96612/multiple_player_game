@@ -591,7 +591,7 @@ function buildOldStreet(ctx) {
 /** 把整張地圖的植物種上去 */
 export function buildFoliage(ctx) {
   const { track, q, neon } = ctx;
-  if (neon || ctx.pirateOn || ctx.fairyOn || ctx.mineOn) return; // 海盜港、蘑菇精靈村、礦車遊樂園自己擺植物與小物（pirate-bay.js、fairy-forest.js、mine-valley.js）
+  if (neon || ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn) return; // 海盜港、蘑菇精靈村、礦車遊樂園自己擺植物與小物（pirate-bay.js、fairy-forest.js、mine-valley.js）
   const { deco } = track.theme;
   const wild = deco === 'trees';
   const far = scatter(track, {

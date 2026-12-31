@@ -26,11 +26,11 @@ const [out, id = 'neon', quality = 'high', pointsArg = '1015'] = argv.filter((a)
 if (!out) throw new Error('要給輸出檔名');
 const points = pointsArg.split(',').map(Number);
 if (points.some((p) => !Number.isInteger(p) || p < 0)) throw new Error('取樣點要是不小於 0 的整數，可以用逗號給多個');
-const bin = new URL(`../public/games/kart/models/${{ bay: 'pirate', forest: 'fairy', valley: 'mine' }[id] ?? 'nightmarket'}.bin`, import.meta.url);
+const bin = new URL(`../public/games/kart/models/${{ bay: 'pirate', forest: 'fairy', valley: 'mine', lantern: 'festival' }[id] ?? 'nightmarket'}.bin`, import.meta.url);
 // stub：缺的零件用佔位方塊；allStub：連已有的零件都用佔位方塊
 const allStub = Boolean(flags.stub) || !fs.existsSync(bin);
 const stub = !flags['no-stub'];
-if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin、海盜港 pirate.bin、蘑菇精靈村 fairy.bin 或礦車遊樂園 mine.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
+if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin、海盜港 pirate.bin、蘑菇精靈村 fairy.bin 、礦車遊樂園 mine.bin 或元宵燈會 festival.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
 const W = 1280;
 const H = 720;
 const nameOf = (p) => {
@@ -103,6 +103,29 @@ await page.evaluate(async ([track, level, stub, allStub, listCalls, off, hide, p
     'fv-lamp': [['paint', [8, 70, 8], [0, 35, 0], 0x46b85a], ['glow', [24, 28, 24], [0, 82, 0], 0xffe66b]],
     'fv-bridge-tower': [['paint', [44, 380, 44], [-290, 70, 0], 0xb9793f], ['paint', [44, 380, 44], [290, 70, 0], 0xb9793f], ['paint', [630, 36, 40], [0, 120, 0], 0xb9793f], ['glow', [60, 20, 10], [0, 120, 24], 0xffe66b]],
     'fv-hill': [['paint', [600, 150, 400], [0, 75, 0], 0x46b85a], ['paint', [90, 60, 90], [-120, 180, 0], 0x1f6b52]],
+    // 元宵燈會（尺寸照 lantern-common.md 的介面；顏色是調色盤，只是示意位置與大小）
+    'lf-sign': [['paint', [44, 420, 44], [-330, 170, 0], 0xe23b3b], ['paint', [44, 420, 44], [330, 170, 0], 0xe23b3b], ['paint', [680, 120, 36], [0, 330, 0], 0xa82436], ['glow', [560, 70, 6], [0, 330, 20], 0xfff2d0], ['glow', [80, 100, 80], [-300, 270, 0], 0xe23b3b], ['glow', [80, 100, 80], [300, 270, 0], 0xe23b3b]],
+    'lf-arch': [['paint', [50, 240, 60], [-300, 60, 0], 0xe23b3b], ['paint', [50, 240, 60], [300, 60, 0], 0xe23b3b], ['paint', [650, 50, 60], [0, 205, 0], 0xe23b3b], ['glow', [60, 50, 60], [-150, 160, 0], 0xff9a3c], ['glow', [60, 50, 60], [0, 160, 0], 0xff6fa3], ['glow', [60, 50, 60], [150, 160, 0], 0xffc533]],
+    'lf-house-a': [['paint', [150, 120, 140], [0, 60, 0], 0xa82436], ['paint', [170, 50, 160], [0, 140, 0], 0xa82436], ['glow', [40, 40, 4], [0, 70, 71], 0xffc533]],
+    'lf-house-b': [['paint', [160, 190, 140], [0, 95, 0], 0xa8683a], ['paint', [180, 50, 160], [0, 215, 0], 0x2bb5a0], ['glow', [40, 40, 4], [0, 100, 71], 0xffc533]],
+    'lf-house-c': [['paint', [130, 260, 120], [0, 130, 0], 0xfff2d0], ['paint', [150, 60, 140], [0, 290, 0], 0x1f3a7a], ['glow', [36, 40, 4], [0, 150, 61], 0xffc533]],
+    'lf-temple': [['paint', [300, 120, 220], [0, 60, 0], 0xe23b3b], ['paint', [330, 60, 250], [0, 150, 0], 0xffc533], ['paint', [200, 50, 160], [0, 220, 0], 0xa82436], ['glow', [30, 40, 30], [-60, 80, 114], 0xff9a3c], ['glow', [30, 40, 30], [60, 80, 114], 0xff9a3c]],
+    'lf-pagoda': [['paint', [150, 150, 150], [0, 75, 0], 0xe23b3b], ['paint', [120, 150, 120], [0, 225, 0], 0xffc533], ['paint', [90, 150, 90], [0, 375, 0], 0xe23b3b], ['glow', [30, 50, 4], [0, 100, 76], 0xfff2d0]],
+    'lf-beast-rabbit': [['glow', [110, 110, 110], [0, 110, 0], 0xfff2d0], ['glow', [30, 90, 30], [-26, 190, 0], 0xff6fa3], ['paint', [130, 20, 130], [0, 10, 0], 0xa8683a]],
+    'lf-beast-fish': [['glow', [260, 110, 100], [0, 110, 0], 0xff9a3c], ['paint', [200, 20, 120], [0, 10, 0], 0xa8683a]],
+    'lf-beast-dragon': [['glow', [380, 120, 160], [0, 100, 0], 0x2bb5a0], ['glow', [110, 100, 110], [140, 170, 0], 0xffc533], ['paint', [400, 20, 220], [0, 10, 0], 0xa8683a]],
+    'lf-lantern-big': [['glow', [150, 150, 150], [0, 105, 0], 0xe23b3b], ['paint', [60, 30, 60], [0, 20, 0], 0xa8683a], ['paint', [60, 14, 60], [0, 188, 0], 0xffc533]],
+    'lf-lantern-string': [['paint', [160, 3, 3], [0, -8, 0], 0xa8683a], ['glow', [26, 30, 26], [-60, -26, 0], 0xe23b3b], ['glow', [26, 30, 26], [-30, -34, 0], 0xffc533], ['glow', [26, 30, 26], [0, -38, 0], 0xe23b3b], ['glow', [26, 30, 26], [30, -34, 0], 0xffc533], ['glow', [26, 30, 26], [60, -26, 0], 0xe23b3b]],
+    'lf-lotus': [['glow', [100, 20, 100], [0, 10, 0], 0xff6fa3], ['paint', [110, 6, 110], [0, 3, 0], 0x4fae5a]],
+    'lf-sky': [['glow', [40, 60, 40], [0, 30, 0], 0xffc533]],
+    'lf-stall': [['paint', [110, 70, 80], [0, 35, 0], 0xa8683a], ['paint', [130, 24, 100], [0, 82, 0], 0xff6fa3], ['glow', [20, 20, 20], [0, 60, 40], 0xffc533]],
+    'lf-drum': [['paint', [100, 14, 70], [0, 7, 0], 0x5b3626], ['paint', [90, 90, 50], [0, 60, 0], 0xe23b3b], ['paint', [100, 14, 70], [0, 115, 0], 0x5b3626]],
+    'lf-tree-a': [['paint', [24, 90, 24], [0, 45, 0], 0x5b3626], ['paint', [110, 100, 110], [0, 140, 0], 0x4fae5a]],
+    'lf-tree-b': [['paint', [20, 80, 20], [0, 40, 0], 0x5b3626], ['paint', [100, 90, 100], [0, 125, 0], 0xff6fa3]],
+    'lf-bush': [['paint', [90, 60, 90], [0, 30, 0], 0x4fae5a], ['glow', [10, 10, 10], [10, 62, 10], 0xffc533]],
+    'lf-lamp': [['paint', [8, 80, 8], [0, 40, 0], 0xa8683a], ['glow', [26, 30, 26], [0, 90, 0], 0xe23b3b]],
+    'lf-wall': [['paint', [120, 40, 20], [0, 20, 0], 0xfff2d0], ['paint', [120, 10, 28], [0, 45, 0], 0x1f3a7a]],
+    'lf-hill': [['paint', [700, 280, 500], [0, 140, 0], 0x2f62c9], ['glow', [20, 20, 4], [-120, 120, 250], 0xffc533], ['glow', [20, 20, 4], [100, 160, 240], 0xffc533]],
     // 整圈卡通風新增的零件（介面見 neon-common.md）
     'nm-steamer': [['paint', [200, 300, 200], [0, 150, 0], 0xffd21f], ['paint', [140, 100, 140], [0, 350, 0], 0xff3fa4], ['glow', [210, 12, 210], [0, 100, 0], 0x25dcff]],
     'nm-gacha': [['paint', [190, 240, 190], [0, 120, 0], 0xff3fa4], ['glow', [170, 170, 170], [0, 355, 0], 0x25dcff], ['paint', [60, 30, 60], [0, 440, 0], 0xffd21f]],
@@ -233,7 +256,7 @@ await page.waitForFunction(() => window.done, null, { timeout: 300_000 });
 
 for (const p of points) {
   const stats = await page.evaluate((pt) => window.__ride(pt), p);
-  await page.screenshot({ path: nameOf(p), type: nameOf(p).endsWith('.png') ? 'png' : 'jpeg', ...(nameOf(p).endsWith('.png') ? {} : { quality: 90 }) });
+  await page.screenshot({ timeout: 180_000, path: nameOf(p), type: nameOf(p).endsWith('.png') ? 'png' : 'jpeg', ...(nameOf(p).endsWith('.png') ? {} : { quality: 90 }) });
   console.log(`${id} ${quality} 取樣點 ${p} → ${nameOf(p)}　三角形 ${stats.triangles}　繪圖呼叫 ${stats.calls}`);
   if (stats.hit) console.log(`  --pick 打到：${stats.hit}`);
   if (stats.names) console.log(Object.entries(stats.names).sort((a, b) => b[1][1] - a[1][1]).slice(0, 40).map(([k, [c, t]]) => `${k}×${c}(${Math.round(t / 1000)}k)`).join('　'));

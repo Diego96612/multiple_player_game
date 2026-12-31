@@ -2,7 +2,7 @@
 // 繪圖呼叫共 4 個：煙與碎屑、發光粒子、光帶、底盤燈；數量依畫質限制，50 台車也不會拖垮手機
 import { createPool } from './particles.js';
 import { createSmoke } from './smoke.js';
-import { BAY_LOOK, FOREST_LOOK, MINE_LOOK } from './looks.js';
+import { BAY_LOOK, FOREST_LOOK, LANTERN_LOOK, MINE_LOOK } from './looks.js';
 
 /** 粒子總數上限（煙佔 55%，其餘是火花與發光粒子） */
 export const LIMITS = { high: 3000, mid: 1600, low: 400 };
@@ -28,6 +28,8 @@ const GROUND = {
   sparkle: { dust: 0xfff0c8, chunks: [0xffe66b, 0xff8ac0, 0xcfe8ff], wet: false, rate: 0.35 },
   // 礦車遊樂園：淡沙色的小圓團，量少，沒有碎屑
   sand: { dust: 0xf2d9a0, chunks: [0xffe8b8, 0xffd98a], wet: false, rate: 0.3 },
+  // 天燈山城的元宵燈會：淡金色的小圓團，量少，沒有碎屑
+  gold: { dust: 0xffe3a0, chunks: [0xfff2d0, 0xffd98a], wet: false, rate: 0.3 },
   trees: { dust: 0x8f7a52, chunks: [0x4f8f3a, 0x78b04a, 0xc98a3a, 0x6b4a2a], blade: true },
   neon: { dust: 0x8e96c0, chunks: [0x6a6f86, 0x8a8fa8], glints: [0x25dcff, 0xff3fa4] },
   lantern: { dust: 0xa8895f, chunks: [0x8a6a45, 0xb09068, 0x6d5535] },
@@ -102,7 +104,7 @@ function glowTexture(THREE) {
 export function createKartFx(THREE, { quality, deco, players, sun, sunColor = 0xffffff, ambient = 0xbfd8ff, sunPower = 3, ambientPower = 2.7, groundAt = null }) {
   const total = LIMITS[quality];
   const segments = TRAIL[quality];
-  const ground = deco === 'water' && BAY_LOOK.toon ? GROUND.bubbles : deco === 'trees' && FOREST_LOOK.toon ? GROUND.sparkle : deco === 'valley' && MINE_LOOK.toon ? GROUND.sand : GROUND[deco] ?? GROUND.trees;
+  const ground = deco === 'water' && BAY_LOOK.toon ? GROUND.bubbles : deco === 'trees' && FOREST_LOOK.toon ? GROUND.sparkle : deco === 'valley' && MINE_LOOK.toon ? GROUND.sand : deco === 'lantern' && LANTERN_LOOK.toon ? GROUND.gold : GROUND[deco] ?? GROUND.trees;
   // 車越多，每台分到的粒子越少
   const share = Math.min(1, (quality === 'low' ? 5 : 10) / Math.max(1, players.length));
   const group = new THREE.Group();

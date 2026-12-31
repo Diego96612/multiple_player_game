@@ -20,7 +20,7 @@ import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture }
 
 /** 跨在路上的大門，車子從底下穿過去 */
 export function buildGates(ctx) {
-  if (ctx.pirateOn || ctx.fairyOn || ctx.mineOn) return; // 海盜港、蘑菇精靈村、礦車遊樂園的大門換成船舵拱門、蘑菇拱門、礦坑拱門（pirate-bay.js、fairy-forest.js、mine-valley.js）
+  if (ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn) return; // 海盜港、蘑菇精靈村、礦車遊樂園的大門換成船舵拱門、蘑菇拱門、礦坑拱門（pirate-bay.js、fairy-forest.js、mine-valley.js）
   const { THREE, track, q } = ctx;
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
@@ -720,7 +720,7 @@ export function buildFestoons(ctx) {
   const { THREE, track } = ctx;
   const deco = track.theme.deco;
   if (deco === 'lantern' || deco === 'valley') return; // 山城已經有燈籠串，峽谷保持荒野的樣子
-  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn) return; // 整圈卡通風（neon-town.js、pirate-bay.js、fairy-forest.js）不掛旗
+  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.lanternOn) return; // 整圈卡通風（neon-town.js、pirate-bay.js、fairy-forest.js）不掛旗
   const { pts, n } = track;
   const w = trackInfo(track).half + 50;
   const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];

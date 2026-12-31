@@ -10,6 +10,10 @@ import { TEXTURE_SET } from '../../tools/textures/recipe.js';
 import { TRACKS } from '../../public/games/kart/tracks.js';
 import { createKartScene } from '../../public/games/kart/scene3d.js';
 import { QUALITY } from '../../public/games/kart/looks.js';
+import { useKitSource } from '../../public/games/kart/night-market.js';
+
+// 場景模型（元宵燈會、礦車遊樂園）載不到時維持原本的樣子，這個檔案驗的是舊場景
+useKitSource(() => null);
 
 /** 一棟一棟的建築（每棟精緻版 24,000 面以內，-low 版 500～900 面） */
 const BUILDINGS = ['mine-portal', 'tipple', 'headframe', 'camp-tent', 'camp-gear', 'footbridge-tower'];

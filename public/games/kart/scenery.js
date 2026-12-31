@@ -6,7 +6,7 @@ import * as model from './models.js';
 import { object, place } from './kit.js';
 import { fenceKit, gantryKit, grandstandKit, signFrameKit, spectator, tyreKit } from './structures.js';
 import { CHEER, FONT, animate, fadeNear, instances, pick, ribbon, signTexture, wordTexture } from './parts.js';
-import { MOOD, QUALITY, useFairyForest, useMineValley, useNeonTown, usePirateBay } from './looks.js';
+import { MOOD, QUALITY, useFairyForest, useLanternFestival, useMineValley, useNeonTown, usePirateBay } from './looks.js';
 import { environmentMap, material } from './materials.js';
 import { buildSky } from './sky.js';
 import { buildTerrain, buildWater } from './ground.js';
@@ -21,6 +21,7 @@ import { townGround, townSurfaceHook } from './neon-town.js';
 import { pirateGround, pirateReady, pirateSurfaceHook } from './pirate-bay.js';
 import { FAIRY_WATER, fairyGround, fairyReady, fairySurfaceHook } from './fairy-forest.js';
 import { MINE_WATER, mineGround, mineReady, mineSurfaceHook, placeMineFlats } from './mine-valley.js';
+import { FESTIVAL_WATER, festivalGround, festivalReady, festivalSurfaceHook, placeFestivalFlats } from './lantern-festival.js';
 import { buildBay, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 import { buildValley } from './valley.js';
 
@@ -55,28 +56,28 @@ function buildTrackside(ctx) {
   // 起終點龍門架：鋼桁架，橫幅貼在梁的兩面
   const s = pts[0];
   const span = track.width + 74;
-  const solidGantry = fine && !ctx.mineOn ? sceneryKit(THREE, `gantry-${deco}`) : null;
-  const arch = object(ctx, solidGantry || gantryKit(THREE, span, ctx.mineOn ? 'mine' : ctx.fairyOn ? 'fairy' : ctx.pirateOn ? 'pirate' : deco, fine), 'gantry', { fade: true });
+  const solidGantry = fine && !ctx.mineOn && !ctx.lanternOn ? sceneryKit(THREE, `gantry-${deco}`) : null;
+  const arch = object(ctx, solidGantry || gantryKit(THREE, span, ctx.lanternOn ? 'festival' : ctx.mineOn ? 'mine' : ctx.fairyOn ? 'fairy' : ctx.pirateOn ? 'pirate' : deco, fine), 'gantry', { fade: true });
   // Blender 版龍門架已含橫幅與字，退回程式版時才畫布橫幅
   if (!solidGantry) {
     const banner = signTexture(THREE, 1024, 112, (c2, w, h) => {
-      c2.fillStyle = ctx.mineOn ? '#20386e' : ctx.fairyOn ? '#3a2470' : ctx.pirateOn ? '#123a7a' : ctx.townOn ? '#2a1458' : neon ? '#130a2a' : '#c9302a';
+      c2.fillStyle = ctx.lanternOn ? '#a82436' : ctx.mineOn ? '#20386e' : ctx.fairyOn ? '#3a2470' : ctx.pirateOn ? '#123a7a' : ctx.townOn ? '#2a1458' : neon ? '#130a2a' : '#c9302a';
       c2.fillRect(0, 0, w, h);
       for (let x = 0; x < 9; x++) {
         for (let y = 0; y < 4; y++) {
           for (const base of [0, w - 9 * 28]) {
-            c2.fillStyle = (x + y) % 2 ? (ctx.mineOn ? '#27b4e8' : ctx.fairyOn ? '#8a5cf0' : ctx.pirateOn ? '#1e8fe0' : ctx.townOn ? '#4a22a0' : '#111') : '#fff';
+            c2.fillStyle = (x + y) % 2 ? (ctx.lanternOn ? '#ffc533' : ctx.mineOn ? '#27b4e8' : ctx.fairyOn ? '#8a5cf0' : ctx.pirateOn ? '#1e8fe0' : ctx.townOn ? '#4a22a0' : '#111') : '#fff';
             c2.fillRect(base + x * 28, y * 28, 28, 28);
           }
         }
       }
-      c2.fillStyle = ctx.mineOn ? '#ffcf2e' : ctx.fairyOn ? '#ffe66b' : ctx.pirateOn ? '#ffd23a' : ctx.townOn ? '#25dcff' : neon ? '#4df4ff' : '#fff';
+      c2.fillStyle = ctx.lanternOn ? '#fff2d0' : ctx.mineOn ? '#ffcf2e' : ctx.fairyOn ? '#ffe66b' : ctx.pirateOn ? '#ffd23a' : ctx.townOn ? '#25dcff' : neon ? '#4df4ff' : '#fff';
       c2.font = `900 78px ${FONT}`;
       c2.textAlign = 'center';
       c2.textBaseline = 'middle';
       c2.fillText(bannerText(track.name), w / 2, h / 2 + 4, w - 9 * 56 - 30);
     });
-    const signMat = fadeNear(neon || ctx.pirateOn || ctx.fairyOn || ctx.mineOn ? new THREE.MeshBasicMaterial({ map: banner, color: 0xffffff, toneMapped: false, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.35 }));
+    const signMat = fadeNear(neon || ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn ? new THREE.MeshBasicMaterial({ map: banner, color: 0xffffff, toneMapped: false, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: 0.35 }));
     for (const dir of [-1, 1]) {
       const face = new THREE.Mesh(new THREE.PlaneGeometry(span - 12, 11), signMat);
       face.position.set(dir * 4.3, 110, 0);
@@ -89,7 +90,7 @@ function buildTrackside(ctx) {
   arch.position.set(s.x, s.z, s.y);
   arch.rotation.y = -s.angle;
   // 整圈卡通風（neon-town.js）：看台與觀眾、箭頭牌、輪胎牆、廣告看板都不放（路邊的大箭頭與招牌由模型零件負責）
-  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.mineOn) {
+  if (ctx.townOn || ctx.pirateOn || ctx.fairyOn || ctx.mineOn || ctx.lanternOn) {
     ctx.put = put;
     return;
   }
@@ -307,37 +308,43 @@ export function buildScenery(THREE, track, quality = 'high') {
   // 礦車遊樂園（mine-valley.js）：模型齊了才換天色、地形與整張地圖，不然維持原本的裂谷
   const mine = deco === 'valley' && mineReady(THREE, track, q.crowd === 1);
   if (deco === 'valley') useMineValley(mine);
+  // 元宵燈會（lantern-festival.js）：模型齊了才換天色、地形與整張地圖，不然維持原本的天燈山城
+  const fest = deco === 'lantern' && festivalReady(THREE, track, q.crowd === 1);
+  if (deco === 'lantern') useLanternFestival(fest);
   const mood = MOOD[deco] ?? MOOD.water;
   const clock = { value: 0 };
   const sun = new THREE.Vector3(...mood.sun).normalize();
   const group = new THREE.Group();
   group.name = 'scenery';
   const tick = [];
-  const ctx = { THREE, track, q, neon, town, townOn: town, pirateOn: pirate, fairyOn: fairy, mineOn: mine, mood, clock, group, tick, lanternGeo: model.lantern(THREE, q.crowd === 1) };
+  const ctx = { THREE, track, q, neon, town, townOn: town, pirateOn: pirate, fairyOn: fairy, mineOn: mine, lanternOn: fest, mood, clock, group, tick, lanternGeo: model.lantern(THREE, q.crowd === 1) };
   ctx.solid = material(ctx, 'smooth');
   // 大門、起點橫幅、摩天輪的材質吸附到夜市的調色盤（kit.js 的 surface 會呼叫）
   if (town) ctx.surfaceHook = townSurfaceHook(ctx);
   if (pirate) ctx.surfaceHook = pirateSurfaceHook(ctx);
   if (fairy) ctx.surfaceHook = fairySurfaceHook(ctx);
   if (mine) ctx.surfaceHook = mineSurfaceHook(ctx);
+  if (fest) ctx.surfaceHook = festivalSurfaceHook(ctx);
   // 路旁大物件腳下先整平（要在建地形之前登記），大招牌、摩天輪、車站才不會懸空或埋進坡裡
   if (mine) placeMineFlats(track);
+  if (fest) placeFestivalFlats(track);
 
-  const sky = buildSky(THREE, mood, tex.cloudNoise(THREE, q.small), clock, sun, { toon: fairy ? 'dusk' : pirate || mine ? 'day' : town });
+  const sky = buildSky(THREE, mood, tex.cloudNoise(THREE, q.small), clock, sun, { toon: fest ? 'festival' : fairy ? 'dusk' : pirate || mine ? 'day' : town });
   const { mesh: terrain, depth } = buildTerrain(THREE, track, q);
   if (town) townGround(THREE, terrain, q, track);
   if (pirate) pirateGround(THREE, terrain, depth, q);
   if (fairy) fairyGround(THREE, terrain, depth, q);
   if (mine) mineGround(THREE, terrain, depth, q, track);
+  if (fest) festivalGround(THREE, terrain, depth, q, track);
   group.add(terrain);
   buildRoad(ctx);
-  if (!neon) group.add(buildWater(THREE, track, terrain, depth, mood, q, clock, sun, fairy ? FAIRY_WATER : mine ? MINE_WATER : pirate));
+  if (!neon) group.add(buildWater(THREE, track, terrain, depth, mood, q, clock, sun, fairy ? FAIRY_WATER : mine ? MINE_WATER : fest ? FESTIVAL_WATER : pirate));
 
   buildTrackside(ctx);
   buildGates(ctx);
   buildFestoons(ctx);
   buildFoliage(ctx);
-  ({ water: buildBay, trees: buildForest, neon: buildCity, lantern: buildLantern, valley: buildValley })[deco](ctx);
+  if (!fest) ({ water: buildBay, trees: buildForest, neon: buildCity, lantern: buildLantern, valley: buildValley })[deco](ctx);
 
   const hemi = new THREE.HemisphereLight(mood.skyLight, mood.groundLight, mood.ambient);
   const sunLight = new THREE.DirectionalLight(mood.sunColor, mood.sunPower);

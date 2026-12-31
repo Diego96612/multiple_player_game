@@ -161,3 +161,26 @@ export function useMineValley(on) {
   MOOD_END.valley = pick.end;
   MINE_LOOK.toon = on;
 }
+
+/**
+ * 天燈山城「元宵燈會」（lantern-festival.js）用的天色與光線：夜晚但要亮，天空由深藍、靛青到地平線的暖橘紫，一輪大圓月，光偏暖、明亮飽和，沒有霧與光束；
+ * 只有模型齊了（festivalReady）才換上，其他時候維持上面原本的黃昏山城。作法和 usePirateBay 一樣，由 scenery.js 在蓋場景前呼叫。
+ * moon 只給天空畫月亮（從坡頂往下衝時，大圓月在前方偏左的天上），平行光（sun）從側後方照，建築的正面才不會背光。
+ * LANTERN_LOOK.toon 讓 kart-fx.js 知道要用淡金色小圓團，也讓 terrain.js 知道要把山坡換成圓潤的大色塊（只有天燈山城會看這個旗標）。
+ */
+const LANTERN_REAL = { mood: MOOD.lantern, end: MOOD_END.lantern };
+const LANTERN_TOON = {
+  mood: {
+    zenith: 0x0b1850, horizon: 0xffa24a, fog: [3400, 11000], sun: [0.5, 0.7, 0.5], moon: [-0.7, 0.38, 0.6], sunColor: 0xffd9a8, sunPower: 1.9,
+    skyLight: 0xffdcc0, groundLight: 0xd89070, ambient: 1.4, clouds: [0.5, 0.75], exposure: 1.0, night: 0.3,
+    rays: 0, shade: 0.1, bloom: 3.0,
+  },
+  end: { zenith: 0x0e1c5c, horizon: 0xffa84e, sun: [0.55, 0.65, 0.45], moon: [-0.66, 0.42, 0.62], sunColor: 0xffd9a8, sunPower: 1.9, skyLight: 0xffdcc0, groundLight: 0xd89070, ambient: 1.4, exposure: 1.0, rays: 0, bloom: 3.0 },
+};
+export const LANTERN_LOOK = { toon: false };
+export function useLanternFestival(on) {
+  const pick = on ? LANTERN_TOON : LANTERN_REAL;
+  MOOD.lantern = pick.mood;
+  MOOD_END.lantern = pick.end;
+  LANTERN_LOOK.toon = on;
+}
