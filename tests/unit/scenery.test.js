@@ -107,6 +107,41 @@ test('路面朝上，而且沒有東西蓋在路面上', () => {
   }
 });
 
+// 路寬加倍之後再檢查一次：場景裡所有路旁的東西（只扣掉路面、護欄、橋、隧道、跨路大門這些本來就在路上的設施）
+// 中心都不在路面上；和路面不同高度的（橋墩、高架上層、隧道頂上的山）不算
+test('路旁的東西（房子、樹、看板、岩石、造景）中心都不在路面上', () => {
+  const allow = /^(sky|terrain|water|asphalt|road|undersea|barrier|barrier-posts|bridge.*|suspension|seawall|tunnel.*|portal.*|gantry|gate.*|pads|jump|chevrons|piers|rail|rails|trestle|fx-.*|magnet-pull|gull|balloon|liner|dolphin|fish|coral|eagles|sky-lanterns|lanterns|temple-lanterns|festoons|festoon-lights|street-lanterns|pools|fallen-petals|grass|wildflowers|ferns|stalactites|ore-glow|light-shafts|roof-cracks|light-pools|streets|sidewalks|lawn|medians|hedges|metro.*|traffic|signals|pedestrians|nm-.*|\?)$/;
+  const m = new THREE.Matrix4();
+  for (const track of TRACKS) {
+    const world = worldOf(track);
+    world.scene.updateMatrixWorld(true);
+    const half = track.width / 2;
+    const bad = new Map();
+    world.scene.traverse((o) => {
+      if (!(o.isMesh || o.isInstancedMesh) || !o.geometry) return;
+      const name = o.name || o.parent?.name || '?';
+      if (allow.test(name) || allow.test(o.parent?.name ?? '')) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const gb = o.geometry.boundingBox;
+      if (!Number.isFinite(gb.min.x)) return;
+      const box = new THREE.Box3();
+      for (let i = 0; i < (o.isInstancedMesh ? o.count : 1); i++) {
+        if (o.isInstancedMesh) {
+          o.getMatrixAt(i, m);
+          m.premultiply(o.matrixWorld);
+        } else m.copy(o.matrixWorld);
+        box.copy(gb).applyMatrix4(m);
+        if (box.max.x - box.min.x > 700 || box.max.z - box.min.z > 700) continue; // 整片的網格不算
+        // 用物件自己的原點（立在地上的位置），不用外框中心：路燈的橫臂會伸過護欄
+        const [cx, cz] = o.isInstancedMesh ? [m.elements[12], m.elements[14]] : [(box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2];
+        const onRoad = track.pts.some((p, k) => k % 2 === 0 && box.min.y <= p.z + 140 && box.max.y >= p.z - 2 && Math.hypot(cx - p.x, cz - p.y) < half - 2);
+        if (onRoad) bad.set(name, (bad.get(name) ?? 0) + 1);
+      }
+    });
+    assert.deepEqual([...bad], [], `${track.id} 有東西的中心在路面上`);
+  }
+});
+
 test('路燈、燈籠柱、輪胎牆和房子都在護欄外面', () => {
   const m = new THREE.Matrix4();
   for (const track of TRACKS) {

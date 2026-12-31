@@ -593,7 +593,9 @@ export function buildCity(ctx) {
     const p = pts[i];
     const x = p.x + p.nx * side * (half + 33);
     const y = p.y + p.ny * side * (half + 33);
-    if (p.tunnel || inMarket(i) || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
+    // 高架的燈如果正好立在下層路面上方（立體交叉處），路加寬後會落在下層的路肩範圍，這種位置不放
+    const overOther = pts.some((q, j) => j % 2 === 0 && Math.abs(q.z - p.z) > 20 && Math.hypot(q.x - x, q.y - y) < half + 31);
+    if (p.tunnel || inMarket(i) || overOther || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
     const reach = p.bridge ? half + 5 : half + 33;
     // 高架上的燈一盞冷白、一盞暖黃交錯，光池才不會整條橋同一種慘白
     all.push({ x: p.x + p.nx * side * reach, z: p.y + p.ny * side * reach, y: p.z, rot: Math.atan2(p.ny * side, -p.nx * side), color: k % 4 < 2 ? 0xcfdcff : 0xffc07a });

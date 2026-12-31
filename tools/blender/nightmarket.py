@@ -10,7 +10,8 @@
 燈泡、珍珠這種小圓球直接產生經緯球（法線解析算出）。招牌字照 strokes.py 的筆畫做成胖胖的立體字，不用字型。
 
 座標和遊戲一樣（y 向上），單位是世界單位（車長約 45、路寬 240），正面朝 +z、x 是寬，原點在底部中央；例外：
-- nm-sign：原點在路面中央、高度 0；牌面下緣 y=100，來車看到 +z 面；柱子內側離中央 151（路半寬 120 加護欄），柱子往下到 y=-40
+- nm-sign：原點在路面中央、高度 0；跑道加寬一倍（路寬 480）後整塊等比放大 1.6 倍：牌面下緣 y=160，來車看到 +z 面；
+  柱子內側離中央 310（路半寬 240 加護欄，內側淨寬 620），柱子往下到 y=-40
 - nm-goldfish：原點在身體中心，頭朝 +x
 - nm-arrow：立在牆上，箭頭指向 +x，原點在中心，厚度沿 z（背面 z=-6 貼牆）
 
@@ -30,8 +31,8 @@
 - nm-tv 電視機大樓（三台圓角老電視疊起來，發光螢幕是波浪、圓點、笑臉，兔耳天線）｜寬 240、高約 366｜6,000／700
 - nm-shop-a 帳篷小店（桃紅屋身、青黃條紋圓帳篷頂、條紋雨棚、發光大圓窗）｜寬約 134、高約 152｜4,000／500
 - nm-shop-b 外帶小店（黃色屋身、桃紅平屋頂、沒有字的愛心圓招牌、外帶圓窗）｜寬 132、高約 172｜4,000／500
-- nm-arch 發光拱門：原點在路面中央高度 0，內側半寬 150（光管內緣），半圓頂內高 172，腳往下到 y=-30；
-  兩面寬光帶與內緣光管是白色 glow（遊戲端可以用 instanceColor 染色）｜寬 430、沿 z 厚 34（腳墩）、拱身 20～26｜3,000／500
+- nm-arch 發光拱門：原點在路面中央高度 0，內側半寬 300（光管內緣），半圓頂內高 322，腳往下到 y=-30；
+  兩面寬光帶與內緣光管是白色 glow（遊戲端可以用 instanceColor 染色）｜寬 836、沿 z 厚 48（腳墩）、拱身 28～38｜3,000／500
 - nm-lamp 圓球路燈｜高 85｜800／200
 - nm-sky-a／b／c 遠景大樓剪影（平頂圓角的階梯塔，幾條粗光邊與少少的大圓窗）｜高 450／650／850｜400，-low 就是同一個
 名稱加 -low 的是手機版：外形、顏色、位置一樣，減面減得多，燈泡與珍珠少一點、段數少，沒有眼睛高光這類小東西。
@@ -548,13 +549,16 @@ def bake(reach, blur_r=10.0):
 
 
 # ================= nm-sign 跨路大招牌 =================
+# 下面的數字是放大前的；建好之後整塊乘上 SIGN_SCALE（等比放大，字和框不會變形）
+SIGN_SCALE = 1.6
 SIGN = {
-    "post_x": 165.0,  # 柱子中心；柱子底半徑 14，內側離中央 151
+    "post_x": 208.0,  # 柱子中心；柱子底半徑 14，放大後中心 332.8、內側離中央 310.4
     "post_r": (14.0, 12.5),
-    "bottom": 100.0,  # 牌面下緣
-    "hw": 150.0,  # 牌子半寬（寬 300）
-    "hh": 50.0,  # 牌子半高（高 100）
+    "bottom": 100.0,  # 牌面下緣（放大後 160）
+    "hw": 150.0,  # 牌子半寬（放大後寬 480）
+    "hh": 50.0,  # 牌子半高（放大後高 160）
     "ring": 12.0,  # 黃框寬
+    "foot": -24.3,  # 柱子中線下端；圓頭再往下一點，放大後最低點約 y=-41.7（和放大前一樣）
 }
 SIGN_TEXT = "巨人夜市"
 # 招牌上的大胖字筆畫很粗，strokes.py 原本的「夜」「市」點和橫、夕和亻靠太近會黏成一團：
@@ -648,7 +652,7 @@ def sign():
         rb, rt = S["post_r"]
         top = yc + hh + 16
         parts = [
-            cone((x, -40, 0), (x, top, 0), rb, rt),
+            cone((x, S["foot"], 0), (x, top, 0), rb, rt),
             (torus((x, top + 1, 0), rt - 1, 4.5), 5.0),
         ]
         for dy in (-24, 24):
@@ -659,7 +663,9 @@ def sign():
             for g, k in parts[1:]:
                 d = smin(d, g(P), k)
             return d
-        field(post, (x - 22, -42, -20), (x + 22, top + 8, 20), 1.2, Q(2000, 150), ("paint", PINK))
+        # 範圍要包到牌子邊緣，兩支短臂才會一路接到黃框（柱子在路外很遠的地方）
+        xa, xb = sorted((x + sx * 22, sx * (hw - 12)))
+        field(post, (xa, S["foot"] - 2, -20), (xb, top + 8, 20), 1.2, Q(2000, 150), ("paint", PINK))
         ball("glow", YELLOW, (x, top + 12, 0), 14.0, Q(18, 8), Q(10, 5))
 
 
@@ -1523,7 +1529,7 @@ def shop_b():
 
 
 # ---------- nm-arch 發光拱門 ----------
-ARCH = {"inner": 150.0, "yc": 22.0, "band": 46.0, "half_z": 10.0, "foot": -30.0}
+ARCH = {"inner": 300.0, "yc": 22.0, "band": 64.0, "half_z": 14.0, "foot": -30.0}  # 跑道加寬一倍：內側半寬 300，粗細約 1.4 倍
 
 
 def rrect_profile(cu, cv, hu, hv, rr, k):
@@ -1545,7 +1551,7 @@ def arch_rm():
     return ARCH["inner"] + ARCH_TUBE + ARCH["band"] / 2
 
 
-ARCH_TUBE = 4.5
+ARCH_TUBE = 6.3
 
 
 def arch_path(n_arc, leg, y_start=None):
@@ -1585,21 +1591,21 @@ def sweep(key, color, path, prof):
 def arch():
     A = ARCH
     rm = arch_rm()
-    path = arch_path(Q(24, 10), Q(2, 1))
-    lit = arch_path(Q(24, 10), 1, A["foot"] + 50)  # 光條從腳墩裡面開始，底下不會露出來
+    path = arch_path(Q(32, 12), Q(2, 1))
+    lit = arch_path(Q(32, 12), 1, A["foot"] + 70)  # 光條從腳墩裡面開始，底下不會露出來
     bh = A["band"] / 2
     # 深紫的拱身：圓角方形斷面
-    sweep("paint", VIOLET, path, rrect_profile(0, 0, bh, A["half_z"], 7.0, Q(3, 1)))
+    sweep("paint", VIOLET, path, rrect_profile(0, 0, bh, A["half_z"], 10.0, Q(3, 1)))
     # 粗光條（白色發光，遊戲端可以用 instanceColor 染色）：兩面各一條寬光帶，內緣再一條粗光管照亮隧道
     for sz in (-1, 1):
-        prof = rrect_profile(0, sz * (A["half_z"] + 0.5), 13.0, 3.6, 3.4, Q(1, 0))
+        prof = rrect_profile(0, sz * (A["half_z"] + 0.7), 18.0, 5.0, 4.7, Q(1, 0))
         sweep("glow", WHITE, lit, prof if sz > 0 else prof[::-1])
     if not LOW:
-        sweep("glow", WHITE, lit, circle_profile(-bh + 8.5 - ARCH_TUBE, 0, 8.5, 10))
+        sweep("glow", WHITE, lit, circle_profile(-bh + 12.0 - ARCH_TUBE, 0, 12.0, 10))
     # 腳下兩塊桃紅大腳墩（內側面也在內側半寬之外，不擋路）
-    fx = A["inner"] + 42
-    feet = union([rbox((sx * fx, A["foot"] + 36, 0), (42, 38, 17), 13.0) for sx in (-1, 1)])
-    field(feet, (-fx - 46, A["foot"] - 2, -20), (fx + 46, A["foot"] + 78, 20), 1.2, Q(500, 60), ("paint", PINK))
+    fx = A["inner"] + 59
+    feet = union([rbox((sx * fx, A["foot"] + 52, 0), (59, 54, 24), 18.0) for sx in (-1, 1)])
+    field(feet, (-fx - 64, A["foot"] - 2, -28), (fx + 64, A["foot"] + 110, 28), 1.6, Q(500, 60), ("paint", PINK))
 
 
 # ---------- nm-lamp 胖胖的圓球路燈 ----------
@@ -1760,7 +1766,7 @@ def cull_hidden():
 
 # 遠景大樓剪影只有一個版本：-low 就是同一個
 SAME_LOW = ("nm-sky-a", "nm-sky-b", "nm-sky-c")
-REACH = {"nm-sign": 16.0, "nm-arrow": 5.0, "nm-steamer": 18.0, "nm-gacha": 18.0, "nm-tv": 18.0, "nm-arch": 10.0, "nm-lamp": 6.0, "nm-sky-a": 30.0, "nm-sky-b": 30.0, "nm-sky-c": 30.0}
+REACH = {"nm-sign": 16.0 * SIGN_SCALE, "nm-arrow": 5.0, "nm-steamer": 18.0, "nm-gacha": 18.0, "nm-tv": 18.0, "nm-arch": 10.0, "nm-lamp": 6.0, "nm-sky-a": 30.0, "nm-sky-b": 30.0, "nm-sky-c": 30.0}
 
 
 def main():
@@ -1782,6 +1788,8 @@ def main():
                 if base in SAME_LOW:
                     LOW = False
                 build()
+                if base == "nm-sign":  # 跨路大招牌整塊等比放大（跑道加寬一倍）
+                    PARTS[:] = [(k, col, Vs * SIGN_SCALE, Ns, Fs) for k, col, Vs, Ns, Fs in PARTS]
                 if base not in OLD:
                     cull_hidden()
                 data = bake(REACH.get(base, 12.0))

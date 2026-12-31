@@ -305,12 +305,12 @@ function standSpot(track) {
 
 const LANDMARKS = {
   water: [{ type: 'lighthouse', x: 3120, y: 1440, r: 34, angle: 0 }, { type: 'palace', x: 5180, y: 1220, r: 96, angle: -0.5 }],
-  // 森林的四棟大建築離路中心約 253～267（路緣外約 140；要放在急彎外側輪胎牆之外）（路寬 220），正面朝向由 sites.js 的 oncoming() 算出（往來車方向轉 35 度），
+  // 森林的四棟大建築離路中心約 330～400（路緣外約 110～180；要放在急彎外側輪胎牆之外）（路寬 440，路寬加倍後整批往外搬），正面朝向由 sites.js 的 oncoming() 算出（往來車方向轉 35 度），
   // 彼此沿賽道至少差一圈的 15%；第二棟（掛「森林小屋」字牌）放在最容易看到的位置；位置挑在彎道外側、來車正前方看得到、地勢平的地方（見 tests/unit/forest-cabins.test.js）
   trees: [
-    { type: 'greattree', x: 5546, y: 194, r: 64, angle: 0 },
-    { type: 'cabin', x: 3358, y: 2334, r: 84, angle: -0.6 }, { type: 'cabin', x: 5935, y: 3200, r: 84, angle: 0.4 },
-    { type: 'cabin', x: 434, y: 579, r: 84, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
+    { type: 'greattree', x: 5350, y: 750, r: 64, angle: 0 },
+    { type: 'cabin', x: 3430, y: 2390, r: 84, angle: -0.6 }, { type: 'cabin', x: 5990, y: 3270, r: 84, angle: 0.4 },
+    { type: 'cabin', x: 350, y: 550, r: 84, angle: 1.1 }, { type: 'tent', x: 1120, y: 2380, r: 30, angle: 0.9 },
     { type: 'tent', x: 1380, y: 2340, r: 30, angle: 2.1 }, { type: 'tent', x: 1240, y: 2620, r: 30, angle: 0.2 },
   ],
   neon: [{ type: 'wheel', x: 1320, y: 960, r: 110, angle: 0 }, { type: 'tower', x: 5120, y: 2160, r: 100, angle: 0 }, { type: 'opera', x: 1440, y: 2360, r: 150, angle: 0 }],

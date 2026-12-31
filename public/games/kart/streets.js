@@ -784,7 +784,8 @@ export function buildStreets(ctx, plan, extra) {
     if (plan.market && inMarketZone(track, x, z)) return true;
     if (outside(x, z) > FAR) return false;
     const t = trackDistance(track, x, z);
-    return pts[t.index].bridge && t.d < half + 24;
+    // 賽道旁的街道路緣（離路肩很近）擺不下高的東西：路加寬後路燈與行道樹會壓到賽道，一律不放
+    return (pts[t.index].bridge && t.d < half + 24) || t.d < half + 30;
   };
 
   group.add(Object.assign(new THREE.Mesh(asphaltGeometry(THREE, plan), asphaltMaterial(ctx)), { name: 'streets', receiveShadow: true }));

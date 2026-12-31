@@ -936,7 +936,7 @@ test('巨人的夜市：八個物件都有精細版與手機版，只用 paint�
   assert.ok(size <= 1024 * 1024, `nightmarket.bin ${size} 位元組，超過 1 MB`);
 });
 
-test('巨人的夜市：大小與原點照規格；招牌下緣在 100 以上、柱子在路面外；顏色只有六種（加遮蔽變暗）', async () => {
+test('巨人的夜市：大小與原點照規格；招牌下緣在 150 以上、柱子內側淨寬 620；顏色只有六種（加遮蔽變暗）', async () => {
   await loadSceneryModels();
   const box = (name) => {
     const b = new THREE.Box3();
@@ -962,14 +962,18 @@ test('巨人的夜市：大小與原點照規格；招牌下緣在 100 以上、
     const arrow = box(`nm-arrow${suffix}`);
     near(arrow.max.y - arrow.min.y, 90, 2, '箭頭高度');
     assert.ok(arrow.max.x > 40 && arrow.min.x < -40 && Math.abs(arrow.min.y + arrow.max.y) < 1, '箭頭指向 +x、原點在中心');
-    // 招牌：路中間 |x| < 150 沒有低於 99 的東西；柱子在 |x| >= 150 之外，往下到 y=-40
+    // 招牌（跑道加寬一倍，路寬 480）：柱子之間內側淨寬 620，|x| < 310 沒有低於 150 的東西；柱子往下到 y=-40
+    let postInner = Infinity;
     for (const g of Object.values(sceneryKit(THREE, `nm-sign${suffix}`).geometries())) {
       const p = g.attributes.position.array;
       for (let i = 0; i < p.length; i += 3) {
-        if (Math.abs(p[i]) < 150) assert.ok(p[i + 1] >= 99, `nm-sign${suffix} 有零件擋到路：(${p[i].toFixed(1)}, ${p[i + 1].toFixed(1)})`);
+        if (Math.abs(p[i]) < 310) assert.ok(p[i + 1] >= 150, `nm-sign${suffix} 有零件擋到路：(${p[i].toFixed(1)}, ${p[i + 1].toFixed(1)})`);
+        if (p[i + 1] < 100) postInner = Math.min(postInner, Math.abs(p[i]));
       }
     }
+    assert.ok(postInner >= 310 && postInner <= 316, `nm-sign${suffix} 柱子內側離中央 ${postInner.toFixed(1)}，應約 310`);
     const sign = box(`nm-sign${suffix}`);
+    near(sign.max.y, 387, 4, '招牌總高（等比放大 1.6 倍）');
     near(sign.min.y, -40, 2.5, '招牌柱子下端');
     // 箭頭本體是白色發光（遊戲端用 instanceColor 染色）
     const glow = sceneryKit(THREE, `nm-arrow${suffix}`).geometries().glow;
@@ -1000,7 +1004,7 @@ const NEON_REST = {
   // 名稱: [精細版上限, 手機版上限, 寬, 高]
   'nm-steamer': [6000, 700, 200, 375], 'nm-gacha': [6000, 700, 190, 435], 'nm-tv': [6000, 700, 240, 366],
   'nm-shop-a': [4000, 500, 130, 152], 'nm-shop-b': [4000, 500, 132, 172],
-  'nm-arch': [3000, 500, 466, 222], 'nm-lamp': [800, 200, 30, 85],
+  'nm-arch': [3000, 500, 836, 392], 'nm-lamp': [800, 200, 30, 85],
   'nm-sky-a': [400, 400, 176, 454], 'nm-sky-b': [400, 400, 224, 654], 'nm-sky-c': [400, 400, 168, 853],
 };
 const neonBox = (name) => {
@@ -1032,16 +1036,16 @@ test('霓虹高架其餘路段：十個零件都有精細版與 -low，只用 pa
       if (name !== 'nm-arch') assert.ok(Math.abs(b.min.y) <= 2.5, `${name}${suffix} 原點要在底部（${b.min.y.toFixed(1)}）`);
     }
   }
-  // 拱門：腳往下到 y=-30，沿 z 不厚；內側半寬 150、半圓頂內高至少 130，路面上方沒有東西擋路
+  // 拱門（跑道加寬一倍）：腳往下到 y=-30，沿 z 不厚；內側半寬 300、半圓頂內高至少 200，路面上方沒有東西擋路
   for (const suffix of ['', '-low']) {
     const b = neonBox(`nm-arch${suffix}`);
-    assert.ok(Math.abs(b.min.y + 30) <= 2.5 && b.max.z - b.min.z <= 36, `nm-arch${suffix} 腳底 ${b.min.y.toFixed(1)}、厚 ${(b.max.z - b.min.z).toFixed(1)}`);
+    assert.ok(Math.abs(b.min.y + 30) <= 2.5 && b.max.z - b.min.z <= 50, `nm-arch${suffix} 腳底 ${b.min.y.toFixed(1)}、厚 ${(b.max.z - b.min.z).toFixed(1)}`);
     for (const g of Object.values(sceneryKit(THREE, `nm-arch${suffix}`).geometries())) {
       const p = g.attributes.position.array;
       for (let i = 0; i < p.length; i += 3) {
         const x = p[i], y = p[i + 1];
         if (y < 0) continue;
-        assert.ok(Math.hypot(x, Math.max(y - 22, 0)) >= 149, `nm-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+        assert.ok(Math.hypot(x, Math.max(y - 22, 0)) >= 299, `nm-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
       }
     }
   }

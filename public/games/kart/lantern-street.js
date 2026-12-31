@@ -26,7 +26,7 @@ const RAIL_GATE = 2;     // 牌樓柱座前後各空出幾個取樣點，欄杆�
 const POST_STEP = 7.5;   // 木燈柱每隔幾個取樣點一根（原本整條路是 11）
 const POST_ARM = 12;     // 橫臂伸向路面的長度，燈籠串掛在臂端
 const POST_TOP = 139.6;  // 臂端鐵鉤離柱腳的高度
-const WALL_LINE = 211;   // 矮圍牆中心線離路中心
+const WALL_LINE = 95;    // 矮圍牆中心線離路緣（原本路寬 232 時離路中心 211）
 const WALL_LEN = 20;     // 一段圍牆的長度
 const WALL_SCALE = 1.25; // 圍牆跟著放大的房子加高（只放大高度，長度照空隙算）
 
@@ -175,6 +175,7 @@ function houses(track, out, lamps) {
 
 /** 矮圍牆：把同一側相鄰兩棟房子之間的空隙接起來（牌樓前後的空地不接），每四段開一個漏窗；地面有坡就跟著彎 */
 function walls(track, out) {
+  const wallLine = trackInfo(track).half + WALL_LINE;
   for (const side of [1, -1]) {
     const row = oldStreetHouses(track).filter((p) => p.side === side).sort((a, b) => a.u - b.u);
     for (let j = 0; j + 1 < row.length; j++) {
@@ -186,16 +187,16 @@ function walls(track, out) {
       for (let k = 0; k < count; k++) {
         const mid = from + len * (k + 0.5);
         const ground = (u) => {
-          const a = streetPoint(track, u, side, WALL_LINE - 3);
-          const b = streetPoint(track, u, side, WALL_LINE + 3);
+          const a = streetPoint(track, u, side, wallLine - 3);
+          const b = streetPoint(track, u, side, wallLine + 3);
           return Math.min(groundHeight(track, a.x, a.y), groundHeight(track, b.x, b.y));
         };
         const [g0, g1] = [ground(mid - len / 2), ground(mid + len / 2)];
-        const c = streetPoint(track, mid, side, WALL_LINE);
+        const c = streetPoint(track, mid, side, wallLine);
         const map = (x, y, z) => {
           const t = x / WALL_LEN; // -0.5～0.5
           const u = mid - side * t * len;
-          const q = streetPoint(track, u, side, WALL_LINE - z);
+          const q = streetPoint(track, u, side, wallLine - z);
           return [q.x, lerp(g0, g1, 0.5 - side * t) + y * WALL_SCALE, q.y];
         };
         out.put((j + k) % 4 === 1 ? 'street-wallwin' : 'street-wall', map, faceRoad(c.nx, c.ny, side), WALL_TINTS[(j + k) % WALL_TINTS.length], (x, y, z) => [x, y * WALL_SCALE, z]);

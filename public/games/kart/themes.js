@@ -4,7 +4,7 @@ import { WATER_LEVEL, groundHeight, lerp, outside, rand, scatter, smooth, trackD
 import * as tex from './textures.js';
 import * as model from './models.js';
 import { Kit, object, place } from './kit.js';
-import { sceneryKit } from './scenery-models.js';
+import { MODEL_BUILT_WIDTH, sceneryKit } from './scenery-models.js';
 import { buildForestScape } from './forest-scape.js';
 import { CABIN_SCALE, facing, lodgeSites, millSites, nearestFew, oncoming, plots } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
@@ -24,11 +24,15 @@ export function buildGates(ctx) {
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
   const foot = half + 36;
+  const oldFoot = (MODEL_BUILT_WIDTH[deco] ?? 240) / 2 + 36;
   const model = q.crowd === 1 && sceneryKit(THREE, `gate-${deco}`);
+  // Blender 大門是照舊路寬做的：整座三軸等比放大 k 倍（程式貼上去的字、浮雕、燈籠都用舊的柱軸算，跟著一起放大）
+  const k = model ? foot / oldFoot : 1;
+  const fm = model ? oldFoot : foot;
   const kit = model || gateKit(THREE, deco, foot, q.crowd === 1);
   // 天燈牌樓：專用材質、金色浮雕貼片，遠處換省面版
   const far = model && deco === 'lantern' && sceneryKit(THREE, `gate-${deco}-far`);
-  if (model && deco === 'lantern') installGateLook(ctx, foot);
+  if (model && deco === 'lantern') installGateLook(ctx, fm);
   const lit = deco === 'neon' || deco === 'lantern';
   const text = GATE_TEXT[deco] ?? ['入口'];
   const style = {
@@ -57,10 +61,11 @@ export function buildGates(ctx) {
       lod.addLevel(low, GATE_FAR);
       gate.add(lod);
     }
-    const relief = model && deco === 'lantern' && reliefMesh(ctx, foot);
+    const relief = model && deco === 'lantern' && reliefMesh(ctx, fm);
     if (relief) gate.add(relief);
     gate.position.set(p.x, p.z, p.y);
     gate.rotation.y = -p.angle;
+    gate.scale.setScalar(k);
     const solid = textKit(`gatetext-${deco}-${at % text.length}`);
     if (solid) {
       // object() 會先加進場景群組，這裡改掛到大門底下，位置與大門同一個原點
@@ -68,7 +73,7 @@ export function buildGates(ctx) {
       ctx.group.remove(letters);
       gate.add(letters);
     } else {
-      const w = Math.min(foot * 2 - 16, 120);
+      const w = Math.min(fm * 2 - 16, 120);
       const h = 22;
       const map = wordTexture(THREE, 512, Math.round((512 * h) / w), text[at % text.length], style[at % style.length]);
       const mat = fadeNear(lit ? new THREE.MeshBasicMaterial({ map, toneMapped: false }) : new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 }));
@@ -82,7 +87,7 @@ export function buildGates(ctx) {
     if (deco === 'lantern') {
       // 梁下掛的燈籠：Blender 牌樓的額枋底在 96，掛鉤頂到梁底、流蘇最低離路面約 80，
       // 兩端讓開柱邊的雀替（垂花柱在 ±74，剛好在兩顆燈籠中間）；程式版的梁比較高，維持原樣
-      const end = model ? foot - 34 : foot - 14;
+      const end = model ? fm - 34 : fm - 14;
       const hang = Array.from({ length: 9 }, (_, i) => ({ x: 0, y: lerp(-end, end, i / 8), h: model ? 89.5 : 98, size: 0.8 }));
       gate.add(instances(THREE, clothLantern(THREE, q.crowd === 1), fadeNear(glowing(THREE)), hang, { shadow: false }));
     }

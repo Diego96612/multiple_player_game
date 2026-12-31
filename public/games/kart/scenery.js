@@ -13,7 +13,7 @@ import { buildTerrain, buildWater } from './ground.js';
 import { buildFoliage } from './foliage.js';
 import { buildRoad } from './road.js';
 import { buildCity } from './city.js';
-import { sceneryKit } from './scenery-models.js';
+import { MODEL_BUILT_WIDTH, sceneryKit } from './scenery-models.js';
 import { AD_TEXT, bannerText } from './sign-text.js';
 import { inOldStreet } from './lantern-scape.js';
 import { inNightMarket, neonTownReady, nightMarketReady } from './night-market.js';
@@ -81,6 +81,8 @@ function buildTrackside(ctx) {
       arch.add(face);
     }
   }
+  // Blender 龍門架照舊路寬做：整座等比放大到柱子落在新路緣外
+  if (solidGantry) arch.scale.setScalar(span / 2 / ((MODEL_BUILT_WIDTH[deco] ?? 240) / 2 + 37));
   arch.position.set(s.x, s.z, s.y);
   arch.rotation.y = -s.angle;
   // 整圈卡通風（neon-town.js）：看台與觀眾、箭頭牌、輪胎牆、廣告看板都不放（路邊的大箭頭與招牌由模型零件負責）

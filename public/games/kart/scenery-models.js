@@ -133,3 +133,6 @@ export function sceneryKit(THREE, name) {
   shapes.set(name, out);
   return { geometries: () => out };
 }
+
+/** 大門與龍門架的 Blender 模型是照舊路寬做的，這張表是各主題當時的路寬；themes.js、scenery.js 用它算整座要放大幾倍 */
+export const MODEL_BUILT_WIDTH = Object.freeze({ water: 255, trees: 220, neon: 240, lantern: 232, valley: 238 });

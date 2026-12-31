@@ -56,7 +56,9 @@ test('每條賽道都有高低起伏，坡度開得上去，不同層的路離�
     track.pts.forEach((p, i) => {
       const q = track.pts[(i + 1) % track.n];
       assert.ok(Math.abs(q.z - p.z) / track.spacing < 0.26, `${track.id} 第 ${i} 點太陡`);
-      for (let j = i + 30; j < track.n - 30 && j < i + track.n - 30; j += 3) {
+      // 同一段直路上相鄰的點本來就貼在一起，只比相隔夠遠的點；路寬加倍後，「夠遠」跟著路寬走（原本固定 30 點，約路寬的 1.2 倍）
+      const skip = Math.ceil((track.width * 1.2) / track.spacing);
+      for (let j = i + skip; j < track.n - skip && j < i + track.n - skip; j += 3) {
         const o = track.pts[j];
         if (Math.abs(o.z - p.z) > 60) continue;
         assert.ok(Math.hypot(o.x - p.x, o.y - p.y) > track.width, `${track.id} 第 ${i} 和 ${j} 點的路疊在一起`);
@@ -189,4 +191,54 @@ test('地面顏色都是正常數值，森林的遠山改成藍綠霧色不再�
   const far = groundColor(forest, 1600, -4000, 900, { d: 4000, index: 0 }, 0.1);
   assert.ok(Math.min(...far) > 120 && Math.max(...far) < 220, `遠山應該是偏淡的霧色 ${far}`);
   assert.ok(far[2] >= far[0] - 2, `遠山應該偏藍綠，不是暖色 ${far}`);
+});
+
+// 路寬加倍之後：轉彎不能小到內側折疊、平行的兩段路不能近到護欄打架
+// 最小轉彎半徑用相隔 8 點的三點外接圓估算（取樣間距 10，約看前後各 80 單位）
+function minTurnRadius(track) {
+  const { pts, n } = track;
+  const K = 8;
+  let min = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - K + n) % n];
+    const b = pts[i];
+    const c = pts[(i + K) % n];
+    const ab = Math.hypot(b.x - a.x, b.y - a.y);
+    const bc = Math.hypot(c.x - b.x, c.y - b.y);
+    const ca = Math.hypot(a.x - c.x, a.y - c.y);
+    const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    if (cross > 1e-6) min = Math.min(min, (ab * bc * ca) / (2 * cross));
+  }
+  return min;
+}
+
+test('五張地圖的最小轉彎半徑都大於半寬加 50（內側路緣不會折疊）', () => {
+  for (const track of TRACKS) {
+    const r = minTurnRadius(track);
+    assert.ok(r > track.width / 2 + 50, `${track.id} 最小轉彎半徑 ${r.toFixed(0)}，需要大於 ${track.width / 2 + 50}`);
+  }
+});
+
+test('五張地圖同高度的兩段路，中心線間距大於兩倍半寬加 120（護欄不打架）', () => {
+  for (const track of TRACKS) {
+    const { pts, n } = track;
+    const apart = 150; // 沿路相隔 1500 以上才算「另一段路」；髮夾彎的兩側也在這個範圍內由半徑測試管
+    let min = Infinity;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + apart; j < n - apart + i && j < n; j++) {
+        if (Math.abs(pts[i].z - pts[j].z) > 45) continue; // 立體交叉的上下層不算同高度
+        min = Math.min(min, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y));
+      }
+    }
+    assert.ok(min > track.width + 120, `${track.id} 同高度路段最近 ${min.toFixed(0)}，需要大於 ${track.width + 120}`);
+  }
+});
+
+test('路面離世界邊界夠遠：路緣外還留得下護欄與路旁景物', () => {
+  for (const track of TRACKS) {
+    for (const p of track.pts) {
+      const edge = Math.min(p.x, p.y, WORLD.w - p.x, WORLD.h - p.y);
+      assert.ok(edge > track.width / 2 + 100, `${track.id} 有路段離邊界只剩 ${edge.toFixed(0)}`);
+    }
+  }
 });

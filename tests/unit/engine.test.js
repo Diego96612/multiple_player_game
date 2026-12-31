@@ -563,8 +563,10 @@ test('電腦玩家卡住時會倒車', () => {
   const race = createRace({ track: TRACKS[0], players: P(1, true), seed: 1 });
   skipCountdown(race);
   const k = race.karts[0];
-  k.angle += Math.PI; // 轉向反方向
-  k.speed = 0;
+  // 路加寬後起跑格會偏離中線，電腦車的目標車道又是隨機的，這裡先把車和目標都放回中線，才測得到「正對反方向」
+  const q = race.track.pts[k.seg];
+  Object.assign(k, { x: q.x, y: q.y, angle: q.angle + Math.PI, speed: 0 }); // 轉向反方向
+  k.botBrain = { lane: 0, itemDelay: 9, hold: 0, skill: 1 };
   botThink(race, k);
   assert.equal(k.input.brake, true);
   assert.equal(k.input.gas, false);
@@ -1692,7 +1694,7 @@ const nearPad = (i, along, across, turn = 0) => {
 };
 
 test('加速板：車身輪廓碰到畫出來的板子（再寬容一點）就算，剛好擦到車角也算', () => {
-  assert.deepEqual(PAD, { length: 68, width: 64 });
+  assert.deepEqual(PAD, { length: 68, width: 96 }); // 路寬加倍後，加速板寬度加寬為 1.5 倍
   assert.ok(CONFIG.padSlack > 0 && CONFIG.padSlack <= 6);
   const i = TRACKS[0].pads.findIndex((p) => p.lane === 0);
   const turn = 0.35; // 車子斜斜的，最外側是車角

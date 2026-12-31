@@ -96,10 +96,10 @@ export function millSites(track, max) {
  */
 const TAU = Math.PI * 2;
 export const PODIUM_SITES = Object.freeze({
-  bay: Object.freeze({ x: 410, z: 3331, yaw: 0.875 * TAU, side: 1 }),
-  forest: Object.freeze({ x: 1366, z: 2221, yaw: 0.375 * TAU, side: 1 }),
-  neon: Object.freeze({ x: 920, z: 2891, yaw: 0.625 * TAU, side: -1 }),
-  lantern: Object.freeze({ x: 1068, z: 2710, yaw: 0.375 * TAU, side: 1 }),
+  bay: Object.freeze({ x: 1006, z: 2026, yaw: 0.25 * TAU, side: 1 }),
+  forest: Object.freeze({ x: 1366, z: 2236, yaw: 0.75 * TAU, side: 1 }),
+  neon: Object.freeze({ x: 1006, z: 2766, yaw: 0.625 * TAU, side: -1 }),
+  lantern: Object.freeze({ x: 1636, z: 2596, yaw: 0.25 * TAU, side: -1 }),
   valley: Object.freeze({ x: 2370, z: 2391, yaw: 0, side: 1 }),
 });
 

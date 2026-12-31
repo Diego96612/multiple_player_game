@@ -30,7 +30,7 @@ function bounds(name) {
 
 const segOf = (x, y) => trackDistance(lantern, x, y).index;
 
-test('老街房子只在天燈山城那一段：牌樓前後 60 以內沒有房子，正面朝路、離中心線 205 以外、彼此不重疊、棟距 20～60', () => {
+test('老街房子只在天燈山城那一段：牌樓前後 60 以內沒有房子，正面朝路、離路緣 84 以外（路寬加倍後照路緣算）、彼此不重疊、棟距 20～60', () => {
   for (const t of TRACKS) if (t !== lantern) assert.deepEqual(oldStreetHouses(t), [], t.id);
   const list = oldStreetHouses(lantern);
   assert.ok(list.length >= 16, `只有 ${list.length} 棟`);
@@ -40,7 +40,7 @@ test('老街房子只在天燈山城那一段：牌樓前後 60 以內沒有房�
     assert.ok(inOldStreet(lantern, segOf(p.x, p.y)), `${p.kind} 在老街範圍外`);
     assert.ok(Math.abs(p.u) - p.w / 2 >= 60, `${p.kind} 離牌樓太近：${p.u.toFixed(0)}`);
     const near = trackDistance(lantern, p.x, p.y);
-    assert.ok(near.d - STREET_HOUSES[p.kind].d * p.size / 2 >= 200, `${p.kind} 太靠近路：${near.d.toFixed(0)}`);
+    assert.ok(near.d - STREET_HOUSES[p.kind].d * p.size / 2 >= half + 84, `${p.kind} 太靠近路：${near.d.toFixed(0)}`);
     assert.ok(near.d - p.r > half + 26, `${p.kind} 的佔地壓到護欄`);
     // 模型的 +z 轉到世界是 (sin rot, cos rot)，要指向最近的路
     const q = lantern.pts[near.index];

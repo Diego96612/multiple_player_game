@@ -196,8 +196,8 @@ function makeKart(p, slot, cfg) {
   };
 }
 
-/** 一排道具箱幾個；箱子邊長約 32、會自轉，間距要大於對角線 46 才不會互相穿插 */
-export const BOX_ROW = 4;
+/** 一排道具箱幾個；路寬加倍後箱數跟著加倍，間距維持約 67（箱子邊長約 32、會自轉，間距要大於對角線 46 才不會互相穿插） */
+export const BOX_ROW = 8;
 
 /** 道具箱：每排 BOX_ROW 個橫排在路上，row 是第幾排（同一排一台車只拿得到一個） */
 export function makeBoxes(track) {
@@ -206,7 +206,7 @@ export function makeBoxes(track) {
     const i = Math.floor(f * track.n) % track.n;
     const p = track.pts[i];
     for (let c = 0; c < BOX_ROW; c++) {
-      const off = (c - (BOX_ROW - 1) / 2) * (track.width / 3.8);
+      const off = (c - (BOX_ROW - 1) / 2) * (track.width / (BOX_ROW - 0.2));
       boxes.push({ x: p.x + p.nx * off, y: p.y + p.ny * off, z: p.z, row, active: true, respawn: 0 });
     }
   }
@@ -980,7 +980,7 @@ const BOT_HOLD_FULL = 5;
 export function botThink(race, k) {
   const { track } = race;
   if (!k.botBrain) {
-    k.botBrain = { lane: (race.rng() - 0.5) * track.width * 0.5, itemDelay: 1 + race.rng() * 2, hold: 0, skill: 0.85 + race.rng() * 0.15 };
+    k.botBrain = { lane: (race.rng() - 0.5) * track.width * 0.62, itemDelay: 1 + race.rng() * 2, hold: 0, skill: 0.85 + race.rng() * 0.15 };
   }
   const brain = k.botBrain;
   const ahead = Math.round(5 + Math.abs(k.speed) / 45);

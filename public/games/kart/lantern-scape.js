@@ -29,7 +29,7 @@ export const STREET_HOUSES = Object.freeze({
 });
 /** 模型放大的倍率：和路寬、燈柱、櫻花比起來才不像模型屋（屋頂到燈柱一半以上），門窗跟著等比例放大 */
 export const HOUSE_SCALE = 1.35;
-const HOUSE_FRONT = 205; // 房子正面離中心線多遠
+const HOUSE_FRONT = 89; // 房子正面離路緣多遠（路寬加倍後照路緣算，原本路寬 232 時離中心線 205）
 const GATE_CLEAR = 60;   // 牌樓前後這麼遠以內不放房子
 const PLINTH = 10;       // 腳下高低差的上限：模型的石台基往地下做 8（放大後約 10.8），低的那一邊露出台基
 const houseCache = new WeakMap();
@@ -49,7 +49,7 @@ export function streetPoint(track, u, side, off) {
 
 /**
  * 老街兩側的房子（蓋房子的 lantern-street.js 和種樹的人共用，樹要避開這些範圍）：
- * 沿路一棟接一棟、正面朝路、正面大致對齊在離中心線 205，棟距 20～60（中間由矮圍牆接起來），牌樓前後 60 以內不放，
+ * 沿路一棟接一棟、正面朝路、正面大致對齊在離路緣 89，棟距 20～60（中間由矮圍牆接起來），牌樓前後 60 以內不放，
  * 腳下高低差太大（會浮空或插進山坡）的空地跳過。牌樓過後右手邊第一棟是茶亭。
  * @returns {{x:number, y:number, r:number, rot:number, h:number, size:number, kind:string, side:number, u:number, w:number}[]}
  *   x、y 世界平面座標，r 佔地半徑（含屋簷），rot 模型的轉角（+z 朝路），h 地面高度，u 沿街路程，w 沿街寬（含縮放）
@@ -71,7 +71,7 @@ export function oldStreetHouses(track) {
       // 牌樓前後空出來：整棟跨進去的話直接跳到牌樓後面
       if (u + w > -GATE_CLEAR && u < GATE_CLEAR) { u = GATE_CLEAR + 4; continue; }
       if (u + w > OLD_STREET.ahead - 20) break;
-      const front = HOUSE_FRONT + rand(seed, 2103) * 5;
+      const front = half + HOUSE_FRONT + rand(seed, 2103) * 5;
       const c = streetPoint(track, u + w / 2, side, front + d / 2);
       const corners = [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, 0]].map(([a, b]) => {
         const p = streetPoint(track, u + w / 2 + (a * w) / 2, side, front + d / 2 + (b * d) / 2);
