@@ -260,6 +260,16 @@ def panel(cx, cy, z, hw, hh, rr, th=2.0, arch=False):
 
 def windows(items, z, glow=GOLD, frame=WOOD, target=None, frame_w=3.5):
     """一排暖光窗：items 是 [(cx, cy, hw, hh, arch)]；外面一圈木框，中間一根窗櫺（不會像眼睛）。"""
+    if nm.LOW:
+        # 手機版：隱函數減到十幾面會變成三角碎片，改成直接貼平面方片：木框底板、暖光窗片、中間一根窗櫺
+        def quad(key, color, cx, cy, hw, hh, zz):
+            Vs = [(cx - hw, cy - hh, zz), (cx + hw, cy - hh, zz), (cx + hw, cy + hh, zz), (cx - hw, cy + hh, zz)]
+            emit(key, color, Vs, [(0, 0, 1)] * 4, [(0, 1, 2), (0, 2, 3)])
+        for cx, cy, hw, hh, ar in items:
+            quad("paint", frame, cx, cy, hw + frame_w, hh + frame_w, z + 1.0)
+            quad("glow", glow, cx, cy, hw, hh, z + 1.6)
+            quad("paint", frame, cx, cy, 1.4, hh, z + 2.0)
+        return
     g = union([panel(cx, cy, z + 0.6, hw, hh, 3.0, 1.4, ar) for cx, cy, hw, hh, ar in items])
     fr = union([panel(cx, cy, z + 1.2, hw + frame_w, hh + frame_w, 4.0, 1.8, ar) for cx, cy, hw, hh, ar in items])
 
@@ -375,11 +385,11 @@ def arch():
         tube("paint", GOLD, [(x, y, sz * 28.5) for x, y in path3], 4.2, Q(8, 4), (0, 0, 1))
     # 腳下暗紅柱墩加金箍
     for sx in (-1, 1):
-        base = lambda P, sx=sx: rbox((sx * ARCH_C, -20, 0), (34, 40, 36), 12.0)(P)
+        base = lambda P, sx=sx: rbox((sx * (ARCH_C + 6), -20, 0), (34, 40, 36), 12.0)(P)  # 往外 6，內側離中央 270
         if nm.LOW:
-            field(base, (sx * ARCH_C - 36, -62, -38), (sx * ARCH_C + 36, 22, 38), 1.2, 40, ("paint", DRED))
+            field(base, (sx * (ARCH_C + 6) - 36, -62, -38), (sx * (ARCH_C + 6) + 36, 22, 38), 1.2, 40, ("paint", DRED))
         else:
-            field(base, (sx * ARCH_C - 36, -62, -38), (sx * ARCH_C + 36, 22, 38), 1.2, 260, [("paint", DRED), ("paint", GOLD)],
+            field(base, (sx * (ARCH_C + 6) - 36, -62, -38), (sx * (ARCH_C + 6) + 36, 22, 38), 1.2, 260, [("paint", DRED), ("paint", GOLD)],
                   [((0, 0, 0), (0, 1, 0)), ((0, 10, 0), (0, 1, 0))], lambda C: ((C[:, 1] > 0) & (C[:, 1] < 10)).astype(int))
     # 拱頂正中一顆金色寶珠
     ball("paint", GOLD, (0, 200 + ARCH_RY + ARCH_T + 12, 0), (16, 16, 16), Q(14, 6), Q(7, 3))
@@ -650,88 +660,157 @@ def catmull(pts, m):
     return np.asarray(out)
 
 
-DRAGON = [(-262, 92, 20, 8), (-250, 68, 6, 16), (-212, 60, -30, 28), (-150, 62, -64, 38), (-50, 62, -76, 42), (56, 62, -62, 42),
-          (128, 62, 0, 42), (88, 64, 58, 40), (10, 84, 70, 37), (-10, 124, 60, 32), (8, 152, 48, 28)]
-DRAGON_HEAD = (40, 166, 54)
+def dragon_path():
+    """龍的身體中心線（每點第四個值是半徑）：尾巴尖端從右側捲成一個勾，接進底層往左繞一圈半、
+    一邊往內縮一邊往上疊，最後從中央直直升起成 S 形的脖子，頂到頭。回傳 (點, 每點的背脊方向)。"""
+    tail = [(112, 128, 0, 11), (128, 138, 0, 12), (148, 124, 2, 13), (154, 98, 6, 15), (142, 72, 12, 20), (124, 58, 36, 28)]
+    coil = []
+    m = Q(30, 16)
+    a0 = math.pi / 4
+    for i in range(m + 1):
+        t = i / m
+        a = a0 + 3 * math.pi * t
+        R = 100 - 46 * np.clip((t - 0.42) / 0.58, 0, 1) ** 0.9
+        s = np.clip((t - 0.40) / 0.45, 0, 1)
+        y = 62 + 50 * s * s * (3 - 2 * s)
+        r = 43 - 5 * t
+        coil.append((R * math.cos(a), y, R * math.sin(a), r))
+    neck = [(-18, 140, -26, 37), (-4, 166, -6, 35), (2, 190, 8, 33), (0, 210, 4, 32), (0, 224, 14, 32)]
+    pts = catmull(tail[:-1] + coil + neck, Q(3, 2))
+    # 背脊方向：盤起來的部分朝上偏內、脖子朝後（-z）；肚皮方向：盤起來的部分朝外偏下（看得到）、脖子朝前
+    backs, bellies = [], []
+    for i, p in enumerate(pts):
+        q = pts[min(i + 1, len(pts) - 1)][:3] - pts[max(i - 1, 0)][:3]
+        tg = unit(q)
+        outw = V3((p[0], 0, p[2]))
+        outw = outw / max(np.linalg.norm(outw), 1e-6)
+        w = np.clip((p[1] - 120) / 40, 0, 1)
+        b = (V3((0, 1, 0)) - outw * 0.25) * (1 - w) + V3((0, 0.25, -1)) * w
+        b = b - tg * (b @ tg)
+        backs.append(unit(b))
+        e = (outw - V3((0, 0.35, 0))) * (1 - w) + V3((0, -0.2, 1)) * w
+        e = e - tg * (e @ tg)
+        bellies.append(unit(e))
+    return pts, np.asarray(backs), np.asarray(bellies)
+
+
+DRAGON_HEAD = (0, 232, 30)
 
 
 def beast_dragon():
-    """胖胖盤起來的龍花燈：粗壯的青綠發光身體在台座上繞一圈，尾巴捲起，大頭高高抬起朝前；
-    圓鼻頭、短短的金角、圓潤的鬃毛與背鰭、四隻短爪，身上一段一段清楚的金色大鱗片帶。"""
-    plinth(214, 92, 26, DRED)
-    path = catmull(DRAGON, Q(5, 3))
+    """抬頭盤起來的胖龍花燈：粗胖的青綠發光身體在台座上盤一圈半往上疊成一球線圈，脖子從中央升起成 S 形，
+    大頭朝前：圓鼻頭、微笑的嘴、兩個圓眼、一對短金角、兩頰圓潤的橘紅鬃毛、兩條往外彎的長鬚；
+    背脊一排圓胖的橘紅背鰭、肚皮奶油色橫紋、尾巴從底層往右伸出捲成勾、尾端火焰形鬃毛；
+    前面兩隻短爪，右爪捧著一顆發光的金珠。燈骨只有幾圈細金線。"""
+    plinth(146, 156, 26, DRED)
+    path, backs, bellies = dragon_path()
     hc = V3(DRAGON_HEAD)
-    fwd = unit(V3((0.75, -0.05, 0.66)))
-    nose = hc + fwd * 46 + V3((0, -8, 0))
+    snout = hc + V3((0, -12, 52))
 
-    def body(P):
+    def tube_d(P):
         d = None
         for i in range(len(path) - 1):
             s_ = cone(path[i][:3], path[i + 1][:3], path[i][3], path[i + 1][3])(P)
             d = s_ if d is None else np.minimum(d, s_)
-        head = smin(ellipsoid(hc, (48, 42, 46))(P), ellipsoid(nose, (30, 24, 30))(P), 12.0)
-        return smax(smin(d, head, 12.0), 25 - P[:, 1], 2.0)
-    # 金色鱗片帶：肚子那一面一條、身上每隔一段一圈寬帶
-    cum = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path[:, :3], axis=0), axis=1))])
+        return d
 
-    def pick(C):
-        dmin = np.full(len(C), np.inf)
-        idx = np.zeros(len(C), int)
-        for i, p in enumerate(path):
-            dd = np.linalg.norm(C - p[:3], axis=1)
-            sel = dd < dmin
-            dmin[sel], idx[sel] = dd[sel], i
-        off = C - path[idx, :3]
-        belly = off[:, 1] < -0.45 * path[idx, 3]
-        band = (np.mod(cum[idx], 62.0) < 16.0) & (cum[idx] > 40) & (cum[idx] < cum[-1] - 40)
-        near_head = np.linalg.norm(C - hc, axis=1) < 50
-        return ((belly | band) & ~near_head).astype(int)
-    field(body, (-276, 23, -126), (190, 214, 122), 2.0, Q(3200, 320), ("glow", TEAL))
-    # 金色大鱗片帶：每隔一段一圈寬寬的圓潤金箍，貼著身體
-    for i in range(3, len(path) - 4, Q(4, 8)):
-        p, t = path[i][:3], unit(path[i + 1][:3] - path[i - 1][:3])
-        u = unit(np.cross(t, V3((0, 1, 0))))
-        v = np.cross(u, t)
-        n = Q(24, 8)
-        rr = path[i][3] + 0.5
-        pts = [p + (u * math.cos(TAU * k / n) + v * math.sin(TAU * k / n)) * rr for k in range(n + 1)]
-        pts = [q for q in pts if q[1] > 27]
-        if len(pts) > 3:
-            tube("paint", GOLD, pts, 4.2, Q(8, 4), tuple(t))
-    # 短短的金角、圓潤的橘色鬃毛（頭後一圈圓球）
-    for s in (-1, 1):
-        side = V3((-fwd[2], 0, fwd[0])) * s
-        tube("paint", GOLD, bez([hc + side * 18 + V3((0, 28, 0)) - fwd * 6, hc + side * 22 + V3((0, 40, 0)) - fwd * 14,
-                                 hc + side * 24 + V3((0, 46, 0)) - fwd * 24, hc + side * 22 + V3((0, 48, 0)) - fwd * 30], Q(6, 3)),
-             np.linspace(6.5, 4.0, Q(6, 3)), Q(8, 5), (0, 1, 0))
-        e = onsurf(body, [hc + fwd * 20 + side * 40 + V3((0, 12, 0))], 0.0)[0]
-        ball("paint", WHITE, e, (10, 10, 10), Q(10, 6), Q(5, 3))
-        ball("paint", NAVY, e + unit(e - hc) * 6 + fwd * 2, (5.6, 6.4, 5.6), Q(10, 6), Q(5, 3))
-        n2 = onsurf(body, [nose + fwd * 30 + side * 9 + V3((0, 8, 0))], 0.0)[0]
-        ball("paint", DRED, n2, (3.4, 3.0, 3.4), 8, 4)
-    mane = [ellipsoid(hc - fwd * 30 + V3((0, 10 + 14 * math.cos(a), 0)) + V3((-fwd[2], 0, fwd[0])) * 30 * math.sin(a), (14, 14, 14)) for a in np.linspace(-1.6, 1.6, 6)]
-    field(union(mane, 6.0), hc - V3((70, 30, 70)), hc + V3((70, 50, 70)), 1.2, Q(700, 90), ("glow", ORANGE))
-    # 圓潤的金色背鰭：沿背脊一排圓頭小鰭
-    fins = []
-    for i in range(4, len(path) - 6, Q(3, 6)):
-        p = path[i]
-        fins.append(ellipsoid(p[:3] + V3((0, p[3] + 4, 0)), (11, 13, 11)))
-    field(union(fins, 0), (-276, 60, -126), (190, 150, 122), 1.2, Q(900, 110), ("paint", GOLD))
-    # 四隻短爪：圓胖的短腿踩在台座上，腳尖三顆金色爪
-    for t in (0.22, 0.42, 0.58, 0.74):
+    def head_d(P):
+        return smin(ellipsoid(hc, (55, 45, 46))(P), ellipsoid(snout, (40, 30, 33))(P), 14.0)
+
+    def body(P):
+        return smax(smin(tube_d(P), head_d(P), 10.0), 25 - P[:, 1], 2.0)
+    # 身體一律乾淨的青綠；鼻頭（臉的前半、眼睛以下）切開另成一塊，glow_shade 給它淺一階的亮度，臉才有立體感
+    sz, sy = hc[2] + 30, hc[1] + 4
+    field(body, (-150, 23, -150), (172, 280, 150), 2.0, Q(3400, 245), [("glow", TEAL), ("glow", TEAL)],
+          [((0, 0, sz), (0, 0, 1)), ((0, sy, 0), (0, 1, 0))], lambda C: ((C[:, 2] > sz) & (C[:, 1] < sy) & (C[:, 1] > 160)).astype(int))
+    # 奶油色肚皮：只在脖子正面，一整條邊緣平滑的長條（貼著脖子、鼓出 4，兩側用平面切齊）
+    segs = []
+    for i in range(len(path) - 1):
+        p, q = path[i], path[i + 1]
+        if p[1] < 124 or head_d(((p[:3] + q[:3]) / 2)[None])[0] < -6:
+            continue
+        e = unit(bellies[i] + bellies[i + 1])
+        segs.append(lambda P, a=p[:3].copy(), b=q[:3].copy(), ra=p[3], rb=q[3], e=e:
+                    smax(smax(cone(a, b, ra + 4, rb + 4)(P), (ra + rb) * 0.28 - (P - (a + b) / 2) @ e, 3.0),
+                         -3.0 - cone(a, b, ra, rb)(P), 0.8))
+    if segs:
+        band = union(segs, 4.0)
+        field(band, (-80, 100, -80), (80, 250, 120), 1.0, Q(500, 30), ("glow", CREAM))
+    # 燈骨：只有幾圈細細的金線
+    for t in ((0.30, 0.45, 0.60, 0.74, 0.88) if not nm.LOW else (0.60,)):
         i = int(t * (len(path) - 1))
-        p = path[i]
-        out = unit(V3((p[0] + 40, 0, p[2])))
-        foot = V3((p[0], 34, p[2])) + out * (p[3] * 0.85)
-        lf = lambda P, a=p[:3] + out * p[3] * 0.4 - V3((0, p[3] * 0.4, 0)), b=foot: cone(a, b, 15, 12)(P)
-        lo = np.minimum(p[:3] + out * p[3] * 0.4 - V3((0, p[3] * 0.4, 0)), foot) - 18
-        hi = np.maximum(p[:3] + out * p[3] * 0.4 - V3((0, p[3] * 0.4, 0)), foot) + 18
-        lo[1] = max(lo[1], 24)
-        field(lambda P, lf=lf: smax(lf(P), 26 - P[:, 1], 2.0), lo, hi, 1.2, Q(160, 24), ("glow", TEAL))
+        p, tg = path[i][:3], unit(path[i + 1][:3] - path[i - 1][:3])
+        u = unit(np.cross(tg, backs[i]))
+        v = backs[i]
+        n = Q(28, 8)
+        rr = path[i][3] + 0.6
+        pts = [p + (u * math.cos(TAU * k / n) + v * math.sin(TAU * k / n)) * rr for k in range(n + 1)]
+        pts = [q for q in pts if q[1] > 28]
+        if len(pts) > 3:
+            tube("paint", GOLD, pts, 1.8, Q(6, 3), tuple(tg), caps=False)
+    # 背鰭：沿背脊一排圓胖的橘紅小鰭（尾巴、頭附近不放）
+    fins = []
+    step = Q(5, 9)
+    for i in range(14, len(path) - 6, step):
+        p, b = path[i], backs[i]
+        tg = unit(path[i + 1][:3] - path[i - 1][:3])
+        cen = p[:3] + b * (p[3] + 5)
+        if head_d(cen[None])[0] < 10:
+            continue
+        fins.append(ellipsoid(cen, (10, 17, 15), nm.basis(tuple(np.cross(tg, b)), tuple(b))))
+    field(union(fins, 0), (-150, 40, -150), (160, 250, 150), 1.2, Q(1000, 46), ("glow", ORANGE))
+    # 尾端火焰形鬃毛：三片往上翹的圓尖瓣
+    tip = path[0][:3]
+    flame = [ellipsoid(tip + V3((dx, 14 + dy, dz)), (rx, 16, rx), nm.basis((0, 0, 1), unit((dx * 0.04, 1, 0))))
+             for dx, dy, dz, rx in ((-8, 4, 0, 9), (6, 0, 0, 8), (-1, 12, 0, 7))]
+    field(union(flame, 4.0), tip - V3((30, 4, 20)), tip + V3((30, 50, 20)), 1.0, Q(360, 30), ("glow", ORANGE))
+    # 火焰形鬃毛：兩頰各三撮往後飛的尖瓣，頭頂到後頸再接一排，往下連到背鰭
+    tufts = []
+    for s in (-1, 1):
+        for k, (dy, L) in enumerate(((16, 46), (-4, 52), (-24, 42))):
+            a = hc + V3((s * 44, dy, 4 - 6 * k))
+            tip = a + V3((s * 26, 10 - 4 * k, -L))
+            tufts.append(cone(a, tip, 14 - k, 3.0))
+    for k in range(4):
+        a = hc + V3((0, 40 - 16 * k, -4 - 16 * k))
+        tufts.append(cone(a, a + V3((0, 18 - 4 * k, -30)), 12 - k, 3.0))
+    field(union(tufts, 5.0), hc - V3((110, 70, 110)), hc + V3((110, 70, 60)), 1.0, Q(1300, 52), ("glow", ORANGE))
+    # 短短的金角：頭頂往後微彎
+    for s in (-1, 1):
+        a = hc + V3((s * 20, 38, -10))
+        tube("paint", GOLD, bez([a, a + V3((s * 3, 12, -2)), a + V3((s * 7, 20, -8)), a + V3((s * 9, 22, -16))], Q(6, 3)),
+             np.linspace(7.5, 4.5, Q(6, 3)), Q(8, 4), (1, 0, 0))
+    # 圓眼：白底、深藍瞳孔加白亮點
+    for s in (-1, 1):
+        e = onsurf(head_d, [hc + V3((s * 24, 14, 50))], 0.0)[0]
+        ball("paint", WHITE, e, (11, 12, 8), Q(12, 6), Q(6, 3))
+        ball("paint", NAVY, e + V3((s * 0.5, -0.5, 5)), (6.2, 7.4, 4.5), Q(10, 6), Q(5, 3))
         if not nm.LOW:
-            side = V3((-out[2], 0, out[0]))
-            for k in (-1, 0, 1):
-                ball("paint", GOLD, foot + out * 11 + side * k * 7 + V3((0, -4, 0)), (4.2, 3.6, 4.2), 8, 4)
+            ball("paint", WHITE, e + V3((s * 1.5 + 1.5, 2.5, 9.2)), (2.0, 2.0, 1.0), 6, 3)
+        # 鼻孔
+        n2 = onsurf(head_d, [snout + V3((s * 13, 12, 30))], 0.0)[0]
+        ball("paint", DRED, n2, (4.2, 3.4, 3.0), Q(8, 5), Q(4, 2))
+    # 微笑的嘴：鼻頭下緣一道往上彎的暗紅弧線
+    sm = onsurf(head_d, [snout + V3((x, -12 + 0.010 * x * x, 30)) for x in np.linspace(-24, 24, Q(9, 5))], 1.0)
+    tube("paint", DRED, sm, 2.4, Q(6, 4), (0, 1, 0))
+    # 兩條往外彎的長鬚：從鼻頭兩側往外、尾端往上捲
+    for s in (-1, 1):
+        w0 = snout + V3((s * 34, 2, 14))
+        tube("paint", GOLD, bez([w0, w0 + V3((s * 34, -8, 8)), w0 + V3((s * 62, 4, 0)), w0 + V3((s * 76, 26, -12))], Q(12, 5)),
+             np.linspace(3.2, 1.8, Q(12, 5)), Q(6, 3), (0, 1, 0))
+    # 前面兩隻短爪：從底層前方伸出，右爪捧著發光的金珠，左爪按在台座上
+    pearl = V3((38, 92, 170))
+    for s, a, b in ((1, (40, 84, 112), (40, 74, 156)), (-1, (-44, 70, 116), (-46, 40, 142))):
+        a, b = V3(a), V3(b)
+        lo, hi = np.minimum(a, b) - 20, np.maximum(a, b) + 20
+        lo[1] = max(lo[1], 24)
+        field(lambda P, a=a, b=b: smax(smin(cone(a, b, 18, 15)(P), ellipsoid(b, (17, 13, 16))(P), 4.0), 26 - P[:, 1], 2.0),
+              lo, hi, 1.2, Q(260, 24), ("glow", TEAL))
+        for k in ((-1, 0, 1) if not nm.LOW else ()):
+            ball("paint", GOLD, b + V3((k * 9, -2 if s < 0 else 8, 14)), (4.6, 4.0, 4.6), Q(8, 5), Q(4, 2))
+    ball("glow", GOLD, pearl, (19, 19, 19), Q(16, 8), Q(8, 4))
+    if not nm.LOW:
+        ptorus("paint", ORANGE, pearl, 19.6, 1.6, 16, 4, "y")
 
 
 # ================= 燈籠、蓮花、天燈 =================
@@ -804,12 +883,12 @@ def sky():
         prof.append((24 * math.cos(a), 52 + 8 * math.sin(a), math.cos(a), math.sin(a)))
     prof = [(r, y - 4.2, nr, ny) for r, y, nr, ny in prof]
     nm.round_lathe("glow", ORANGE, prof, n)
-    # 四條暗紅竹骨，讓紙罩看得出圓胖的形狀
+    # 四條暗紅竹骨（三角斷面的細管，省面數），讓紙罩看得出圓胖的形狀
     if not nm.LOW:
         for k in range(4):
             a = TAU * k / 4 + TAU / 8
             pts = [(math.sin(a) * (r + 0.6), y, math.cos(a) * (r + 0.6)) for r, y, _, _ in prof[:-1]]
-            tube("paint", DRED, pts, 0.9, 4, (math.sin(a), 0, math.cos(a)), caps=False)
+            tube("paint", DRED, pts, 0.9, 3, (math.sin(a), 0, math.cos(a)), caps=False)
     ptorus("paint", DWOOD, (0, 1.8, 0), 17, 1.8, n, Q(4, 3), "y")
     nm.lathe("glow", CREAM, [(16, 3.3), (0.1, 5.3)], n)
 
@@ -1054,6 +1133,8 @@ def glow_shade(base):
             lit = 0.5 + 0.5 * (Ns @ L)
             if base == "lf-sky" and color == ORANGE:
                 k = 0.74 + 0.16 * t + 0.1 * lit  # 上淺下深
+            elif base == "lf-beast-dragon" and color == TEAL and Vs[:, 1].mean() > 180 and Vs[:, 2].mean() > 40:
+                k = 0.94 + 0.06 * lit  # 龍的鼻頭：比臉亮一階，臉才有前後
             else:
                 band = 1 - (2 * t - 1) ** 2
                 k = 0.72 + 0.16 * lit + 0.12 * band

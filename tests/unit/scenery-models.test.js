@@ -1544,3 +1544,142 @@ test('礦車遊樂園手機檔：mn-*-low 全在 mine-low.bin（小檔），主�
   await loadHomeModels('valley');
   for (const n of Object.keys(MINE)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在裂谷找不到 ${n}-low`);
 });
+
+// 元宵燈會（tools/blender/festival.py → models/festival.bin 與 festival-low.bin）：天燈山城的跨路大招牌、花燈拱門、山城老屋、小廟、五層圓塔、
+// 動物花燈（兔子、鯉魚、盤起來的胖龍）、大燈籠、燈籠串、蓮花燈、天燈、燈會小攤、大鼓、樹、灌木、路燈籠柱、矮圍牆、遠景圓山
+const FESTIVAL = {
+  // 名稱: [精細版上限, 手機版上限, 寬, 高, 原點要不要在寬度中央]
+  'lf-sign': [20000, 2400, 842, 486, true], 'lf-arch': [6000, 950, 664, 399, true],
+  'lf-house-a': [6000, 650, 180, 201, true], 'lf-house-b': [6000, 650, 205, 265, true], 'lf-house-c': [6000, 650, 173, 285, true],
+  'lf-temple': [9000, 1100, 333, 273, true], 'lf-pagoda': [9000, 1100, 191, 449, true],
+  'lf-beast-rabbit': [6000, 950, 132, 217, true], 'lf-beast-fish': [6000, 950, 267, 200, false], 'lf-beast-dragon': [9000, 1100, 314, 296, true],
+  'lf-lantern-big': [1700, 260, 143, 196, true], 'lf-lantern-string': [1700, 260, 162, 1, true], 'lf-lotus': [1700, 260, 106, 55, true],
+  'lf-sky': [400, 120, 47, 56, true], 'lf-stall': [3000, 450, 132, 155, true], 'lf-drum': [1700, 260, 128, 121, true],
+  'lf-tree-a': [1500, 240, 143, 190, true], 'lf-tree-b': [1500, 240, 136, 171, true], 'lf-bush': [900, 180, 95, 58, true],
+  'lf-lamp': [900, 180, 30, 106, true], 'lf-wall': [900, 180, 120, 75, true], 'lf-hill': [500, 500, 756, 300, true],
+};
+const FESTIVAL_PALETTE = [0xe23b3b, 0xa82436, 0xffc533, 0xfff2d0, 0xff6fa3, 0xffffff, 0x1f3a7a, 0x2f62c9, 0x2bb5a0, 0xff9a3c, 0xa8683a, 0x5b3626, 0x4fae5a];
+
+test('元宵燈會：二十二個零件都有精細版與 -low，只用 paint、glow，面數、大小、原點照介面', async () => {
+  await loadSceneryModels();
+  await loadHomeModels('lantern');
+  for (const [name, [hi, lo, w, h, centered]] of Object.entries(FESTIVAL)) {
+    for (const [suffix, max] of [['', hi], ['-low', lo]]) {
+      const kit = sceneryKit(THREE, name + suffix);
+      assert.ok(kit, `少了 ${name}${suffix}`);
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        assert.ok(key === 'paint' || key === 'glow', `${name}${suffix} 有不該出現的材質鍵 ${key}`);
+        assert.ok(g.attributes.position.array.every(Number.isFinite) && g.attributes.normal.array.every(Number.isFinite), `${name}${suffix} 有非有限數`);
+      }
+      const triangles = mineTris(name + suffix);
+      assert.ok(triangles > 80 && triangles <= max, `${name}${suffix} 面數 ${triangles}，上限 ${max}`);
+      const b = neonBox(name + suffix);
+      assert.ok(Math.abs(b.max.x - b.min.x - w) <= 15, `${name}${suffix} 寬 ${(b.max.x - b.min.x).toFixed(1)}，應約 ${w}`);
+      assert.ok(Math.abs(b.max.y - h) <= 10, `${name}${suffix} 高 ${b.max.y.toFixed(1)}，應約 ${h}`);
+      if (centered) assert.ok(Math.abs(b.max.x + b.min.x) <= 24, `${name}${suffix} 原點要在寬度中央`);
+    }
+  }
+  // 原點：一般零件在底部；招牌柱腳到 y=-40、拱門腳到 y=-60；燈籠串掛點在 y=0，燈籠往下垂到約 -54
+  const floor = { 'lf-sign': -40, 'lf-arch': -60, 'lf-lantern-string': -54 };
+  for (const name of Object.keys(FESTIVAL)) {
+    for (const suffix of ['', '-low']) {
+      const y = neonBox(name + suffix).min.y;
+      assert.ok(Math.abs(y - (floor[name] ?? 0)) <= 10, `${name}${suffix} 最低點 ${y.toFixed(1)}，應約 ${floor[name] ?? 0}`);
+    }
+  }
+  for (const suffix of ['', '-low']) {
+    // 燈籠串沿 x 長 160、兩端掛點 y=0 可以接續；矮圍牆沿 x 長 120、兩端切平
+    const s = neonBox(`lf-lantern-string${suffix}`);
+    assert.ok(Math.abs(s.max.y) <= 2 && Math.abs(s.max.x - 80) <= 3 && Math.abs(s.min.x + 80) <= 3, `lf-lantern-string${suffix} 兩端要在 x=±80、y=0`);
+    const wl = neonBox(`lf-wall${suffix}`);
+    assert.ok(Math.abs(wl.max.x - 60) <= 0.5 && Math.abs(wl.min.x + 60) <= 0.5, `lf-wall${suffix} 兩端要切在 x=±60`);
+    // 盤起來的胖龍：總寬 320 以內、高約 290
+    const d = neonBox(`lf-beast-dragon${suffix}`);
+    assert.ok(d.max.x - d.min.x <= 320 && Math.abs(d.max.y - 290) <= 12, `lf-beast-dragon${suffix} 寬 ${(d.max.x - d.min.x).toFixed(1)}、高 ${d.max.y.toFixed(1)}`);
+  }
+  // 遠景圓山的 -low 就是同一個
+  const a = sceneryKit(THREE, 'lf-hill').geometries(), b = sceneryKit(THREE, 'lf-hill-low').geometries();
+  for (const k of Object.keys(a)) assert.equal(a[k].attributes.position.count, b[k].attributes.position.count, 'lf-hill-low 應該和 lf-hill 一樣');
+});
+
+test('元宵燈會：跨路的大招牌與花燈拱門內側淨寬夠（路寬 464、半寬 232，柱子內側離中央至少 268）', async () => {
+  await loadSceneryModels();
+  await loadHomeModels('lantern');
+  const verts = function* (name) {
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      const p = g.attributes.position.array;
+      for (let i = 0; i < p.length; i += 3) yield [p[i], p[i + 1], p[i + 2]];
+    }
+  };
+  for (const suffix of ['', '-low']) {
+    // 大招牌：x 在 ±300 以內的東西都在路面上方 160 以上；紅柱內側離中央約 304（內側淨寬 600 以上）
+    let inner = Infinity;
+    for (const [x, y] of verts(`lf-sign${suffix}`)) {
+      if (Math.abs(x) < 300) assert.ok(y >= 160, `lf-sign${suffix} 有零件擋到路：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y < 150) inner = Math.min(inner, Math.abs(x));
+    }
+    assert.ok(inner >= 300 && inner <= 316, `lf-sign${suffix} 柱子內側離中央 ${inner.toFixed(1)}，應約 304`);
+    // 花燈拱門：內側半寬約 276（柱腳的座最寬處也在 268 以外）、內高至少 200：路面以上、x 在 ±268 以內的東西都在 200 以上（埋在地下的柱腳不算），
+    // 圓拱本身在 ±276 以內也要在 200 以上；沿 z 厚約 60
+    let archInner = Infinity;
+    for (const [x, y] of verts(`lf-arch${suffix}`)) {
+      if ((Math.abs(x) < 268 && y > 0) || (Math.abs(x) < 276 && y > 60)) assert.ok(y >= 200, `lf-arch${suffix} 有東西伸進路面上方：(${x.toFixed(1)}, ${y.toFixed(1)})`);
+      if (y > 0 && y < 150) archInner = Math.min(archInner, Math.abs(x));
+    }
+    assert.ok(archInner >= 268 && archInner <= 290, `lf-arch${suffix} 內側離中央 ${archInner.toFixed(1)}，應約 276`);
+    const ab = neonBox(`lf-arch${suffix}`);
+    assert.ok(Math.abs(ab.max.z - ab.min.z - 60) <= 16, `lf-arch${suffix} 厚 ${(ab.max.z - ab.min.z).toFixed(1)}，應約 60`);
+  }
+});
+
+test('元宵燈會：顏色只在元宵燈會的十三色調色盤內（加遮蔽、發光明暗變暗）', async () => {
+  await loadSceneryModels();
+  await loadHomeModels('lantern');
+  const toRGB = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+  const PALETTE = FESTIVAL_PALETTE.map(toRGB);
+  const c = new THREE.Color();
+  for (const name of Object.keys(FESTIVAL)) {
+    for (const suffix of ['', '-low']) {
+      for (const g of Object.values(sceneryKit(THREE, name + suffix).geometries())) {
+        const col = g.attributes.color.array;
+        for (let i = 0; i < col.length; i += 3) {
+          c.setRGB(col[i], col[i + 1], col[i + 2]);
+          c.convertLinearToSRGB();
+          const v = [c.r * 255, c.g * 255, c.b * 255];
+          const ok = PALETTE.some((p) => {
+            const k = Math.max(...v) / Math.max(...p);
+            return k >= 0.5 && k <= 1.01 && p.every((x, j) => Math.abs(x * k - v[j]) <= 4);
+          });
+          assert.ok(ok, `${name}${suffix} 有調色盤以外的顏色：${v.map((x) => x.toFixed(0)).join(',')}`);
+        }
+      }
+    }
+  }
+});
+
+test('元宵燈會手機檔：lf-*-low 全在 festival-low.bin（小檔），主檔只放精細版；手機在天燈山城會下載它', async () => {
+  const fs = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { parseForged } = await import('../../public/games/kart/forged.js');
+  const read = (n) => {
+    const b = gunzipSync(fs.readFileSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)));
+    return Object.keys(parseForged(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).map((k) => k.split('|')[0]);
+  };
+  const main = new Set(read('festival')), low = new Set(read('festival-low'));
+  for (const n of Object.keys(FESTIVAL)) {
+    assert.ok(main.has(n) && !main.has(`${n}-low`), `festival.bin 要有 ${n}、不要有 ${n}-low`);
+    assert.ok(low.has(`${n}-low`) && !low.has(n), `festival-low.bin 要有 ${n}-low、不要有 ${n}`);
+  }
+  assert.ok([...main].every((n) => n.startsWith('lf-') && !n.endsWith('-low')), 'festival.bin 只放 lf-* 精細版');
+  assert.ok([...low].every((n) => n.startsWith('lf-') && n.endsWith('-low')), 'festival-low.bin 只放 lf-*-low');
+  const size = (n) => fs.statSync(new URL(`../../public/games/kart/models/${n}.bin`, import.meta.url)).size;
+  assert.ok(size('festival') <= 1.3 * 1024 * 1024, `festival.bin ${size('festival')} 位元組，超過 1.3 MB`);
+  assert.ok(size('festival-low') <= 160 * 1024, `festival-low.bin ${size('festival-low')} 位元組，手機檔要在 160 KB 以內`);
+  // 下載清單：天燈山城是原本的房子加元宵燈會；其他地圖不下載元宵燈會的檔
+  assert.deepEqual(SCENE_LOW.lantern, ['festival-low']);
+  assert.deepEqual(lowFiles('lantern'), ['lantern-low', 'festival-low']);
+  for (const deco of ['neon', 'water', 'trees', 'valley', 'nowhere']) assert.ok(!lowFiles(deco).includes('festival-low'), `${deco} 不該下載元宵燈會的檔`);
+  assert.ok(lowFiles().includes('festival-low'), '電腦版（全部下載）也要有元宵燈會的 -low，低畫質才找得到');
+  await loadHomeModels('lantern');
+  for (const n of Object.keys(FESTIVAL)) assert.ok(sceneryKit(THREE, `${n}-low`), `手機在天燈山城找不到 ${n}-low`);
+});
