@@ -1,0 +1,174 @@
+// 玩家視角的跟車截圖：node tools/shot-ride.mjs <輸出檔> [賽道] [畫質] [取樣點,取樣點,...]
+// 例：node tools/shot-ride.mjs out/before.jpg neon high 1015,1070,1115,1200
+// 輸出檔：名稱裡有 {p} 就換成取樣點；沒有的話，一律在副檔名前面加 -<取樣點>（before.jpg → before-1015.jpg）。
+// 畫面和比賽一樣：跟車鏡頭（scene3d.js 的 createChaseCamera／updateChaseCamera）、一台有人偶的車、完整後製，高畫質 1280×720。
+// 鏡頭不是直接擺：先讓車子從取樣點前面 60 點開始沿路開，每點更新一次鏡頭，等高度與方向收斂才拍，和比賽中看到的一樣。
+// --pick=x,y 印出畫面這個像素往前打到的物件名稱（找是什麼東西畫在那裡）。
+// --hide=名稱,... 藏起指定名稱的網格。
+// --off 強制不載入夜市模型（夜市這一段維持原本的樣子，用來比對）。
+// --calls 會多印一行：視錐裡的網格依名稱統計。
+// 每一張印出三角形數與繪圖呼叫數（包含陰影、後製各道繪圖，一次畫面全部加起來）。
+// 夜市模型（models/nightmarket.bin）還沒出現時，會自動改用腳本裡的佔位方塊（尺寸照 docs/CARTOON-STYLE.md 的規格），
+// 透過 night-market.js 的 useKitSource 換進去；專案程式本身沒有備用造型。--stub 強制用佔位方塊、--no-stub 強制不用。
+// 容器沒有顯示卡，走 swiftshader 軟體繪圖，所以會慢，但畫出來的結果一樣。
+import fs from 'node:fs';
+import { chromium } from 'playwright';
+import { createApp } from '../server/app.js';
+
+const argv = process.argv.slice(2);
+const flags = Object.fromEntries(argv.filter((a) => a.startsWith('--')).map((a) => {
+  const [k, ...v] = a.slice(2).split('=');
+  return [k, v.join('=') || '1'];
+}));
+const [out, id = 'neon', quality = 'high', pointsArg = '1015'] = argv.filter((a) => !a.startsWith('--'));
+if (!out) throw new Error('要給輸出檔名');
+const points = pointsArg.split(',').map(Number);
+if (points.some((p) => !Number.isInteger(p) || p < 0)) throw new Error('取樣點要是不小於 0 的整數，可以用逗號給多個');
+const bin = new URL('../public/games/kart/models/nightmarket.bin', import.meta.url);
+const stub = flags['no-stub'] ? false : Boolean(flags.stub) || !fs.existsSync(bin);
+if (stub) console.log('夜市模型 nightmarket.bin 還沒出現，改用佔位方塊（只是示意位置與大小）');
+const W = 1280;
+const H = 720;
+const nameOf = (p) => {
+  if (out.includes('{p}')) return out.replace('{p}', String(p));
+  return out.replace(/(\.[a-z]+)?$/i, (ext) => `-${p}${ext ?? ''}`);
+};
+
+const app = createApp({ port: 0, host: '127.0.0.1' });
+const port = await app.start();
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL ?? (process.platform === 'win32' ? 'msedge' : undefined),
+  args: process.platform === 'win32'
+    ? ['--use-angle=d3d11', '--ignore-gpu-blocklist']
+    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+const page = await browser.newPage({ viewport: { width: W, height: H } });
+page.on('pageerror', (e) => console.error('錯誤：', e.message));
+page.on('console', (m) => m.type() === 'error' && console.error('主控台：', m.text()));
+await page.goto(`http://127.0.0.1:${port}/`);
+
+await page.evaluate(async ([track, level, stub, listCalls, off, hide, pick]) => {
+  // 佔位方塊：[材質鍵, 寬高深, 中心（原點在底部中央，正面朝 +z）, 顏色]
+  const BOXES = {
+    'nm-sign': [['paint', [230, 66, 14], [0, 133, 0], 0xff3fa4], ['glow', [200, 36, 4], [0, 133, 8], 0xffd21f], ['paint', [36, 210, 30], [-170, 65, 0], 0xff3fa4], ['paint', [36, 210, 30], [170, 65, 0], 0xff3fa4]],
+    'nm-boba': [['paint', [110, 170, 110], [0, 85, 0], 0xffffff], ['paint', [120, 30, 120], [0, 185, 0], 0x4a22a0], ['glow', [14, 70, 14], [20, 215, 0], 0xff3fa4]],
+    'nm-candy': [['paint', [70, 40, 70], [0, 20, 0], 0xff3fa4], ['paint', [10, 180, 10], [0, 130, 0], 0xffffff], ['glow', [60, 190, 60], [0, 125, 0], 0xff3fa4]],
+    'nm-scoop': [['paint', [120, 40, 120], [0, 20, 0], 0x25dcff], ['paint', [130, 14, 130], [0, 100, 0], 0xffd21f], ['glow', [90, 6, 90], [0, 40, 0], 0xffd21f]],
+    'nm-ringtoss': [['paint', [130, 12, 70], [0, 6, 0], 0xffd21f], ['paint', [20, 80, 20], [-40, 50, 0], 0xff3fa4], ['paint', [20, 80, 20], [0, 50, 0], 0x25dcff], ['paint', [20, 80, 20], [40, 50, 0], 0xff3fa4]],
+    'nm-cart': [['paint', [150, 60, 90], [0, 50, 0], 0xff3fa4], ['paint', [160, 20, 100], [0, 110, 0], 0xffd21f], ['glow', [140, 8, 8], [0, 95, 46], 0xffffff]],
+    'nm-goldfish': [['paint', [190, 80, 80], [0, 0, 0], 0xffd21f], ['glow', [14, 20, 84], [40, 10, 0], 0x4a22a0], ['paint', [10, 70, 6], [-100, 0, 0], 0xff3fa4]],
+    'nm-arrow': 'arrow',
+  };
+  const at = '/games/kart/';
+  const [THREE, { TRACKS }, scene3d, { createPost }, photo, models, hdri, engine, net, forged, loadout] = await Promise.all([
+    import('/vendor/three/three.module.js'), import(`${at}tracks.js`), import(`${at}scene3d.js`),
+    import(`${at}post.js`), import(`${at}photo-materials.js`), import(`${at}scenery-models.js`), import(`${at}hdri.js`),
+    import(`${at}engine.js`), import(`${at}net.js`), import(`${at}forged.js`), import(`${at}loadout.js`),
+  ]);
+  if (!(await photo.loadPhotoTextures(level))) throw new Error('照片材質載不起來');
+  // 和遊戲一樣先載場景模型、鑄造車身、人偶與天空照片，不然看到的是備用版
+  await Promise.all([models.loadSceneryModels(), forged.loadForged(level), models.loadPilotModels(), hdri.loadHdri(level)]);
+  const t = TRACKS.find((x) => x.id === track);
+  if (!t) throw new Error(`沒有這條賽道：${track}`);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1280;
+  canvas.height = 720;
+  canvas.style.cssText = 'position:fixed;inset:0';
+  document.body.replaceChildren(canvas);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  renderer.setSize(1280, 720, false);
+  renderer.info.autoReset = false;
+  scene3d.setupRenderer(THREE, renderer, t, level);
+  const players = [{ id: 1, name: 'P1', color: '#d94f3a', loadout: { ...loadout.DEFAULT_LOADOUT } }];
+  const race = engine.createRace({ track: t, players, seed: 1 });
+  race.phase = 'race';
+  if (off) {
+    (await import(`${at}night-market.js`)).useKitSource(() => null);
+  } else if (stub) {
+    const [{ useKitSource }, { mergeParts }] = await Promise.all([import(`${at}night-market.js`), import(`${at}models.js`)]);
+    useKitSource((T, fine, name) => {
+      const parts = BOXES[name];
+      if (!parts) return null;
+      if (parts === 'arrow') {
+        // 佔位的胖箭頭：一個箭頭形狀擠出來，箭尖朝 +x、厚度沿 z
+        const sh = new T.Shape();
+        sh.moveTo(70, 0); sh.lineTo(10, 55); sh.lineTo(10, 22); sh.lineTo(-70, 22); sh.lineTo(-70, -22); sh.lineTo(10, -22); sh.lineTo(10, -55); sh.closePath();
+        const g = new T.ExtrudeGeometry(sh, { depth: 14, bevelEnabled: false }).translate(0, 0, -7);
+        return { geometries: () => ({ glow: mergeParts(T, [{ geo: g, color: 0xffd21f }]) }) };
+      }
+      const out = {};
+      for (const key of ['paint', 'glow']) {
+        const list = parts.filter((b) => b[0] === key).map(([, [w, h, d], at3, color]) => ({ geo: new T.BoxGeometry(w, h, d), at: at3, color }));
+        if (list.length) out[key] = mergeParts(T, list);
+      }
+      return { geometries: () => out };
+    });
+  }
+  const world = scene3d.createKartScene(THREE, { track: t, players, quality: level });
+  world.setupHdri?.(renderer);
+  world.hideLabel?.(1);
+  // --hide=名稱,名稱：把這些名字的網格藏起來（找畫面上多出來的東西）
+  world.scene.traverse((o) => { if (hide.includes(o.name)) o.visible = false; });
+  if (hide.includes('SHADERS')) world.scene.traverse((o) => { if (o.isMesh && o.material?.isShaderMaterial) o.visible = false; });
+  world.scene.traverse((o) => { if (hide.includes('SHADOWOFF') && o.name === 'nm-body') o.receiveShadow = false; });
+  const post = createPost(THREE, renderer, { quality: level, track: t, scene: world.scene, sky: world.sky });
+  const cam = scene3d.createChaseCamera(THREE, 68);
+  cam.aspect = 16 / 9;
+  cam.updateProjectionMatrix();
+  const lens = scene3d.cameraFor(race.cc);
+  const kart = race.karts[0];
+  const speed = 330; // 世界單位每秒，鏡頭收斂只看距離與時間，抓接近實際巡航的速度
+  const dt = t.spacing / speed;
+  let clock = 0;
+  const step = (i) => {
+    const p = t.pts[((i % t.n) + t.n) % t.n];
+    Object.assign(kart, { x: p.x, y: p.y, z: p.z, angle: p.angle, moveAngle: p.angle, speed, hop: 0 });
+    const view = net.viewFromRace(race);
+    clock += dt;
+    world.update(view, clock);
+    scene3d.updateChaseCamera(cam, view.karts[0], dt, { groundAt: world.groundAt, ...lens.view });
+  };
+  window.__ride = (p) => {
+    cam.userData.yaw = null;
+    cam.userData.lift = null;
+    for (let i = p - 60; i <= p; i++) step(i);
+    // 畫兩次：第一次先把後製用的畫面填起來；數字取第二次
+    post.render(world.scene, cam, { x: 0, y: 0, w: 1280, h: 720, speed: 0.35 });
+    renderer.info.reset();
+    post.render(world.scene, cam, { x: 0, y: 0, w: 1280, h: 720, speed: 0.35 });
+    const { triangles, calls } = renderer.info.render;
+    // --calls：列出視錐裡的網格，依名稱統計（找哪裡的繪圖呼叫多）
+    let names = null;
+    if (listCalls) {
+      names = {};
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      world.scene.traverseVisible((o) => {
+        if (!o.isMesh && !o.isPoints && !o.isLine) return;
+        if (o.frustumCulled && !frustum.intersectsObject(o)) return;
+        const key = o.name || `(${o.material?.name || o.geometry?.type})`;
+        const tris = ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
+        const [c, t] = names[key] ?? [0, 0];
+        names[key] = [c + 1, t + tris];
+      });
+    }
+    let hit = null;
+    if (pick.length === 2) {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((pick[0] / 1280) * 2 - 1, 1 - (pick[1] / 720) * 2), cam);
+      hit = ray.intersectObjects(world.scene.children, true).slice(0, 8).map((h) => `${h.face ? ['a', 'b', 'c'].map((k) => [0, 1, 2].map((c) => Math.round(h.object.geometry.attributes.position.array[h.face[k] * 3 + c])).join(',')).join(' ') : ''} `+`${h.object.name || h.object.type}[${h.object.geometry?.type}|${h.object.material?.type}|${h.object.parent?.name}|${Math.round(h.point.x)},${Math.round(h.point.y)},${Math.round(h.point.z)}]@${Math.round(h.distance)}`).join(' > ');
+    }
+    return { triangles, calls, names, hit };
+  };
+  window.done = true;
+}, [id, quality, stub, Boolean(flags.calls), Boolean(flags.off), (flags.hide ?? '').split(',').filter(Boolean), (flags.pick ?? '').split(',').filter(Boolean).map(Number)]);
+await page.waitForFunction(() => window.done, null, { timeout: 300_000 });
+
+for (const p of points) {
+  const stats = await page.evaluate((pt) => window.__ride(pt), p);
+  await page.screenshot({ path: nameOf(p), type: nameOf(p).endsWith('.png') ? 'png' : 'jpeg', ...(nameOf(p).endsWith('.png') ? {} : { quality: 90 }) });
+  console.log(`${id} ${quality} 取樣點 ${p} → ${nameOf(p)}　三角形 ${stats.triangles}　繪圖呼叫 ${stats.calls}`);
+  if (stats.hit) console.log(`  --pick 打到：${stats.hit}`);
+  if (stats.names) console.log(Object.entries(stats.names).sort((a, b) => b[1][1] - a[1][1]).slice(0, 40).map(([k, [c, t]]) => `${k}×${c}(${Math.round(t / 1000)}k)`).join('　'));
+}
+await browser.close();
+await app.stop();

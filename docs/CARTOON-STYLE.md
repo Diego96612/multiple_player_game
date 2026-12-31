@@ -143,7 +143,23 @@ npm run forge -- --scene=<場景名>       # 改模型後才需要
 
 ## 八、目前狀態
 
-- 卡通風**還沒開始做**，程式和模型都沒有改，這份說明就是起點。
+- 第一段樣板「巨人的夜市」**已做好，在分支 `cartoon-nightmarket`**，監管者看圖驗收過，等需求方說可以才推 `main`。
+
+**怎麼做的**
+
+- 遊戲端都在 `night-market.js`：範圍與區塊在 `NM`，判斷函式是 `inNightMarket()`；`nightMarketReady()` 為 false（模型沒載到）時，整段維持原本的城市。`road.js`、`city.js`、`streets.js`、`scenery.js`、`themes.js` 只負責在這一段跳過原本的東西。
+- 坡道用規格表的建議高度，坡頂在取樣點約 1034。
+- 模型：`tools/blender/nightmarket.py` → `models/nightmarket.bin`（861 KB），`node tools/blender/forge.js --scene=nightmarket` 重建。八個零件 `nm-*`，各有 `-low`；材質鍵只有 `paint` 和 `glow`，箭頭的 `glow` 是白色，由 `instanceColor` 染色。
+- 拍圖：`tools/shot-ride.mjs`（跟車鏡頭、含後製，會印出面數與繪圖呼叫）。
+- 效能（高畫質，車尾視角）：取樣點 1070 從 813 萬面、457 次降到 772 萬面、438 次，其他位置也都比改前少。
+- 測試：這一段兩旁拿掉 81 塊地與 88 塊招牌，所以 `scenery-models.test.js` 的招牌面數下限改成 40,000，`house-materials.test.js` 的低畫質不再要求有街屋模型。
+
+**還沒做、要注意的**
+
+- **手機畫面還是舊的城市**：手機不下載 `nightmarket.bin`，只有坡道會跟著變。要讓手機也看到，得把 `-low` 版另外輸出成小檔，再讓 `phone-view.js` 下載。
+- 加速板的花紋有鋸齒，是原本的貼圖，還沒改成卡通風。
+- 夜市前後的城市還是寫實風，等需求方決定後再套用。
+- `tests/e2e/awake.test.js` 第一條（Wake Lock）在雲端沒過，沒改過的 `main` 也一樣，跟這次無關，原因還沒查。
 - 天燈山城的「紅燈籠老街」是寫實風，已經在 `main` 上。它先留著，不要套到其他地方，之後再照新風格重做。
 - 還沒處理的舊問題：卡頓與畫質（固定 1080p、開賽前先編譯著色器），需求方說先不做。
 - 還沒量過：RTX 5070 的實際幀數。遊戲中按 `F` 會顯示。

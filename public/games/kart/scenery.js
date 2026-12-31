@@ -16,6 +16,7 @@ import { buildCity } from './city.js';
 import { sceneryKit } from './scenery-models.js';
 import { AD_TEXT, bannerText } from './sign-text.js';
 import { inOldStreet } from './lantern-scape.js';
+import { inNightMarket, nightMarketReady } from './night-market.js';
 import { buildBay, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 import { buildValley } from './valley.js';
 
@@ -28,6 +29,9 @@ function buildTrackside(ctx) {
   const { pts } = track;
   const n = pts.length;
   const { solid } = ctx;
+  // 夜市那一段（night-market.js）旁邊不放看板與箭頭牌
+  const market = nightMarketReady(THREE, track, q.crowd === 1);
+  const inMarket = (i) => market && inNightMarket(track, i);
   const fine = q.crowd === 1;
   const put = (geo, x, z, rot = 0, h = groundHeight(track, x, z), mat = solid) => {
     const m = new THREE.Mesh(geo, mat);
@@ -102,7 +106,7 @@ function buildTrackside(ctx) {
   const tyres = [];
   for (let i = 0; i < n; i++) {
     const bend = corner[i];
-    if (Math.abs(bend) < 0.55 || pts[i].wall) continue;
+    if (Math.abs(bend) < 0.55 || pts[i].wall || inMarket(i)) continue;
     const side = -Math.sign(bend);
     const p = pts[i];
     const at = (off) => [p.x + p.nx * off * side, p.y + p.ny * off * side];
@@ -155,7 +159,7 @@ function buildTrackside(ctx) {
   const bh = lit ? 37 : 16;
   const mid = lit ? 44 : 26;
   for (let i = Math.floor(gap / 2), k = 0; i < n; i += gap) {
-    if (pts[i].wall || Math.abs(corner[i]) > 0.3) continue;
+    if (pts[i].wall || inMarket(i) || Math.abs(corner[i]) > 0.3) continue;
     const p = pts[i];
     for (const side of [1, -1]) {
       const x = p.x + p.nx * (half + 42) * side;

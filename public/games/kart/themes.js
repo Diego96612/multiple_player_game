@@ -11,6 +11,7 @@ import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
 import { buildLanternScape, clothLantern, inOldStreet, installLanternWalls, roundLantern } from './lantern-scape.js';
 import { buildOldStreet } from './lantern-street.js';
+import { inNightMarket, nightMarketReady } from './night-market.js';
 import { HOUSE_LOOKS, installHouseMaterials } from './house-materials.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
@@ -714,10 +715,11 @@ export function buildFestoons(ctx) {
   const { pts, n } = track;
   const w = trackInfo(track).half + 50;
   const busy = [...track.gates, ...track.jumps.map((j) => j.seg), 0];
+  const market = nightMarketReady(THREE, track, ctx.q.crowd === 1); // 夜市那一段不掛旗
   const list = [];
   for (let i = 18; i < n - 12; i += 34) {
     const p = pts[i];
-    if (p.wall || busy.some((g) => Math.min(Math.abs(g - i), n - Math.abs(g - i)) < 9)) continue;
+    if (p.wall || (market && inNightMarket(track, i)) || busy.some((g) => Math.min(Math.abs(g - i), n - Math.abs(g - i)) < 9)) continue;
     // 頭頂有橋的地方、柱子會踩到別段路的地方都不放
     if (pts.some((o) => o.bridge && Math.hypot(o.x - p.x, o.y - p.y) < w + 70)) continue;
     if ([-1, 1].some((s) => trackDistance(track, p.x + p.nx * s * w, p.y + p.ny * s * w).d < w - 20)) continue;

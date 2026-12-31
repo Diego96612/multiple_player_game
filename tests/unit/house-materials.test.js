@@ -463,7 +463,8 @@ test('霓虹高架：離路近的街屋與大樓用 Blender 精緻版（合計�
       assert.ok((fine.get('machine') ?? 0) <= FINE_TOWERS[quality], `${quality} 精緻版大樓太多`);
       assert.ok(faces <= 2_000_000, `${quality} 精緻版合計 ${faces} 面`);
     }
-    assert.ok(STREET_STYLES.some((s) => far.get(`${s.name}-far`)), `${quality} 沒有 -low 版街屋`);
+    // 低畫質只換離路 250 以內的街屋，那幾塊地幾乎都在「巨人的夜市」兩旁，夜市開著時已經清空
+    if (quality !== 'low') assert.ok(STREET_STYLES.some((s) => far.get(`${s.name}-far`)), `${quality} 沒有 -low 版街屋`);
     // 立面著色器的窗格邊緣用 smoothstep( r - fw, r + fw )：fw 是 0 時結果未定義（屋頂邊緣一排 NaN 黑點），要有下限
     const facade = fs.readFileSync(new URL('../../public/games/kart/city-buildings.js', import.meta.url), 'utf8');
     assert.match(facade, /vec2 fw = max\( fwidth\( g \), vec2\( 1e-4 \) \);/);

@@ -6,6 +6,7 @@ import { chain, material } from './materials.js';
 import { animate, pick } from './parts.js';
 import { streetTrees } from './foliage.js';
 import { PODIUM_CLEAR, PODIUM_SITES } from './sites.js';
+import { NM, nightMarketNear } from './night-market.js';
 
 /** 路網的方向與原點：u 沿高架橋方向、v 沿地面斜線方向 */
 export const GRID = Object.freeze({ angle: 0.751, u0: 3996, v0: -750, reach: 1700 });
@@ -106,6 +107,11 @@ function cuts(from, to, n, id, seed) {
 }
 
 const cache = new WeakMap();
+const cacheMarket = new WeakMap(); // 夜市模型有載到時的版本（兩旁清空）
+/** 夜市那一段離中心線這麼遠以內不蓋建築 */
+const MARKET_CLEAR = 780;
+/** 這個點在夜市範圍內：離這一段夠近，而且最近的賽道取樣點本身就在 950～1300（別段路旁邊的東西不動） */
+const inMarketZone = (track, x, y) => nightMarketNear(track, x, y, MARKET_CLEAR) && ((i) => i >= NM.from && i <= NM.to)(trackDistance(track, x, y).index);
 
 /**
  * 整座城的配置（同一條賽道只算一次）
@@ -113,8 +119,9 @@ const cache = new WeakMap();
  *   segments 每段路：axis 'u' 表示沿 v 方向延伸（u 固定）；type 為 road（車道）、path（步道）
  *   pieces 街廓墊高的人行道與草地；lots 建築地塊，u0~u1、v0~v1 為路網座標，dist 為離賽道多遠
  */
-export function cityPlan(track) {
+export function cityPlan(track, market = false) {
   let plan = cache.get(track);
+  if (plan && market) return marketPlan(track, plan);
   if (plan) return plan;
   const { half, landmarks } = trackInfo(track);
   const { pts } = track;
@@ -298,9 +305,19 @@ export function cityPlan(track) {
       }
     }
   }
-  plan = { lines: { u: U, v: V }, segments, crossings, pieces, lots, parkSign };
+  plan = { lines: { u: U, v: V }, segments, crossings, pieces, lots, parkSign, market: false };
   cache.set(track, plan);
-  return plan;
+  return market ? marketPlan(track, plan) : plan;
+}
+
+/** 夜市那一段兩旁不蓋公寓：範圍寬到跟車鏡頭看不到灰暗的樓擋在旁邊。事後從原計畫濾掉，其他地方的亂數與配置完全不變 */
+function marketPlan(track, plan) {
+  let m = cacheMarket.get(track);
+  if (!m) {
+    m = { ...plan, lots: plan.lots.filter((l) => !inMarketZone(track, l.x, l.y)), market: true };
+    cacheMarket.set(track, m);
+  }
+  return m;
 }
 
 /**
@@ -760,9 +777,11 @@ export function buildStreets(ctx, plan, extra) {
   const fine = q.crowd === 1;
   // 車流、行人、街道家具只放在賽道附近：場地放大後，光看「離場地多遠」會把整片市區都算進來
   const keep = q.detail > 1 ? 1300 : q.pbr ? 1000 : 520;
-  const nearTrack = (x, z) => outside(x, z) < keep && trackDistance(track, x, z).d < keep;
+  const nearTrack = (x, z) => outside(x, z) < keep && trackDistance(track, x, z).d < keep && !(plan.market && inMarketZone(track, x, z));
   /** 高的東西（路燈、樹）不能在高架橋底下 */
   const underDeck = (x, z) => {
+    // 夜市那一段（night-market.js）旁邊的路燈、樹一律不放
+    if (plan.market && inMarketZone(track, x, z)) return true;
     if (outside(x, z) > FAR) return false;
     const t = trackDistance(track, x, z);
     return pts[t.index].bridge && t.d < half + 24;

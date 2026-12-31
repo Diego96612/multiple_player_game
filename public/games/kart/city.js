@@ -9,6 +9,7 @@ import { buildBuildings } from './city-buildings.js';
 import { sceneryKit } from './scenery-models.js';
 import { object, place } from './kit.js';
 import { HALL_NAME, STATION_NAME } from './sign-text.js';
+import { inNightMarket, nightMarketReady } from './night-market.js';
 
 /** 高架捷運：沿著 v = 1015 的大道，車站在起跑線南邊 */
 const METRO = { v: 2030, from: -1800, to: 7800, deck: 70, station: 3520, speed: 120, dwell: 7 };
@@ -550,7 +551,10 @@ export function buildCity(ctx) {
   const { pts } = track;
   const n = pts.length;
   ctx.spot = tex.softSpot(THREE, 64);
-  const plan = cityPlan(track);
+  // 夜市那一段：兩旁不蓋公寓、不放路燈（模型沒載到就整段維持原本的城市）
+  const market = nightMarketReady(THREE, track, q.crowd === 1);
+  const inMarket = (i) => market && inNightMarket(track, i);
+  const plan = cityPlan(track, market);
   const built = buildBuildings(ctx, plan, (site) => {
     buildHall(ctx, site, landmarks.find((m) => m.type === 'opera'));
     buildTower(ctx, site, landmarks.find((m) => m.type === 'tower'));
@@ -562,7 +566,7 @@ export function buildCity(ctx) {
   buildWheel(ctx, landmarks.find((m) => m.type === 'wheel'));
 
   // 護欄在路面上灑出的淡淡光暈（護欄本身在 road.js）
-  const cut = (i) => pts[i].wall && pts[(i + 1) % n].wall;
+  const cut = (i) => (pts[i].wall && pts[(i + 1) % n].wall) || inMarket(i);
   barriers(track).forEach((wall, at) => {
     const side = at ? 1 : -1;
     const geo = ribbon(THREE, track, (i) => [[side * (wall[i] - 40), 0.8, 0], [side * wall[i], 0.8, 0.5]], { skip: cut });
@@ -580,7 +584,7 @@ export function buildCity(ctx) {
     const p = pts[i];
     const x = p.x + p.nx * side * (half + 33);
     const y = p.y + p.ny * side * (half + 33);
-    if (p.tunnel || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
+    if (p.tunnel || inMarket(i) || (!p.bridge && trackDistance(track, x, y).d < half + 31)) continue;
     const reach = p.bridge ? half + 5 : half + 33;
     // 高架上的燈一盞冷白、一盞暖黃交錯，光池才不會整條橋同一種慘白
     all.push({ x: p.x + p.nx * side * reach, z: p.y + p.ny * side * reach, y: p.z, rot: Math.atan2(p.ny * side, -p.nx * side), color: k % 4 < 2 ? 0xcfdcff : 0xffc07a });

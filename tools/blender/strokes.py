@@ -26,6 +26,7 @@ S = {
     "人": "kc ii eo at|jh mm ts",
     "入": "hb jc ke nn us|kf hn as",
     "大": "bh th|kb ki gp bt|ki on tt",
+    "巨": "dc sc|dh oh om|dm om|dc dr tr",
     "天": "dc qc|bi ti|kc kk gp bt|kk on tt",
     "水": "kb kt ht|cg hg fl bp|rf ni|lg om tr",
     "小": "kb kt ht|ei dm bp|ph rl tp",

@@ -12,6 +12,7 @@ import { photoRock } from './valley-scape.js';
 import { buildStreetWalk } from './street-walk.js';
 import { inOldStreet } from './lantern-scape.js';
 import { oldStreetReady } from './lantern-street.js';
+import { buildNightMarket, inNightMarket, nightMarketReady } from './night-market.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
@@ -448,7 +449,9 @@ function buildSurface(ctx) {
       ? Object.assign(material(ctx, 'asphalt', { own: true, vertexColors: false, ...shine }), { map: maps.color, roughnessMap: maps.data, bumpMap: maps.data })
       : new THREE.MeshLambertMaterial({ map: maps.color, ...lay });
   if (asphalt.bumpMap) safeBump(asphalt);
-  const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / ROAD_TILE) }), asphalt);
+  // 夜市那一段（night-market.js）有自己的紫色路面，原本的柏油在這一段不畫
+  const nm = (i) => ctx.nmOn && inNightMarket(track, i) && inNightMarket(track, i + 1);
+  const road = new THREE.Mesh(ribbon(THREE, track, flat, { repeat: Math.round(track.length / ROAD_TILE), skip: nm }), asphalt);
   road.name = 'asphalt';
   group.add(road);
 
@@ -552,6 +555,9 @@ function buildBarriers(ctx) {
   const posts = [];
   // 天燈山城的紅燈籠老街換成石欄杆（lantern-street.js 蓋），這段的鋼板與立柱跳過；碰撞位置不變
   const stone = oldStreetReady(THREE, track, fine) ? (i) => inOldStreet(track, i % n) : () => false;
+  // 夜市那一段的護牆由 night-market.js 畫（位置一樣照 barriers()）
+  const market = ctx.nmOn ? (i) => inNightMarket(track, i % n) : () => false;
+  const hidden = (i) => stone(i) || market(i);
   barriers(track).forEach((wall, at) => {
     const side = at ? 1 : -1;
     const spot = (i, out) => {
@@ -577,7 +583,7 @@ function buildBarriers(ctx) {
       const w = profile.length;
       for (let r = 0; r + 1 < rows.length; r++) {
         const [a, b] = [pts[rows[r] % n], pts[rows[r + 1] % n]];
-        if ((a.wall && b.wall) || (stone(rows[r]) && stone(rows[r + 1]))) continue;
+        if ((a.wall && b.wall) || (hidden(rows[r]) && hidden(rows[r + 1]))) continue;
         for (let k = 0; k + 1 < w; k++) {
           const v = base + r * w + k;
           faces.push(v, v + w, v + 1, v + 1, v + w, v + w + 1);
@@ -588,7 +594,7 @@ function buildBarriers(ctx) {
     if (neon) strip([[2.1, 6.9], [2.16, 7.3]], glowPos, glowIdx, glowCol);
     const every = neon ? 8 : fine ? 2 : 6;
     for (let i = 0; i < n; i += every) {
-      if (pts[i].wall || stone(i)) continue;
+      if (pts[i].wall || hidden(i)) continue;
       posts.push({ ...spot(i, neon ? 3.1 : 2), rot: -pts[i].angle + (side > 0 ? 0 : Math.PI) });
     }
   });
@@ -654,9 +660,11 @@ function viaductConcrete(ctx) {
  * 高架橋墩：基礎墩座、往上收的柱身、頂上外伸的帽梁與支承墊。
  * 比例照實景高架道路的單柱式橋墩抓，圓柱都用 24 面，近看才不會看到稜角
  */
-function viaductPier(THREE, pt, x, y, base, tall, half, color) {
+function viaductPier(THREE, pt, x, y, base, tall, half, color, across = false) {
   const top = base + tall;
   const angle = pt.angle;
+  // 帽梁原本的長邊是順著路走的（只有坡度很陡時才看得出來：梁頭會戳出橋面）；夜市那一段改成橫跨路面
+  const cap = across ? -angle + Math.PI / 2 : -angle;
   const parts = [
     // 基礎：埋在地面的承台與一圈倒角
     { geo: new THREE.BoxGeometry(34, 7, 34), at: [x, base + 3.5, y], rot: [0, -angle, 0], color },
@@ -665,8 +673,8 @@ function viaductPier(THREE, pt, x, y, base, tall, half, color) {
     { geo: new THREE.CylinderGeometry(10.5, 13.5, tall - 24, 24), at: [x, base + 12 + (tall - 24) / 2, y], color },
     { geo: new THREE.CylinderGeometry(13.5, 10.5, 7, 24), at: [x, top - 8.5, y], color },
     // 帽梁：中間厚、兩端薄的外伸梁，下緣再收一階
-    { geo: new THREE.BoxGeometry(half * 1.72, 7.5, 26), at: [x, top - 1.2, y], rot: [0, -angle, 0], color },
-    { geo: new THREE.BoxGeometry(half * 1.24, 5, 26), at: [x, top - 7.4, y], rot: [0, -angle, 0], color },
+    { geo: new THREE.BoxGeometry(half * 1.72, 7.5, 26), at: [x, top - 1.2, y], rot: [0, cap, 0], color },
+    { geo: new THREE.BoxGeometry(half * 1.24, 5, 26), at: [x, top - 7.4, y], rot: [0, cap, 0], color },
   ];
   // 支承墊：帽梁上四塊，橋面就落在上面（橫向沿路面法線、縱向沿前進方向），另外合併成深色的一組
   const pads = [];
@@ -678,6 +686,30 @@ function viaductPier(THREE, pt, x, y, base, tall, half, color) {
     }
   }
   return { parts, pads };
+}
+
+/** 把幾條帶子（ribbon 做出來的索引幾何，欄位一樣）接成一個 */
+function mergeRibbons(THREE, list) {
+  const out = new THREE.BufferGeometry();
+  const names = Object.keys(list[0].attributes);
+  for (const name of names) {
+    const size = list[0].attributes[name].itemSize;
+    const data = new Float32Array(list.reduce((sum, g) => sum + g.attributes[name].array.length, 0));
+    let at = 0;
+    for (const g of list) {
+      data.set(g.attributes[name].array, at);
+      at += g.attributes[name].array.length;
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(data, size));
+  }
+  const index = [];
+  let base = 0;
+  for (const g of list) {
+    for (const i of g.index.array) index.push(base + i);
+    base += g.attributes.position.count;
+  }
+  out.setIndex(index);
+  return out;
 }
 
 function buildBridges(ctx) {
@@ -701,7 +733,12 @@ function buildBridges(ctx) {
     // 高架橋用照片的清水混凝土（三向投影），載不到照片材質時退回程式算的混凝土
     const photoDeck = look.kind === 'viaduct' ? (ctx.viaductMat ??= viaductConcrete(ctx)) : null;
     const concrete = photoDeck ?? material(ctx, 'concrete', { color: look.deck, side: THREE.DoubleSide, vertexColors: false });
-    add(ribbon(THREE, track, () => [[-half + 2, 0.1], [-e, 0.1], [-e, -13], [-e * 0.6, -17], [e * 0.6, -17], [e, -13], [e, 0.1], [half - 2, 0.1]], { range }), concrete, 'bridge');
+    // 夜市那一段的橋面、護牆與燈帶由 night-market.js 畫（深紫、青光帶），這裡跳過
+    const nm = (i) => ctx.nmOn && inNightMarket(track, i) && inNightMarket(track, i + 1);
+    // 高架道路的橋面、兩側護牆同一種材質，燈帶都是同一種不受光的材質：各併成一個網格（繪圖呼叫從九次變兩次）
+    const solid = [ribbon(THREE, track, () => [[-half + 2, 0.1], [-e, 0.1], [-e, -13], [-e * 0.6, -17], [e * 0.6, -17], [e, -13], [e, 0.1], [half - 2, 0.1]], { range, skip: nm })];
+    const lights = [];
+    if (look.kind !== 'viaduct') add(solid.pop(), concrete, 'bridge');
     const railMat = material(ctx, 'painted', { color: look.rail, side: THREE.DoubleSide, vertexColors: false });
     const stripMat = () => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
     const stripHue = (i) => stripColor(THREE, i);
@@ -709,20 +746,26 @@ function buildBridges(ctx) {
       const x = side * (half + 4);
       if (look.kind === 'viaduct') {
         // 高架道路：實心護牆，頂上一條燈帶；燈帶顏色沿橋一段一段換（青、洋紅、暖黃）
-        add(ribbon(THREE, track, () => [[x, 0], [x, 11]], { range }), concrete, 'rail');
-        add(ribbon(THREE, track, () => [[x - 1.6, 11], [x + 1.6, 12.4]], { range, color: stripHue }), stripMat(), 'rail');
+        solid.push(ribbon(THREE, track, () => [[x, 0], [x, 11]], { range, skip: nm }));
+        lights.push(ribbon(THREE, track, () => [[x - 1.6, 11], [x + 1.6, 12.4]], { range, color: stripHue, skip: nm }));
         // 橋底的燈帶：外緣腹板下方一條，另一條藏在斜底板的折線上，從橋下抬頭就看得到
         const out = side * (e + 0.3);
-        add(ribbon(THREE, track, () => [[out, -4.2], [out, -6.4]], { range, color: stripHue }), stripMat(), 'bridge-glow');
-        add(ribbon(THREE, track, () => [[side * (e - 1.2), -13.4], [side * (e - 3.4), -14.8]], { range, color: stripHue }), stripMat(), 'bridge-glow');
+        lights.push(ribbon(THREE, track, () => [[out, -4.2], [out, -6.4]], { range, color: stripHue, skip: nm }));
+        lights.push(ribbon(THREE, track, () => [[side * (e - 1.2), -13.4], [side * (e - 3.4), -14.8]], { range, color: stripHue, skip: nm }));
       } else {
         // 看得到風景的橋：矮矮的混凝土緣石加上兩道鋼管扶手
         add(ribbon(THREE, track, () => [[x - side * 1.5, 0], [x - side * 1.5, 3], [x + side * 1.5, 3], [x + side * 1.5, 0]], { range }), concrete, 'rail');
         for (const y of [6.6, 10]) add(ribbon(THREE, track, () => [[x, y], [x, y + 0.9]], { range }), railMat, 'rail');
       }
     }
+    if (look.kind === 'viaduct') {
+      add(mergeRibbons(THREE, solid), concrete, 'bridge');
+      // 燈帶原本分叫 rail 與 bridge-glow，併起來統一叫 rail（測試與截圖工具認這個名字）
+      add(mergeRibbons(THREE, lights), stripMat(), 'rail');
+    }
     const posts = [];
     const piers = [];
+    const nmPiers = [];
     const pads = [];
     for (let i = range.from; i <= range.to; i++) {
       const p = track.pts[i % track.n];
@@ -736,14 +779,17 @@ function buildBridges(ctx) {
         // 橋墩不能落在底下的路上
         if (tall < 14 || groundDistance(track, x, y).d < half + 38) continue;
         if (look.kind === 'viaduct') {
-          const built = viaductPier(THREE, p, x, y, base, tall, half, look.pier);
-          piers.push(...built.parts);
+          const inMarket = ctx.nmOn && inNightMarket(track, i);
+          const built = viaductPier(THREE, p, x, y, base, tall, half, inMarket ? 0x4a22a0 : look.pier, inMarket);
+          (inMarket ? nmPiers : piers).push(...built.parts);
           pads.push(...built.pads);
         } else piers.push({ geo: new THREE.CylinderGeometry(6, 8, tall, 12), at: [x, base + tall / 2, y], color: look.pier });
       }
     }
     if (posts.length) add(instances(THREE, new THREE.BoxGeometry(0.9, 8, 0.9).translate(0, 4, 0), railMat, posts), null, 'posts');
     if (piers.length) add(mergeParts(THREE, piers), look.kind === 'viaduct' ? concrete : material(ctx, 'concrete'), 'piers');
+    // 夜市那一段的橋墩（深紫）交給 night-market.js 併進它的網格，少一次繪圖呼叫
+    ctx.nmPiers = nmPiers;
     if (pads.length) add(mergeParts(THREE, pads), material(ctx, 'metal', { roughness: 0.6, metalness: 0.4 }), 'pier-pads');
     if (look.kind === 'suspension') suspension(ctx, range, half, look);
   }
@@ -1284,6 +1330,8 @@ export function buildRoad(ctx) {
   const group = new THREE.Group();
   group.name = 'road';
   const own = { ...ctx, group };
+  // 夜市模型沒載到就整段維持原本的樣子（night-market.js）
+  own.nmOn = nightMarketReady(THREE, ctx.track, ctx.q.crowd === 1);
   buildSurface(own);
   buildStreetWalk(own);
   group.traverse((o) => { o.receiveShadow = true; });
@@ -1292,5 +1340,6 @@ export function buildRoad(ctx) {
   buildBridges(own);
   buildBarriers(own);
   buildTunnels(own);
+  if (own.nmOn) buildNightMarket(own);
   ctx.group.add(group);
 }

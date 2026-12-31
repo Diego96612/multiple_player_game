@@ -449,6 +449,8 @@ npm start
   - `models/pilots.bin`：師徒四人的人偶，由 `tools/blender/pilots.py` 建好（`node tools/blender/forge.js --scene=pilots` 重建，`PILOTS=pig` 只重建一個角色），零件分開並有樞紐點，動作寫在 `kart-models.js` 的 `PILOT_ACTIONS`
   - `item-models.js`：道具的 3D 造型，全部來自 `models/items.bin`（Blender 建的精細版與手機版 `-low`）；載不到模型時，比賽裡改畫 `item-art/` 的圖，比賽照常進行
   - `models/items.bin`：七種道具、能量晶片和道具箱的模型，由 `tools/blender/items.py` 建好（`node tools/blender/forge.js --scene=items` 重建）
+  - `night-market.js`：霓虹高架的「巨人的夜市」（取樣點 950～1300）：大坡道、紫色路面、斜牆、廣場與巨型攤子；模型沒載到就維持原本的城市
+  - `models/nightmarket.bin`：夜市的八個巨型物件（精緻版與 `-low`），由 `tools/blender/nightmarket.py` 建好（`node tools/blender/forge.js --scene=nightmarket` 重建）
   - `models/podium.bin`：頒獎台與獎盃（精緻版與 `-low`），由 `tools/blender/podium.py` 建好（`node tools/blender/forge.js --scene=podium` 重建）
   - `flytrap.js`：食人花在車上的樣子與動作：姿勢時間軸（長出來、開合、伸出去、咬到、彈回、咬空、枯萎），莖沿三次曲線平滑變形
   - `item-art/`：說明頁用的道具圖，透明底 512×512 的 PNG，由 `tools/shot-items.mjs --art` 產生

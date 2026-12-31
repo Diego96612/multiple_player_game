@@ -519,7 +519,8 @@ test('霓虹高架高、中畫質用立體招牌（合併成少數幾個網格�
   };
   const high = look('high');
   assert.ok(high.signs > 0 && high.signs <= 8, `立體招牌的繪製次數：${high.signs}`);
-  assert.ok(high.triangles > 50000 && high.triangles < 350000, `立體招牌的三角形：${high.triangles}`);
+  // 「巨人的夜市」（取樣點 950～1300）兩旁的房子連同 88 塊招牌都拿掉了，剩 41 塊、約 47,000 面
+  assert.ok(high.triangles > 40000 && high.triangles < 350000, `立體招牌的三角形：${high.triangles}`);
   assert.equal(high.hall, 1);
   assert.equal(high.station, 2);
   const mid = look('mid');
@@ -897,6 +898,88 @@ test('賽車手：樞紐點合理、手握方向盤、背後的道具在背後�
       const top = pilotPart(`pilot-${who}-${prop}${suffix}`).box.max.y;
       const head = pilotPart(`pilot-${who}-head${suffix}`).box.max.y;
       assert.ok(top > head + 1.5, `${PILOTS[who].name}${suffix}的${prop}要高過頭頂（${top.toFixed(1)}，頭 ${head.toFixed(1)}）`);
+    }
+  }
+});
+
+// 巨人的夜市（tools/blender/nightmarket.py → models/nightmarket.bin）：八個巨型物件與手機版
+test('巨人的夜市：八個物件都有精細版與手機版，只用 paint、glow 兩種材質，面數、檔案大小在上限內', async () => {
+  await loadSceneryModels();
+  const fs = await import('node:fs');
+  const names = ['nm-sign', 'nm-boba', 'nm-goldfish', 'nm-scoop', 'nm-candy', 'nm-ringtoss', 'nm-cart', 'nm-arrow'];
+  for (const name of names) {
+    for (const [suffix, max] of [['', name === 'nm-sign' ? 25000 : 12000], ['-low', name === 'nm-sign' ? 2500 : 1200]]) {
+      const kit = sceneryKit(THREE, name + suffix);
+      assert.ok(kit, `少了 ${name}${suffix}`);
+      let triangles = 0;
+      for (const [key, g] of Object.entries(kit.geometries())) {
+        assert.ok(key === 'paint' || key === 'glow', `${name}${suffix} 有不該出現的材質鍵 ${key}`);
+        assert.ok(g.attributes.position.array.every(Number.isFinite), `${name}${suffix} 的座標有非有限數`);
+        assert.ok(g.attributes.normal.array.every(Number.isFinite), `${name}${suffix} 的法線有非有限數`);
+        triangles += g.index.count / 3;
+      }
+      assert.ok(triangles > 300 && triangles <= max, `${name}${suffix} 面數 ${triangles}，上限 ${max}`);
+    }
+  }
+  const size = fs.statSync(new URL('../../public/games/kart/models/nightmarket.bin', import.meta.url)).size;
+  assert.ok(size <= 1024 * 1024, `nightmarket.bin ${size} 位元組，超過 1 MB`);
+});
+
+test('巨人的夜市：大小與原點照規格；招牌下緣在 100 以上、柱子在路面外；顏色只有六種（加遮蔽變暗）', async () => {
+  await loadSceneryModels();
+  const box = (name) => {
+    const b = new THREE.Box3();
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      g.computeBoundingBox();
+      b.union(g.boundingBox);
+    }
+    return b;
+  };
+  const near = (v, want, tol, what) => assert.ok(Math.abs(v - want) <= tol, `${what}：${v.toFixed(1)}，應約 ${want}`);
+  for (const suffix of ['', '-low']) {
+    const boba = box(`nm-boba${suffix}`);
+    near(boba.max.y - boba.min.y, 230, 4, '奶茶高度');
+    near(boba.min.y, 0, 1, '奶茶底部');
+    const fish = box(`nm-goldfish${suffix}`);
+    near(fish.max.x - fish.min.x, 190, 8, '金魚長度');
+    assert.ok(fish.max.x > 0 && fish.min.x < 0 && Math.abs(fish.min.y + fish.max.y) < 30, '金魚原點在身體中心');
+    const scoop = box(`nm-scoop${suffix}`);
+    near(scoop.max.x - scoop.min.x, 120, 8, '撈金魚攤直徑');
+    near(box(`nm-candy${suffix}`).max.y, 220, 4, '糖葫蘆高度');
+    near(box(`nm-ringtoss${suffix}`).max.x - box(`nm-ringtoss${suffix}`).min.x, 130, 4, '套圈圈寬度');
+    near(box(`nm-cart${suffix}`).max.x - box(`nm-cart${suffix}`).min.x, 150, 6, '攤車寬度');
+    const arrow = box(`nm-arrow${suffix}`);
+    near(arrow.max.y - arrow.min.y, 90, 2, '箭頭高度');
+    assert.ok(arrow.max.x > 40 && arrow.min.x < -40 && Math.abs(arrow.min.y + arrow.max.y) < 1, '箭頭指向 +x、原點在中心');
+    // 招牌：路中間 |x| < 150 沒有低於 99 的東西；柱子在 |x| >= 150 之外，往下到 y=-40
+    for (const g of Object.values(sceneryKit(THREE, `nm-sign${suffix}`).geometries())) {
+      const p = g.attributes.position.array;
+      for (let i = 0; i < p.length; i += 3) {
+        if (Math.abs(p[i]) < 150) assert.ok(p[i + 1] >= 99, `nm-sign${suffix} 有零件擋到路：(${p[i].toFixed(1)}, ${p[i + 1].toFixed(1)})`);
+      }
+    }
+    const sign = box(`nm-sign${suffix}`);
+    near(sign.min.y, -40, 2.5, '招牌柱子下端');
+    // 箭頭本體是白色發光（遊戲端用 instanceColor 染色）
+    const glow = sceneryKit(THREE, `nm-arrow${suffix}`).geometries().glow;
+    assert.ok(glow && glow.attributes.color.array.every((v) => v > 0.99), '箭頭本體應該是純白的 glow');
+  }
+  // 顏色：每個頂點都是六種顏色之一乘上 0.6～1 的遮蔽
+  const PALETTE = [0x2a1458, 0x4a22a0, 0xffd21f, 0xff3fa4, 0x25dcff, 0xffffff].map((h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255]);
+  const c = new THREE.Color();
+  for (const name of ['nm-sign', 'nm-boba', 'nm-goldfish', 'nm-scoop', 'nm-candy', 'nm-ringtoss', 'nm-cart', 'nm-arrow']) {
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      const col = g.attributes.color.array;
+      for (let i = 0; i < col.length; i += 3) {
+        c.setRGB(col[i], col[i + 1], col[i + 2]);
+        c.convertLinearToSRGB();
+        const v = [c.r * 255, c.g * 255, c.b * 255];
+        const ok = PALETTE.some((p) => {
+          const k = Math.max(...v) / Math.max(...p);
+          return k >= 0.6 && k <= 1.01 && p.every((x, j) => Math.abs(x * k - v[j]) <= 4);
+        });
+        assert.ok(ok, `${name} 有調色盤以外的顏色：${v.map((x) => x.toFixed(0)).join(',')}`);
+      }
     }
   }
 });
