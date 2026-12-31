@@ -9,10 +9,12 @@ import { buildForestScape } from './forest-scape.js';
 import { CABIN_SCALE, facing, lodgeSites, millSites, nearestFew, oncoming, plots } from './sites.js';
 import { GATE_TEXT } from './sign-text.js';
 import { buildBayScape } from './bay-scape.js';
-import { buildLanternScape, installLanternWalls, roundLantern } from './lantern-scape.js';
+import { buildLanternScape, clothLantern, inOldStreet, installLanternWalls, roundLantern } from './lantern-scape.js';
+import { buildOldStreet } from './lantern-street.js';
 import { HOUSE_LOOKS, installHouseMaterials } from './house-materials.js';
 import { beachShopKit, cabinKit, lanternPoleKit, lighthouseKit, lookoutKit, millKit, monasteryKit, oldHouseKit, pagodaKit, parasolKit, pavilionKit, pierKit, stoneLanternKit, templeKit, tentKit, villaKit, waterWheelKit } from './buildings.js';
 import { festoonKits, gateKit } from './structures.js';
+import { GATE_FAR, installGateLook, reliefMesh } from './gate-look.js';
 import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture } from './parts.js';
 
 /** 跨在路上的大門，車子從底下穿過去 */
@@ -21,7 +23,11 @@ export function buildGates(ctx) {
   const { half } = trackInfo(track);
   const deco = track.theme.deco;
   const foot = half + 36;
-  const kit = (q.crowd === 1 && sceneryKit(THREE, `gate-${deco}`)) || gateKit(THREE, deco, foot, q.crowd === 1);
+  const model = q.crowd === 1 && sceneryKit(THREE, `gate-${deco}`);
+  const kit = model || gateKit(THREE, deco, foot, q.crowd === 1);
+  // 天燈牌樓：專用材質、金色浮雕貼片，遠處換省面版
+  const far = model && deco === 'lantern' && sceneryKit(THREE, `gate-${deco}-far`);
+  if (model && deco === 'lantern') installGateLook(ctx, foot);
   const lit = deco === 'neon' || deco === 'lantern';
   const text = GATE_TEXT[deco] ?? ['入口'];
   const style = {
@@ -40,6 +46,18 @@ export function buildGates(ctx) {
   track.gates.forEach((seg, at) => {
     const p = track.pts[seg];
     const gate = object(ctx, kit, 'gate', { fade: true });
+    if (far) {
+      const near = new THREE.Group();
+      near.add(...gate.children);
+      const low = object(ctx, far, 'gate-far', { fade: true });
+      ctx.group.remove(low);
+      const lod = new THREE.LOD();
+      lod.addLevel(near, 0);
+      lod.addLevel(low, GATE_FAR);
+      gate.add(lod);
+    }
+    const relief = model && deco === 'lantern' && reliefMesh(ctx, foot);
+    if (relief) gate.add(relief);
     gate.position.set(p.x, p.z, p.y);
     gate.rotation.y = -p.angle;
     const solid = textKit(`gatetext-${deco}-${at % text.length}`);
@@ -61,9 +79,11 @@ export function buildGates(ctx) {
       }
     }
     if (deco === 'lantern') {
-      // 梁下掛的燈籠（最低處離路面 100）
-      const hang = Array.from({ length: 9 }, (_, i) => ({ x: 0, y: lerp(-foot + 14, foot - 14, i / 8), h: 98, size: 0.8 }));
-      gate.add(instances(THREE, ctx.lanternGeo, fadeNear(glowing(THREE)), hang, { shadow: false }));
+      // 梁下掛的燈籠：Blender 牌樓的額枋底在 96，掛鉤頂到梁底、流蘇最低離路面約 80，
+      // 兩端讓開柱邊的雀替（垂花柱在 ±74，剛好在兩顆燈籠中間）；程式版的梁比較高，維持原樣
+      const end = model ? foot - 34 : foot - 14;
+      const hang = Array.from({ length: 9 }, (_, i) => ({ x: 0, y: lerp(-end, end, i / 8), h: model ? 89.5 : 98, size: 0.8 }));
+      gate.add(instances(THREE, clothLantern(THREE, q.crowd === 1), fadeNear(glowing(THREE)), hang, { shadow: false }));
     }
   });
 }
@@ -591,7 +611,11 @@ export function buildLantern(ctx) {
     }
   }
 
-  // 沿路的老街房屋：紅磚老屋、灰瓦白牆茶樓、山腳窄高街屋
+  // 第一座牌樓前後的紅燈籠老街：石欄杆、木燈柱與燈籠串、白牆黑瓦老屋（見 lantern-street.js）；模型沒載到時是 null，照舊蓋原本的
+  const street = buildOldStreet(ctx, fadeNear(glowing(THREE)));
+  const skip = (i) => street !== null && inOldStreet(track, i);
+
+  // 沿路的老街房屋：紅磚老屋、灰瓦白牆茶樓、山腳窄高街屋（老街那段換成白牆黑瓦老屋，精緻版的名額照舊算，其他地方不變）
   const lots = plots(track, { seed: 850, count: 10400, clear: 58, gap: 78, max: fine ? 220 : 70, box: [-240, -240, WORLD.w + 240, WORLD.h + 240], test: (p) => p.d < half + 147 && !pts[p.index].wall })
     .map((p) => ({ ...p, h: groundHeight(track, p.x, p.y) - 4, rot: facing(track, p), size: 0.93 + p.k * 0.17 }));
   // 程式拼的備用版（模型檔載不到時）的主色
@@ -603,7 +627,7 @@ export function buildLantern(ctx) {
   // 離路最近的幾棟用 Blender 精緻版，其餘（和手機）用 Blender 的 -low 版，兩種外形、顏色、窗的位置一致
   const close = nearestFew(lots, fine ? FINE_OLDHOUSES[q.detail > 1 ? 'high' : 'mid'] : 0);
   for (const style of [0, 1, 2]) {
-    const list = lots.filter((_, i) => i % 3 === style);
+    const list = lots.filter((p, i) => i % 3 === style && !skip(p.index));
     const kits = houseKits(THREE, fine, `oldhouse${style}`, (keen) => oldHouseKit(THREE, style, { fine: keen, night: true }));
     const fromModel = sceneryKit(THREE, `oldhouse${style}-low`) !== null;
     const paint = fromModel
@@ -616,15 +640,15 @@ export function buildLantern(ctx) {
 
   // 橫跨老街的燈籠串：兩側木柱拉繩，燈籠最低處離路面 100 以上
   const strings = [];
-  const ropes = [];
+  const ropes = [...(street?.ropes ?? [])];
   const poles = [];
-  const pool = [];
+  const pool = [...(street?.pools ?? [])];
   for (let i = 10; i < n; i += 11) {
     const p = pts[i];
-    if (p.wall || track.gates.some((g) => Math.abs(g - i) < 5)) continue;
+    if (p.wall || skip(i) || track.gates.some((g) => Math.abs(g - i) < 5)) continue;
     const w = half + 33;
     for (const side of [-1, 1]) poles.push({ x: p.x + p.nx * side * w, y: p.y + p.ny * side * w, h: p.z - 3 });
-    pool.push({ x: p.x, y: p.y, h: p.z + 1.1, rot: -p.angle, tilt: Math.atan2(pts[(i + 5) % n].z - pts[(i - 5 + n) % n].z, track.spacing * 10), size: 150 });
+    pool.push({ x: p.x, y: p.y, h: p.z + 1.1, rot: -p.angle, tilt: Math.atan2(pts[(i + 5) % n].z - pts[(i - 5 + n) % n].z, track.spacing * 10), size: 100 });
     const cable = (s) => p.z + 140 - 12 * (1 - s * s);
     for (let k = 0; k <= 8; k++) {
       const s = lerp(-1, 1, k / 8);
@@ -639,7 +663,7 @@ export function buildLantern(ctx) {
   group.add(instances(THREE, lanternGeo, fadeNear(glowing(THREE)), strings, { shadow: false, name: 'lanterns' }));
   group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ropes), fadeNear(new THREE.LineBasicMaterial({ color: 0x3a1a14 }))));
   // 燈籠照在路上的暖光
-  const pools = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), color: 0xff9a4a, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
+  const pools = instances(THREE, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex.softSpot(THREE, 64), color: 0xff9a4a, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
     pool, { shadow: false, name: 'pools' });
   pools.renderOrder = 2;
   group.add(pools);
@@ -666,7 +690,7 @@ export function buildLantern(ctx) {
   // 石燈籠
   const stones = [];
   for (let i = 4; i < n; i += 22) {
-    if (pts[i].wall) continue;
+    if (pts[i].wall || skip(i)) continue;
     for (const side of [-1, 1]) {
       const x = pts[i].x + pts[i].nx * side * (half + 38);
       const y = pts[i].y + pts[i].ny * side * (half + 38);

@@ -222,7 +222,8 @@ export const GROUND_RECIPES = Object.freeze({
 });
 
 /**
- * 路面的照片材質配方：一張圖蓋多大（沿路寬算）、染色、額外壓一次粗糙度（rough，預設 1）
+ * 路面的照片材質配方：一張圖蓋多大（沿路寬算）、染色、額外壓一次粗糙度（rough，預設 1）、
+ * 細凹凸的強度（bump，預設 1.6）、真凹凸深度的倍率（relief，預設 1）、顆粒對比倍數（grain，沒寫就不加強）
  * wet 是選用的「雨後積水」（只有霓虹有）：
  *   scale  大尺度乾濕帶沿路走多快（數字越小，一段濕路越長）
  *   across 大尺度乾濕帶橫越路面的變化（很小＝整條路一起乾、一起濕）
@@ -238,8 +239,8 @@ export const ROAD_RECIPES = Object.freeze({
   water: { slot: 'asphalt', size: 42, tint: [1.08, 1.04, 0.96] }, // 海岸公路：曬過的暖灰柏油
   // 林蔭下常年潮濕：比其他地圖更暗更冷的灰，看起來帶一點濕氣
   trees: { slot: 'asphalt', size: 42, tint: [0.9, 0.95, 1.02] },
-  // 照參考照片的石巷柏油壓低亮度、偏暖灰（接近 #5b534c），不要太乾淨平整
-  lantern: { slot: 'asphalt', size: 42, tint: [1.1, 1.02, 0.96] },
+  // 老街的柏油：深灰細粒（城市柏油那張），近看細碎、遠看平順；凹凸壓低、不油亮，裂縫與補塊由程式貼圖畫
+  lantern: { slot: 'cityasphalt', size: 20, tint: [2.2, 2.2, 2.25], bump: 0.7, relief: 0.3, grain: 2.6 },
   // 霓虹高架：照片裡是雨後的深色濕柏油（約 #2F3136），亮的只有積水映出來的霓虹色
   neon: {
     slot: 'cityasphalt',

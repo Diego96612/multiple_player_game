@@ -53,6 +53,44 @@ test('五條賽道的大門、龍門架、看板架都有，大門與龍門架�
   }
 });
 
+test('天燈山城的牌樓：近看版 5 萬面以內、遠處省面版 1 萬以內，石雕柱座在柱子中心 -12～+14 之內，路中間 |z| < 90 沒有低於 80 的零件', async () => {
+  await loadSceneryModels();
+  const track = TRACKS.find((t) => t.theme.deco === 'lantern');
+  const foot = track.width / 2 + 36; // 和 forge.js、themes.js buildGates 一樣
+  for (const [name, limit] of [['gate-lantern', 50000], ['gate-lantern-far', 10000]]) {
+    let triangles = 0;
+    for (const g of Object.values(sceneryKit(THREE, name).geometries())) {
+      triangles += g.index.count / 3;
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i);
+        const z = Math.abs(p.getZ(i));
+        if (z < 90) assert.ok(y > 80, `${name} 路中間 ${y.toFixed(0)} 有零件`);
+        if (y < 24) assert.ok(z >= foot - 12 && z <= foot + 14, `${name} 柱座超出範圍：${z.toFixed(1)}`);
+      }
+    }
+    assert.ok(triangles > limit / 10 && triangles <= limit, `${name} 面數 ${triangles}`);
+  }
+  // 遠處省面版只用兩種材質（少畫幾次）
+  assert.deepEqual(Object.keys(sceneryKit(THREE, 'gate-lantern-far').geometries()).sort(), ['painted', 'tile']);
+});
+
+test('牌樓浮雕圖集：遊戲端的區塊表和產生圖集的腳本一致，貼片不擋路、雀替讓開梁下燈籠', async () => {
+  const tool = await import('../../tools/textures/relief.mjs');
+  const look = await import('../../public/games/kart/gate-look.js');
+  assert.deepEqual(look.RELIEF_SIZE, [tool.W, tool.H]);
+  for (const [k, r] of Object.entries(look.RELIEF)) {
+    const t = tool.RELIEF[k];
+    assert.deepEqual([r.x, r.y, r.w, r.h], [t.x, t.y, t.w, t.h], k);
+  }
+  const foot = TRACKS.find((t) => t.theme.deco === 'lantern').width / 2 + 36;
+  for (const q of look.reliefQuads(foot)) {
+    if (Math.min(Math.abs(q.z0), Math.abs(q.z1)) < 90 || Math.sign(q.z0) !== Math.sign(q.z1)) assert.ok(q.y0 > 80, `${q.region} 擋到路面`);
+    // 梁下燈籠兩端在 ±(foot - 34)，半徑約 4.7
+    if (q.region === 'queti') assert.ok(Math.min(Math.abs(q.z0), Math.abs(q.z1)) > foot - 34 + 4.7);
+  }
+});
+
 test('每個大門名稱、每個廣告都有立體字模型，字都在路面上方 80 以上', async () => {
   await loadSceneryModels();
   for (const deco of ['water', 'trees', 'neon', 'lantern', 'valley']) {

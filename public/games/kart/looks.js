@@ -10,6 +10,7 @@ export const QUALITY = {
 /**
  * 每種地圖開賽時的天色與光線
  * sun 主光方向（夜晚是月亮）、moon 月亮方向（沒寫就等於 sun）、night 0 白天～1 夜晚
+ * envAmbient 環境反射強度的基準（沒寫就等於 ambient）
  * rays 光束強度、shade 雲影深淺、bloom 泛光門檻（HDR 線性亮度）
  * glare 城市光害 0～1（只有夜景用）：星星變少變暗，地平線一帶的天空被燈火打亮
  */
@@ -39,10 +40,12 @@ export const MOOD = {
     skyLight: 0x6e74a0, groundLight: 0x6a5038, ambient: 2.2, clouds: [0.66, 0.92], exposure: 1.15, night: 1,
     rays: 0.12, shade: 0, bloom: 0.8, glare: 0.85,
   },
+  // 黃昏：太陽從側面低低照來（仰角約 20 度，樹和牌樓的影子才落得在路上），環境光比太陽弱，整體偏暖金；
+  // envAmbient 是夜晚版（MOOD_END）原本環境光強度的基準，環境反射照這個比例縮放，夜晚的亮度不變
   lantern: {
-    zenith: 0x27326c, horizon: 0xd88a62, fog: [600, 4600], sun: [-0.8, 0.1, -0.6], moon: [0.62, -0.08, -0.78], sunColor: 0xffa862, sunPower: 2.4,
-    skyLight: 0xc0a8d8, groundLight: 0xb0683c, ambient: 2.9, clouds: [0.5, 0.8], exposure: 1.06, night: 0.25,
-    rays: 0.85, shade: 0.12, bloom: 1.3,
+    zenith: 0xd9b2a6, horizon: 0xffbe8c, fog: [600, 4600], sun: [-0.8, 0.34, -0.6], moon: [0.62, -0.08, -0.78], sunColor: 0xffcc98, sunPower: 3.6,
+    skyLight: 0xd2cecc, groundLight: 0x8a8480, ambient: 1.9, envAmbient: 2.9, clouds: [0.74, 0.97], exposure: 1.08, night: 0.25,
+    rays: 0.7, shade: 0.12, bloom: 1.3,
   },
 };
 

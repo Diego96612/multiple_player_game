@@ -302,7 +302,9 @@ def bake():
         me.set_sharp_from_angle(angle=math.radians(38))
         me.calc_loop_triangles()
         normals = me.corner_normals
-        rgb = ((color >> 16) & 255, (color >> 8) & 255, color & 255)
+        # 顏色可以是函式 (位置, 法線) → 顏色，逐頂點上色（舊漆裂紋、石縫髒污）；一般零件整個同一色
+        paint = color if callable(color) else None
+        rgb = None if paint else ((color >> 16) & 255, (color >> 8) & 255, color & 255)
         flat = key == "glow" or ob.name.startswith("glyphs")  # 發光的東西和字不烘陰影
         for tri in me.loop_triangles:
             center = me.polygons[tri.polygon_index].center
@@ -320,7 +322,8 @@ def bake():
                     i = bm_key["seen"][sk] = len(bm_key["pos"]) // 3
                     bm_key["pos"].extend(round(v, 3) for v in co)
                     bm_key["nor"].extend(round(v, 4) for v in n)
-                    bm_key["col"].extend(int(v * k) for v in rgb)
+                    tone = rgb or (lambda h: ((h >> 16) & 255, (h >> 8) & 255, h & 255))(paint(co, n))
+                    bm_key["col"].extend(int(v * k) for v in tone)
                 bm_key["index"].append(i)
     for v in out.values():
         del v["seen"]

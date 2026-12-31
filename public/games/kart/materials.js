@@ -129,6 +129,22 @@ export function detailTexture(THREE, kind, size, aniso = 4) {
   return t;
 }
 
+/** 螢幕導數算出來的細凹凸：把高度 h 換成歪過去的法線（路面與人行道共用） */
+export const SCREEN_BUMP = `
+vec3 roadBump( vec3 n, float h, float face ) {
+  vec3 sx = dFdx( - vViewPosition );
+  vec3 sy = dFdy( - vViewPosition );
+  vec3 r1 = cross( sy, n );
+  vec3 r2 = cross( n, sx );
+  float det = dot( sx, r1 ) * face;
+  vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
+  // 側面看過去的窄面 det 會是 0 或溢位，normalize 零向量、Inf 都是 NaN，就退回原本的法線
+  vec3 b = abs( det ) * n - grad;
+  float l = dot( b, b );
+  return l > 1e-24 && l < 1e30 ? b * inversesqrt( l ) : n;
+}
+`;
+
 /** 把後面的改寫接在原本的改寫之後（同一個材質可以同時有細節、風吹、近處淡出） */
 export function chain(material, key, patch) {
   const before = material.onBeforeCompile;

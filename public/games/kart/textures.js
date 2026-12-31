@@ -91,6 +91,44 @@ export function kerbStripes(THREE, a, b, aniso) {
   }, { aniso });
 }
 
+/** 路緣石板每一塊沿路多長（世界單位）、一張貼圖沿路蓋多長；寬度方向 u：0～0.3 前面、0.3～0.8 頂面、0.8～1 後面 */
+export const CURB_SLABS = { period: 192, min: 28, max: 50 };
+
+/**
+ * 老街的石板路緣：灰褐色花崗岩長條板，板與板之間有深色接縫，少數板角缺了一塊，前面下緣髒髒的帶一點青苔
+ * 貼圖 x 橫過路緣、y 沿著路緣，沿路一圈 CURB_SLABS.period
+ */
+export function curbSlabs(THREE, aniso = 4) {
+  const w = 64;
+  const h = 1024;
+  const edges = [0];
+  while (edges[edges.length - 1] < CURB_SLABS.period) edges.push(edges[edges.length - 1] + CURB_SLABS.min + rand(edges.length, 90) * (CURB_SLABS.max - CURB_SLABS.min));
+  const fit = CURB_SLABS.period / edges[edges.length - 1];
+  const bounds = edges.map((e) => e * fit);
+  return make(THREE, w, h, (x, y) => {
+    const u = (x + 0.5) / w;
+    const a = ((y + 0.5) / h) * CURB_SLABS.period;
+    const k = bounds.findIndex((e, i) => a >= e && a < bounds[i + 1]);
+    const d0 = a - bounds[k];
+    const d1 = bounds[k + 1] - a;
+    const near = Math.min(d0, d1);
+    let t = 150 + (rand(k, 91) - 0.5) * 26 + (fbm(u * 3, (a / CURB_SLABS.period) * 6, 3, 92, 6) - 0.5) * 30 + (rand(y * w + x, 93) - 0.5) * 16;
+    let g = 0;
+    // 板與板之間的接縫（兩側各壓暗一點）
+    t *= near < 0.22 ? 0.5 : 0.84 + 0.16 * smooth(0.22, 1.4, near);
+    // 缺角：接縫旁頂面靠外的角被碰掉一塊，露出顏色比較新的石頭
+    const end = d0 < d1 ? d0 : d1;
+    if (rand(k, 94) < 0.4 && end < 3.4 && u > 0.3 && u < 0.46 && (3.4 - end) / 3.4 > (u - 0.3) / 0.16) t = 168 + (rand(y * w + x, 95) - 0.5) * 22;
+    // 前面下緣的髒污與青苔
+    const low = smooth(0.2, 0, u);
+    t *= 1 - low * 0.28;
+    g += low * 7 * fbm(u * 2, (a / CURB_SLABS.period) * 24, 2, 96, 24);
+    // 頂面被踩得比較亮
+    t += smooth(0.3, 0.55, u) * smooth(0.8, 0.6, u) * 6;
+    return [t * 1.03, t * 0.98 + g, t * 0.9];
+  }, { aniso });
+}
+
 export function checker(THREE, cols, rows) {
   const px = 16;
   return make(THREE, cols * px, rows * px, (x, y) => {
@@ -600,6 +638,169 @@ export function wildflowers(THREE, size) {
     return p;
   });
   return cutout(THREE, `flowers${size}`, stitch(cells, 2, c), 0.5, { aniso: 4 });
+}
+
+/** 透明的地方先填這一格自己的平均色、透明度留 8（低於 bleed 的門檻，cutout 不會再拿整張圖的平均色蓋掉），
+ * 一張圖集裡有粉紅花、綠葉、褐色樹皮時，邊緣取樣才不會滲出別格的顏色 */
+function soak(p) {
+  const { px } = p;
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let q = 0; q < px.length; q += 4) {
+    if (px[q + 3] > 200) {
+      for (let c = 0; c < 3; c++) sum[c] += px[q + c];
+      n++;
+    }
+  }
+  if (!n) return p;
+  for (let q = 0; q < px.length; q += 4) {
+    if (px[q + 3] < 8) px.set([sum[0] / n, sum[1] / n, sum[2] / n, 8], q);
+  }
+  return p;
+}
+
+/** 幾個圓疊成的不規則團塊（花簇、灌木葉叢的外形），回傳「這一點在不在團塊裡」 */
+function lumps(r, c, count, spread, size) {
+  const list = Array.from({ length: count }, () => ({ x: c * (0.5 + (r() - 0.5) * spread), y: c * (0.5 + (r() - 0.5) * spread), r: c * size * (0.75 + r() * 0.5) }));
+  return { list, inside: (x, y, loose = 1) => list.some((l) => Math.hypot(x - l.x, y - l.y) < l.r * loose) };
+}
+
+/**
+ * 老街植栽的圖集（4×3 格，見 plants.js 的 FLORA）：0～5 櫻花簇（五瓣小花一簇一簇，淺粉到桃粉，顏色畫死）、
+ * 6 針葉枝、7 針葉團、8～9 細碎的灌木小葉、10 小花（淺色，由頂點色染成紅、橘）、11 樹皮（不透明，整格都是）；
+ * 6～11 是灰階，由頂點色上色
+ */
+export function streetFlora(THREE, size) {
+  const c = size / 4;
+  const PINKS = [[255, 244, 247], [254, 232, 239], [251, 216, 229], [247, 198, 216], [240, 176, 202]];
+  const tone = gray([1, 1, 0.94]);
+  const blossom = (v) => {
+    const p = sheet(c, c);
+    const r = seeded(470 + v);
+    const shape = lumps(r, c, 3 + (v % 3), 0.42, 0.15);
+    // 花簇裡露出一小段細枝（只在團塊裡面，不會拖一根棍子到格子外）
+    for (const l of shape.list) p.stroke(l.x + (r() - 0.5) * l.r, l.y - l.r * 0.85, l.x, l.y + l.r * 0.2, c * 0.018, c * 0.008, () => [70, 56, 52]);
+    const flowers = [];
+    // 花簇外緣再撒一些零星的小花，輪廓才是碎的，不是一塊
+    for (let i = 0, loose = 0; i < 2400 && flowers.length < 200; i++) {
+      const x = c * (0.06 + r() * 0.88);
+      const y = c * (0.06 + r() * 0.88);
+      const core = shape.inside(x, y, 0.8 + r() * 0.35);
+      if (!core && (loose > 18 || !shape.inside(x, y, 1.45))) continue;
+      if (!core) loose++;
+      flowers.push({ x, y, depth: r(), rot: r() * 6.28, rad: c * 0.026 * (0.8 + r() * 0.45) * (core ? 1 : 0.8), pink: PINKS[Math.floor(r() * PINKS.length)] });
+    }
+    flowers.sort((a, b) => a.depth - b.depth);
+    for (const f of flowers) {
+      const k = 0.7 + f.depth * 0.3; // 後面的花暗一點，一簇才有前後
+      const deep = [f.pink[0] * 0.92, f.pink[1] * 0.7, f.pink[2] * 0.74];
+      for (let i = 0; i < 5; i++) {
+        p.leaf(f.x, f.y, f.rot + (i / 5) * Math.PI * 2, f.rad, f.rad * 0.5, (t) => [0, 1, 2].map((ch) => lerp(deep[ch], f.pink[ch], smooth(0, 0.7, t)) * k), { vein: false, round: 1.5 });
+      }
+      p.disc(f.x, f.y, f.rad * 0.16, () => [228 * k, 132 * k, 160 * k]);
+      for (let i = 0; i < 4; i++) {
+        const a = f.rot + i * 1.6;
+        p.disc(f.x + Math.cos(a) * f.rad * 0.3, f.y + Math.sin(a) * f.rad * 0.3, Math.max(0.6, f.rad * 0.07), () => [236 * k, 206 * k, 150 * k]);
+      }
+    }
+    return soak(p);
+  };
+  const needleSpray = () => {
+    const p = sheet(c, c);
+    const r = seeded(480);
+    const mid = c / 2;
+    p.stroke(c * 0.02, mid, c * 0.96, mid + c * 0.03, c * 0.03, c * 0.012, () => [96, 80, 62]);
+    for (let i = 0; i < 260; i++) {
+      const t = 0.04 + 0.92 * (i / 260);
+      const side = i % 2 ? 1 : -1;
+      const x0 = t * c * 0.94;
+      const y0 = mid + c * 0.03 * t;
+      const reach = c * (0.1 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 1.1)) ** 0.7) * (0.75 + r() * 0.4);
+      const a = 0.55 + r() * 0.6;
+      p.stroke(x0, y0, x0 + Math.cos(a) * reach * 0.7, y0 + side * Math.sin(a) * reach, c * 0.009, c * 0.004, (k) => tone((150 + r() * 90) * (0.7 + k * 0.4)));
+    }
+    return soak(p);
+  };
+  const needleTuft = () => {
+    const p = sheet(c, c);
+    const r = seeded(481);
+    // 一片平展的松枝：細枝從左邊往右扇形散開，枝上一束束往前放射的細針，
+    // 束和束擠在一起成一整片，外緣都是細碎的針尖（不是一團團圓鈍的葉形，也不是一根根羽狀的蕨葉）
+    const twigs = 11;
+    for (let j = 0; j < twigs; j++) {
+      const a = (j / (twigs - 1) - 0.5) * 1.6 + (r() - 0.5) * 0.12;
+      const x0 = c * 0.08;
+      const y0 = c * (0.5 + (r() - 0.5) * 0.05);
+      const len = c * (0.6 + r() * 0.2) * (1 - Math.abs(a) * 0.3);
+      const [x1, y1] = [x0 + Math.cos(a) * len, y0 + Math.sin(a) * len];
+      p.stroke(x0, y0, x1, y1, c * 0.01, c * 0.004, () => [90, 78, 62]);
+      for (let b = 0; b < 9; b++) {
+        const t = 0.2 + 0.8 * ((b + r() * 0.5) / 9);
+        const [bx, by] = [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
+        const base = 160 + r() * 60;
+        for (let i = 0; i < 12; i++) {
+          const na = a + (r() - 0.5) * 2.4;
+          const nl = c * (0.05 + 0.04 * t) * (0.75 + r() * 0.5);
+          p.stroke(bx, by, bx + Math.cos(na) * nl, by + Math.sin(na) * nl, c * 0.006, c * 0.002, (k) => tone(base * (0.75 + k * 0.35)));
+        }
+      }
+    }
+    return soak(p);
+  };
+  const smallLeaves = (v) => {
+    const p = sheet(c, c);
+    const r = seeded(490 + v);
+    const shape = lumps(r, c, 5, 0.4, 0.17);
+    const list = [];
+    for (let i = 0; i < 1400 && list.length < 340; i++) {
+      const x = c * (0.08 + r() * 0.84);
+      const y = c * (0.08 + r() * 0.84);
+      if (shape.inside(x, y, 0.85 + r() * 0.3)) list.push({ x, y, depth: r(), a: r() * 6.28, len: c * (v ? 0.06 : 0.045) * (0.75 + r() * 0.5) });
+    }
+    list.sort((a, b) => a.depth - b.depth);
+    for (const l of list) {
+      const base = (120 + l.depth * 125) * (0.9 + r() * 0.15);
+      p.leaf(l.x, l.y, l.a, l.len, l.len * (v ? 0.38 : 0.45), (t, k) => tone(base * (0.86 + t * 0.18), k), { vein: false, round: 0.7 });
+    }
+    return soak(p);
+  };
+  const smallFlowers = () => {
+    const p = sheet(c, c);
+    const r = seeded(495);
+    const shape = lumps(r, c, 4, 0.36, 0.2);
+    for (let i = 0, n = 0; i < 600 && n < 26; i++) {
+      const x = c * (0.12 + r() * 0.76);
+      const y = c * (0.12 + r() * 0.76);
+      if (!shape.inside(x, y)) continue;
+      n++;
+      const rad = c * 0.07 * (0.75 + r() * 0.4);
+      const rot = r() * 6.28;
+      const base = 200 + r() * 55;
+      for (let s = 0; s < 5; s++) p.leaf(x, y, rot + (s / 5) * Math.PI * 2, rad, rad * 0.5, (t) => tone(base * (0.8 + t * 0.2)), { vein: false, round: 0.6 });
+      p.disc(x, y, rad * 0.25, () => [250, 226, 120]);
+    }
+    return soak(p);
+  };
+  const bark = () => {
+    const p = sheet(c, c);
+    for (let y = 0; y < c; y++) {
+      for (let x = 0; x < c; x++) {
+        const u = x / c;
+        const v = y / c;
+        // 細碎、不規則的樹皮紋（細裂紋加小鱗片）和斑駁的舊化，左右可以接起來（繞樹幹一圈）
+        const grain = fbm(u * 16, v * 28, 4, 497, 16);
+        const crack = smooth(0.08, 0.02, Math.abs(fbm(u * 28, v * 5, 3, 498, 28) - 0.5));
+        const flake = fbm(u * 40, v * 40, 2, 496, 40);
+        const blot = fbm(u * 5, v * 5, 3, 499, 5);
+        const t = (100 + grain * 70 + (flake - 0.5) * 40) * (1 - crack * 0.3) * (0.85 + blot * 0.3);
+        p.put(x, y, ...tone(t), 1);
+      }
+    }
+    return p;
+  };
+  const cells = [0, 1, 2, 3, 4, 5].map(blossom);
+  cells.push(needleSpray(), needleTuft(), smallLeaves(0), smallLeaves(1), smallFlowers(), bark());
+  return cutout(THREE, `flora${size}`, stitch(cells, 4, c), 0.5, { aniso: 8 });
 }
 
 /** 遠處的樹：左邊針葉樹、右邊闊葉樹的剪影（兩張十字面片用，葉叢的明暗直接畫進去；灰階） */

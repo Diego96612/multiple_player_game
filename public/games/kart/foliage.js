@@ -8,6 +8,7 @@ import { instances, pick } from './parts.js';
 import { blockedByBuilding, forestSites, insideBuilding, landmarkSites } from './sites.js';
 import { valleyKeepOut } from './valley.js';
 import { forestBarkMaterial } from './forest-scape.js';
+import { inOldStreet, oldStreetHouses, streetPoint } from './lantern-scape.js';
 
 /** 風：沿著風向的行波加上細碎的顫動；aFlex 是頂點的擺動量（枝梢最大、樹幹幾乎是 0） */
 const WIND = `
@@ -147,7 +148,9 @@ function buildTrees(ctx, inner, far) {
       wide: 0.9 + rand(i, 403) * 0.28, tilt: (rand(i, 405) - 0.5) * 0.05, tiltX: (rand(i, 406) - 0.5) * 0.05, edge: outer ? 1e4 : edge(t),
     };
   };
-  const all = [...inner.map((t, i) => place(t, i, false)), ...far.map((t, i) => place(t, i + 5000, true))].filter((t) => !valleyKeepOut(track, t.x, t.y));
+  // 老街裡原本隨機長的樹讓給照斷面表排的櫻花與老松（先編號再濾掉，其他地方每棵樹的大小、轉向都不變）
+  const all = [...inner.map((t, i) => place(t, i, false)), ...far.map((t, i) => place(t, i + 5000, true))]
+    .filter((t) => !valleyKeepOut(track, t.x, t.y) && !inStreetZone(ctx, t.x, t.y, STREET.rim));
   const groups = new Map();
   for (const t of all) {
     let spec = look[t.kind] ?? look.leaf;
@@ -228,6 +231,7 @@ function buildUndergrowth(ctx) {
   const straw = deco === 'valley' ? [0.62, 0.52, 0.32] : deco === 'water' ? [0.58, 0.54, 0.37] : [0.78, 0.66, 0.4];
   /** 草的顏色：跟著地面的顏色走，乾的地方偏稻草色 */
   const grassTone = (p) => {
+    if (p.tone) return p.tone;
     const [r, g, b] = groundColor(track, p.x, p.y, p.h + 1, { d: p.d, index: p.index });
     const v = deco === 'water' ? 0.8 + p.k * 0.24 : 0.95 + p.k * 0.4;
     const dry = p.dry ?? 0;
@@ -251,6 +255,7 @@ function buildUndergrowth(ctx) {
     const near = trackDistance(track, x, y);
     if (homes.length && insideBuilding(homes, { x, y, r: 6 })) continue;
     if (near.d < half + 6 || waterLine(track, x, y) > -14 || near.index !== undefined && track.pts[near.index].wall) continue;
+    if (inStreetZone(ctx, x, y, STREET.plain, near)) continue;
     // 成片：雜訊高的地方長得密，護欄外側保底比較密；護欄裡面（路緣到欄杆）只有零星幾叢
     const patch = fbm(x / 130, y / 130, 3, 530);
     const rail = near.d - half;
@@ -274,6 +279,10 @@ function buildUndergrowth(ctx) {
     if (deco === 'water' && s > -170) cell = r < 0.62 ? 1 : 2;
     cells[cell].push({ ...base, size: (cell === 3 ? 22 : cell === 2 ? 14 : cell === 1 ? 8 : 11) * (0.75 + base.k * 0.6) });
   }
+  // 老街：人行道石縫裡零星的小草、樹下的矮草、灌木前面少量草花（併進原本的草和野花，不多開網格）
+  const plan = streetPlan(ctx);
+  for (const p of plan.grass) cells[p.cell].push(p);
+  for (const p of plan.blooms) flowers[p.cell].push(p);
   const grassMat = k.leaf('grass', k.map('grassBlades'), { trans: 0.25, amp: 0.2 });
   cells.forEach((list, cell) => {
     if (!list.length) return;
@@ -288,9 +297,10 @@ function buildUndergrowth(ctx) {
 
   // 灌木、蕨、乾灌木與其他叢生植物
   const bush = (species, variant) => k.geo(`${species}|${variant}`, () => plant.shrub(THREE, species, variant, tier));
-  const putShrub = (species, list, { leafMat, bloomMat, tone, bloomTone, shadow = true, name }) => {
+  // rim：老街離路多遠以內不放（圓灌木讓到 STREET.rim 以外；螢光綠的竹子和老街不搭，最近的取樣點在老街就整片不放）
+  const putShrub = (species, list, { leafMat, bloomMat, tone, bloomTone, shadow = true, name, rim = STREET.plain }) => {
     for (let v = 0; v < 3; v++) {
-      const part = list.filter((_, i) => i % 3 === v);
+      const part = list.filter((p, i) => i % 3 === v && !inStreetZone(ctx, p.x, p.y, rim));
       if (!part.length) continue;
       const model = bush(species, v);
       if (model.wood) group.add(instances(THREE, model.wood, k.bark(), part, { name: `${name}-stems`, shadow, color: () => 0xffffff }));
@@ -305,7 +315,7 @@ function buildUndergrowth(ctx) {
   const plantMat = k.leaf('plants', k.map('plantCards'), { trans: 0.3, amp: 1.5 });
   const count = { water: 480, trees: 720, lantern: 520, valley: 380 }[deco] ?? 480;
   const bushes = sites(ctx, 520, count, { clear: 40 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.9, h: p.h - 0.5 }));
-  putShrub('round', bushes, { leafMat, tone: (p) => pick(green, p.k), name: 'bushes' });
+  putShrub('round', bushes, { leafMat, tone: (p) => pick(green, p.k), name: 'bushes', rim: STREET.rim });
 
   if (deco === 'trees') {
     putShrub('fern', sites(ctx, 540, 600, { clear: 34 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.7, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'ferns', shadow: false });
@@ -319,7 +329,7 @@ function buildUndergrowth(ctx) {
     // 沙丘上曬乾的濱草叢
     putShrub('dry', sites(ctx, 575, 300, { clear: 34, test: (p) => p.s > -420 }).map((p) => ({ ...p, size: 0.7 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: (p) => pick([0xcfc4a4, 0xbdb292, 0xded3b4], p.k), name: 'dune-grass', shadow: false });
   } else if (deco === 'lantern') {
-    putShrub('bamboo', sites(ctx, 570, 80, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo' });
+    putShrub('bamboo', sites(ctx, 570, 80, { clear: 50, test: (p) => p.d < half + 420 }).map((p) => ({ ...p, size: 0.9 + p.k * 0.5, h: p.h - 0.5 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'bamboo', rim: Infinity });
     buildPetals(ctx);
   } else if (deco === 'valley') {
     putShrub('sage', sites(ctx, 580, 560, { clear: 36 }).map((p) => ({ ...p, size: 0.8 + p.k * 0.8, h: p.h - 0.2 })), { leafMat: plantMat, tone: () => 0xffffff, name: 'sage', shadow: false });
@@ -362,7 +372,7 @@ function buildRocks(ctx) {
   const tones = deco === 'valley' ? [0xc98a64, 0xb87654, 0xd49a70, 0xa8694a] : deco === 'water' ? [0x968c7e, 0x80766a, 0xa89e90] : deco === 'lantern' ? [0x9a958a, 0x8a867c, 0xa9a396] : [0x9a958a, 0x847f76, 0xaaa496];
   const mat = material(ctx, 'rock');
   for (let v = 0; v < 3; v++) {
-    const part = free.filter((_, i) => i % 3 === v);
+    const part = free.filter((p, i) => i % 3 === v && !inStreetZone(ctx, p.x, p.y, STREET.plain));
     group.add(instances(THREE, k.geo(`rock${v}`, () => plant.rockModel(THREE, v, k.tier)), mat, part, { color: (p) => pick(tones, p.k), name: 'rocks' }));
   }
 }
@@ -402,8 +412,10 @@ function buildPetals(ctx) {
   if (!trees.length) return;
   const per = q.crowd === 1 ? (q.detail >= 2 ? 14 : 8) : 5;
   const pos = [];
-  const picks = trees.filter((_, i) => i % 3 === 0);
+  // 老街的落瓣跟著排好的櫻花（接在後面編號，其他地方的落瓣位置不變）
+  const picks = [...trees.filter((_, i) => i % 3 === 0), ...streetPlan(ctx).sakura];
   picks.forEach((t, i) => {
+    if (!t.street && inStreetZone(ctx, t.x, t.y, STREET.rim)) return;
     for (let j = 0; j < per; j++) {
       const a = rand(i * 31 + j, 800) * 6.28;
       const o = 6 + rand(i * 31 + j, 801) * t.r * 1.8;
@@ -443,6 +455,139 @@ function buildPetals(ctx) {
   group.add(pts);
 }
 
+// ---------------------------------------------------------------- 天燈山城的老街
+
+/**
+ * 老街的斷面（離路緣的距離，路緣是 half）：櫻花一排在 56～80（離中心 172～196）、修剪過的矮灌木中心在 47～51、
+ * 人行道石縫小草在 5～24、樹下矮草在 58～86；松樹在房子之間（離路緣 96 以外）和房子後面（160～215）。
+ * 牌樓前後 gate 以內不放樹；rim 以內原本隨機長的樹和圓灌木、plain 以內原本的草和石頭讓給這裡排的植栽，竹子整條老街都不放
+ */
+const STREET = { gate: 60, rim: 430, plain: 160, sakuraGap: [70, 130] };
+
+/** 這一點在不在老街（lantern-scape.js 的 inOldStreet，用最近的取樣點判斷）離路 rim 以內；手機畫質不換，維持原樣 */
+function inStreetZone(ctx, x, y, rim, near) {
+  const { track } = ctx;
+  if (track.theme.deco !== 'lantern' || tierOf(ctx.q) === 0) return false;
+  const at = near ?? trackDistance(track, x, y);
+  return at.d < trackInfo(track).half + rim && inOldStreet(track, at.index);
+}
+
+/** 沿著老街：從第一座牌樓起算的路程 u、往 side 側離中心線 off 的位置；落在水裡、別段路上、隧道橋樑旁就回傳 null */
+function streetSpot(track, u, side, off) {
+  const { x, y } = streetPoint(track, u, side, off);
+  const near = trackDistance(track, x, y);
+  if (track.pts[near.index].wall || near.d < off - 6 || waterLine(track, x, y) > -14) return null;
+  return { x, y, h: groundHeight(track, x, y), d: near.d, index: near.index };
+}
+
+/**
+ * 老街的植栽位置（只算一次，放在 ctx.oldStreet）：櫻花左右各一排、間距 70～130 不等；松樹避開房子
+ * （lantern-scape.js 的 oldStreetHouses），在房子之間和後面當背景；灌木一叢一叢沿著欄杆外側排
+ */
+function streetPlan(ctx) {
+  if (ctx.oldStreet) return ctx.oldStreet;
+  const { track } = ctx;
+  const plan = { sakura: [], pines: [], shrubs: [], grass: [], blooms: [] };
+  ctx.oldStreet = plan;
+  if (track.theme.deco !== 'lantern' || tierOf(ctx.q) === 0) return plan;
+  const { half } = trackInfo(track);
+  // 老街的頭尾（inOldStreet 判斷），不另外寫死長度
+  const along = [];
+  for (let u = -3000; u <= 3000; u += track.spacing) if (inOldStreet(track, Math.round(track.gates[0] + u / track.spacing))) along.push(u);
+  if (!along.length) return plan;
+  const [from, to] = [along[0], along.at(-1)];
+  const houses = oldStreetHouses(track);
+  const clearOfHouses = (p, gap) => !houses.some((h) => Math.hypot(h.x - p.x, h.y - p.y) < h.r + gap);
+  const open = (u, gap) => Math.abs(u) > STREET.gate + gap;
+  for (const side of [1, -1]) {
+    const s = side > 0 ? 1 : 0;
+    // 櫻花：一排，間距不等
+    for (let u = from + 30 + rand(s, 1201) * 40, k = 0; u < to - 30; k++) {
+      const seed = k * 2 + s;
+      const p = open(u, 25) && streetSpot(track, u, side, half + lerp(56, 80, rand(seed, 1202)));
+      if (p) plan.sakura.push({ ...p, street: true, r: 28, variant: rand(seed, 1203) < 0.5 ? 0 : 1, size: 1.3 + rand(seed, 1204) * 0.35, rot: rand(seed, 1205) * 6.28, tint: rand(seed, 1206), tilt: (rand(seed, 1207) - 0.5) * 0.08, tiltX: (rand(seed, 1208) - 0.5) * 0.08 });
+      u += lerp(...STREET.sakuraGap, rand(seed, 1209));
+    }
+    // 松樹：房子後面一排（間距 50～100），房子之間的空隙夠寬也種一棵
+    const pine = (u, off, size, seed) => {
+      const p = open(u, 10) && streetSpot(track, u, side, off);
+      if (p && clearOfHouses(p, 8)) plan.pines.push({ ...p, variant: rand(seed, 1213) < 0.5 ? 0 : 1, size, rot: rand(seed, 1214) * 6.28, tint: rand(seed, 1215), tilt: (rand(seed, 1216) - 0.5) * 0.06, tiltX: (rand(seed, 1217) - 0.5) * 0.06 });
+    };
+    for (let u = from + rand(s, 1210) * 50, k = 0; u < to; k++) {
+      const seed = k * 2 + s;
+      pine(u, half + lerp(160, 215, rand(seed, 1211)), 1.7 + rand(seed, 1212) * 0.5, seed);
+      u += 50 + rand(seed, 1218) * 50;
+    }
+    const row = houses.filter((h) => h.side === side).sort((a, b) => a.u - b.u);
+    row.slice(1).forEach((h, i) => {
+      const gap = h.u - h.w / 2 - (row[i].u + row[i].w / 2);
+      if (gap > 24) pine((h.u - h.w / 2 + row[i].u + row[i].w / 2) / 2, half + lerp(100, 125, rand(i, 1219 + s)), 1.4 + rand(i, 1220 + s) * 0.4, 500 + i * 2 + s);
+    });
+    // 矮灌木：一叢接一叢，偶爾空一格；約十分之一開紅、橘小花
+    for (let u = from + 8, k = 0; u < to - 8; k++) {
+      const seed = k * 2 + s;
+      const p = Math.abs(u) > 30 && rand(seed, 1221) > 0.1 && streetSpot(track, u, side, half + lerp(47, 51, rand(seed, 1222)));
+      const bloom = rand(seed, 1223) < 0.11;
+      if (p) plan.shrubs.push({ ...p, variant: bloom ? 1 : 0, size: 1.1 + rand(seed, 1224) ** 1.5 * 0.8, rot: rand(seed, 1225) * 6.28, tint: bloom ? 0 : rand(seed, 1226) });
+      u += 12 + rand(seed, 1227) * 7;
+    }
+    // 人行道石縫的小草、樹下的矮草、灌木前面少量草花
+    for (let u = from, k = 0; u < to; k++) {
+      const seed = k * 2 + s;
+      const walk = rand(seed, 1231) < 0.5;
+      const p = streetSpot(track, u, side, half + (walk ? lerp(5, 24, rand(seed, 1232)) : lerp(58, 86, rand(seed, 1232))));
+      if (p) plan.grass.push({ ...p, cell: walk ? 1 : 0, size: walk ? 3 + rand(seed, 1233) * 3 : 6 + rand(seed, 1233) * 4, rot: rand(seed, 1234) * 6.28, tone: pick([0x7d9a4c, 0x6f8f44, 0x8aa458], rand(seed, 1235)), k: 0.5 });
+      if (rand(seed, 1236) < 0.18) {
+        const q = streetSpot(track, u, side, half + lerp(40, 44, rand(seed, 1237)));
+        if (q) plan.blooms.push({ ...q, cell: Math.floor(rand(seed, 1238) * 3), size: 5 + rand(seed, 1239) * 3, rot: rand(seed, 1240) * 6.28 });
+      }
+      u += 9 + rand(seed, 1241) * 16;
+    }
+  }
+  return plan;
+}
+
+/** 幾何離中心軸最遠多少（模型單位）；below 有給時只看這個高度以下的頂點 */
+function reachOf(geo, below = Infinity) {
+  const p = geo.attributes.position.array;
+  let r = 0;
+  for (let i = 0; i < p.length; i += 3) if (p[i + 1] < below) r = Math.max(r, Math.hypot(p[i], p[i + 2]));
+  return r;
+}
+
+/** 老街的櫻花、老松、矮灌木：每種每個變化一個網格（樹皮和葉子同一個圖集），共 6 次繪圖呼叫；
+ * 只有櫻花投影（路面上的樹影），房子後面的松樹和矮灌木的影子幾乎看不到，不投影省下畫影子的 4 次呼叫 */
+function buildOldStreet(ctx) {
+  const plan = streetPlan(ctx);
+  if (!plan.sakura.length) return;
+  const { THREE, track, q, group } = ctx;
+  const k = plantKit(ctx);
+  const { half } = trackInfo(track);
+  const mat = k.leaf('flora', k.map('streetFlora', q.small * 4), { trans: 0.4 });
+  const put = (kind, list, { name, tones, fit, cast = false }) => {
+    for (let v = 0; v < plant.STREET_PLANTS[kind]; v++) {
+      const part = list.filter((p) => p.variant === v);
+      if (!part.length) continue;
+      const geo = k.geo(`street|${kind}|${v}`, () => plant.streetPlant(THREE, kind, v, k.tier));
+      const reach = reachOf(geo);
+      const mesh = instances(THREE, geo, mat, part.map((p) => ({ ...p, h: p.h - 0.6, wide: fit(geo, p, reach) })), { color: (p) => pick(tones, p.tint), name });
+      mesh.castShadow = cast;
+      group.add(mesh);
+    }
+  };
+  // 櫻花：樹冠可以探過欄杆，但不可以伸到路面上（離路緣至少 4，再留 4 給樹的傾斜），欄杆以內的部分要離地 45 以上
+  put('sakura', plan.sakura, {
+    name: 'sakura', tones: [0xffffff, 0xfff4f7, 0xf6e6f2, 0xffdce8, 0xffe8ee], cast: true,
+    fit: (geo, p, reach) => Math.max(0.55, Math.min(1.05, (p.d - half - 8) / (reach * p.size), (p.d - half - SHOULDER - 2) / Math.max(1, reachOf(geo, 45 / p.size) * p.size))),
+  });
+  put('oldpine', plan.pines, { name: 'old-pines', tones: [0xffffff, 0xeef2e6, 0xe6ece8], fit: () => 0.9 });
+  // 灌木：深綠、黃綠交錯（開花的 tint 是 0，取到第一個白色不染，花才是紅、橘色）；外緣不碰到燈柱（離路緣 33）
+  put('shrub', plan.shrubs, {
+    name: 'street-shrubs', tones: [0xffffff, 0xd0dcd0, 0xeceedc, 0xdce4d0],
+    fit: (geo, p, reach) => Math.min(1, (p.d - half - 35) / (reach * p.size)),
+  });
+}
+
 /** 把整張地圖的植物種上去 */
 export function buildFoliage(ctx) {
   const { track, q, neon } = ctx;
@@ -467,6 +612,7 @@ export function buildFoliage(ctx) {
   const inner = treePositions(track).filter((_, i) => q.crowd === 1 || i % 3 === 0);
   const farClear = far.filter(clearOf);
   if (inner.length || farClear.length) buildTrees(ctx, inner, farClear);
+  buildOldStreet(ctx);
   buildUndergrowth(ctx);
 }
 

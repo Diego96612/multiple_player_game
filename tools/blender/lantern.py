@@ -747,7 +747,7 @@ def gable_roof_l(g, key, base, rnd, cols=None, moss=0.0, ridge=True, tails=True,
                 swallow_tail(end + UP * 0.6, out, side, tail_size, ridge_body, ridge_color, cap_key or key, hk.shade(base, 0.9), fork)
 
 
-def pent_roof(f, x0, x1, y, depth, rise, key="roof", base=GREY_N, rnd=None, moss=0.0, lift=1.2, power=1.25, caps=True, wall_key=None):
+def pent_roof(f, x0, x1, y, depth, rise, key="roof", base=GREY_N, rnd=None, moss=0.0, lift=1.2, power=1.25, caps=True, wall_key=None, rafters=True):
     """貼牆的單坡披簷（腰簷、門口雨庇）：凹曲、兩端微翹，筒瓦、瓦當、簷下椽頭，靠牆那邊一道壓頂。"""
     rnd = rnd or random.Random(int(x0 * 13 + y))
 
@@ -758,7 +758,7 @@ def pent_roof(f, x0, x1, y, depth, rise, key="roof", base=GREY_N, rnd=None, moss
     nu, nv = (6, 2) if low() else (14, 4)
     hk.emit(key, base, surface(P, nu, nv), None, solid=False, sharp=50, ao=0.5)
     lay_tiles(P, max(3, int(abs(x1 - x0) / 2.9)), key, base, rnd, moss=moss, course=4.6, caps=caps, u0=0.01, u1=0.99)
-    eave_under(P, nu, rnd=rnd, depth=0.5, rafters=True, step=3.2, r=0.45)
+    eave_under(P, nu, rnd=rnd, depth=0.5, rafters=rafters, step=3.2, r=0.45)
     if not low():
         top = [P(i / 12, 1.0) + UP * 0.4 for i in range(13)]
         hk.emit("ashlar", 0xdcd8d0, loft(top, round_rect(1.6, 1.2, 0.4, 2, -0.4)), None, sharp=60)
@@ -1904,7 +1904,335 @@ def pavilion():
         hk.emit("ashlar", 0xb4aea2, closed_lathe([(1.4, 0), (2.0, 1.0), (2.1, 1.8), (2.0, 2.6), (1.4, 3.6)], seg(24), (math.sin(a) * 8, 7, math.cos(a) * 8)), None, sharp=50)
 
 
-HOUSES = {"oldhouse0": oldhouse0, "oldhouse1": oldhouse1, "oldhouse2": oldhouse2, "temple": temple, "pagoda": pagoda, "pavilion": pavilion}
+
+# ---------- 紅燈籠老街（第一座牌樓前後的樣板段）：白牆黑瓦老屋、矮圍牆、石欄杆、木燈柱 ----------
+# 遊戲端（lantern-street.js）把這些模型搬到世界座標、依材質鍵合併成幾個網格，繪圖呼叫才不會跟著棟數變多；
+# 門邊的小紅燈籠由遊戲端掛（和燈籠串同一組），模型裡不做 glow。尺寸對齊 lantern-scape.js 的 STREET_HOUSES。
+INK_TILE = 0x8c8e90      # 黑灰筒瓦（灰瓦照片乘上偏暗的頂點色）
+INK_TONES = (0x9a9c9e, 0x7c7e80, 0x8a8c84, 0x6e7072, 0xa0a09a)
+DARK_WOOD = 0x8a705c     # 深褐舊木（木紋照片乘上去）
+CELADON = 0xa8f0d0       # 茶亭的綠琉璃瓦（灰瓦照片乘上綠色）
+CELADON_TONES = (0xb0f4d8, 0x98e0c0, 0xb8f8dc, 0xa0e8c8, 0xc0f4e0)
+
+
+def lattice_window(f, x, y, w, h, seed=1, reveal=3.0, color=DARK_WOOD, sill=True, fancy=False):
+    """木格花窗：挖洞、木窗框、方格格心（fancy 時每格再套一個小菱形），後面是暗的室內。"""
+    rnd = random.Random(seed)
+    pts = [(x - w / 2, y), (x + w / 2, y), (x + w / 2, y + h), (x - w / 2, y + h)]
+    if low():
+        hk.emit("timber", color, hk.fill(hk.offset_outline(pts, 0.9), 0.12), f, solid=False)
+        hk.emit("room", 0x1e1a16, hk.fill(pts, 0.2), f, solid=False)
+        return
+    hk.cut(f, pts, reveal + 1)
+    hk.emit("timber", color, hk.sweep(pts, [(-0.15, -reveal), (-0.15, 0.3), (1.0, 0.3), (1.2, 0.05), (1.2, -0.2)]), f, sharp=40)
+    if sill:
+        hk.emit("ashlar", hk.shade(GRANITE, 0.95), hk.bevel_box(w + 2.6, 0.9, 1.8, 0.2, (x, y - 0.9, 0.3)), f, sharp=40)
+        hk.S.sills.append((f.at(x, y - 0.9), w / 2 + 1.3, f.normal))
+    z0, z1 = -reveal * 0.45 - 0.3, -reveal * 0.45 + 0.3
+    bars = []
+    nx, ny = max(2, round(w / 2.2)), max(2, round(h / 2.2))
+    for i in range(1, nx):
+        xx = x - w / 2 + w * i / nx
+        bars.append(hk.cuboid(xx - 0.17, xx + 0.17, y, y + h, z0, z1, skip=("back",)))
+    for j in range(1, ny):
+        yy = y + h * j / ny
+        bars.append(hk.cuboid(x - w / 2, x + w / 2, yy - 0.17, yy + 0.17, z0, z1, skip=("back",)))
+    # 每一格裡一個小菱形，格子才不是單調的方格
+    for i in range(nx if fancy else 0):
+        for j in range(ny):
+            cx, cy = x - w / 2 + w * (i + 0.5) / nx, y + h * (j + 0.5) / ny
+            rx, ry = w / nx * 0.32, h / ny * 0.32
+            ring = [(cx + rx, cy), (cx, cy + ry), (cx - rx, cy), (cx, cy - ry)]
+            bars.append(hk.tube([(px, py, (z0 + z1) / 2) for px, py in ring], 0.13, 4, closed=True))
+    hk.emit("timber", tone(color, rnd, 0.06), hk.merge(*bars), f, sharp=50)
+    hk.emit("room", hk.mix(0x1c1a18, 0x32281e, rnd.random()), hk.fill(pts, -reveal - 2.0), f, solid=False)
+
+
+def peel(f, vol, spots, seed=1):
+    """白灰剝落：牆面上幾塊不規則的薄片露出底下的東西，邊緣有大彎也有小缺口。
+    spots 是 (x, y, 大小, 露什麼)：'lime' 露出灰黃的底層灰泥，'brick' 再露出一排排紅磚（磚縫是灰泥底色）。"""
+    if low():
+        return
+    rnd = random.Random(seed)
+    for x, y, s, kind in spots:
+        n = 30
+        rx, ry = s * 1.5, s
+        waves = [(m, rnd.uniform(0, TAU), 0.3 / m) for m in (2, 3, 5)]
+        ring = []
+        for k in range(n):
+            a = k / n * TAU
+            r = 0.85 + sum(h * math.sin(m * a + p) for m, p, h in waves) + rnd.uniform(-0.05, 0.05)
+            ring.append((x + math.cos(a) * rx * r, y + math.sin(a) * ry * r))
+        hk.emit("ashlar", hk.mix(0x9a8a78, 0xa89478, rnd.random()), hk.fill(ring, 0.06), f, solid=False, sharp=60)
+        if kind != "brick":
+            continue
+        bricks = []
+        for j in range(-4, 5):
+            for i in range(-6, 7):
+                bx, by = x + i * 2.5 + (1.25 if j % 2 else 0), y + j * 1.05
+                if ((bx - x) / (rx * 0.62)) ** 2 + ((by - y) / (ry * 0.62)) ** 2 > 1:
+                    continue
+                bricks.append(hk.cuboid(bx - 1.1, bx + 1.1, by - 0.4, by + 0.4, 0.06, 0.3, skip=("back",)))
+        if bricks:
+            hk.emit("ashlar", hk.mix(0x8a4a36, 0xa8604a, rnd.random()), hk.merge(*bricks), f, sharp=40, jitter=0.12)
+
+
+def tile_cap(path, w, key="roof", base=INK_TILE, tones=INK_TONES, seed=1, h=0.0, both=False):
+    """牆頂的雙坡小瓦簷（圍牆、馬頭牆）：中間一道脊，筒瓦鋪在朝外（+side）的那一坡，瓦當朝外（both 時兩坡都鋪）；path 沿牆頂（世界座標）。"""
+    rnd = random.Random(seed)
+    pts = [Vector(p) for p in path]
+    d = (pts[-1] - pts[0])
+    L = d.length
+    d.normalize()
+    side = d.cross(UP).normalized()
+    for k in (1, -1):
+        def P(u, v, k=k):
+            p = pts[0] + d * (L * u)
+            return p + side * k * (w / 2) * (1 - v) + UP * (h + 1.6 * v ** 1.2)
+        hk.emit(key, base, surface(P, 2 if low() else max(2, int(L / 4)), 1 if low() else 2), None, solid=False, sharp=50, ao=0.5)
+        if not low():
+            under = lambda u, v, P=P: P(u, v) - UP * 0.6
+            hk.emit(key, hk.shade(base, 0.7), surface(under, max(2, int(L / 4)), 1, v1=0.4, want=-UP), None, solid=False, sharp=60)
+            if k > 0 or both:
+                lay_tiles(P, max(2, int(L / 3.0)), key, base, rnd, r=0.7, course=max(2.4, w / 2), u0=0.01, u1=0.99, tile_seg=4, cap_n=8, tones=tones, drip=False)
+    ridge_line([pts[0] + UP * (h + 1.7), pts[-1] + UP * (h + 1.7)], key, hk.shade(base, 0.85), key, hk.shade(base, 0.8), w=1.4, h=1.5)
+
+
+def horse_head(end, out, size=1.0, key="roof", color=INK_TILE):
+    """馬頭牆每一階的收頭：瓦簷尾端往上翹起的一小截「座頭」。"""
+    end, out = Vector(end), Vector(out).normalized()
+    n = 2 if low() else 6
+    pts = [end + out * (2.4 * size * i / n) + UP * (size * 1.6 * (i / n) ** 2) for i in range(n + 1)]
+    hk.emit(key, color, loft(pts, round_rect(2.2 * size, 1.6 * size, 0.4 * size, 1, -0.4 * size), scale=lambda t: 1 - 0.35 * t), None, sharp=60)
+
+
+def streethouse():
+    """白灰牆黑瓦的兩層老屋（參考需求方的參考圖左側與 04fdbc）：高的白灰牆、石牆腳，一樓正中四扇深色木格扇門、
+    兩側木格花窗，樓層之間一道黑瓦腰簷，樓上三扇木格花窗；凹曲人字頂鋪黑灰筒瓦，屋脊兩端微微翹起。
+    牆有從簷口往下的雨痕、窗台下的水漬、牆腳髒污，幾處白灰剝落。寬 48、深 30，原點在量體中心的地面，正面朝 +z。"""
+    rnd = random.Random(80)
+    floor = 1.5
+    hk.emit("ashlar", 0xd6d2ca, hk.bevel_box(49, 8 + floor, 31.4, 0.4, (0, -8, 0)), None, sharp=40)
+    v = hk.volume("wall*", 46, 42, 28, (0, floor, -1), 0xf6f3ec, fine_sides=(0, 1, 3), below=6, round_r=0.4, grid=(7.0, 6.0))
+    f = v.face(0)
+    hk.emit("ashlar", GRANITE, hk.bevel_box(46.6, 3.4, 1.0, 0.2, (0, 0, 0.15)), f, sharp=40, weather=v)
+    lattice_door(f, 0, 0, 13, 19, leaves=4, color=DARK_WOOD, key="timber", frame_key="ashlar", frame=GRANITE, seed=81, depth=2.6, ajar=1, pattern="grid")
+    for x in (-15.5, 15.5):
+        lattice_window(f, x, 8.5, 7, 8, seed=82 + int(x))
+    # 腰簷
+    pent_roof(f, -23.4, 23.4, 26.5, 4.2, 2.0, "roof", INK_TILE, rnd, moss=0.12, lift=1.0, rafters=False)
+    for i, x in enumerate((-14.5, 0, 14.5)):
+        lattice_window(f, x, 30.5, 6.5 if i != 1 else 8.5, 7.0, seed=85 + i, fancy=i == 1)
+    peel(f, v, [(-19.5, 4.5, 2.6, "brick"), (19.0, 20.5, 1.8, "lime"), (7.0, 37.0, 1.3, "lime"), (-8.0, 13.0, 1.6, "lime"), (12.0, 5.0, 2.0, "brick")], seed=88)
+    hk.pipe_run(f, [(22.0, 41.0, 0.5), (22.0, 0.4, 0.5)], 0.32, 0x5a5c5a)
+    # 山牆朝向鄰居：一扇小窗（背面看不到，不開窗）
+    lattice_window(v.face(3), 2, 30, 5, 6, seed=93)
+    top = floor + 42
+    rf = Gable(0, -1, top, 14, 10.0, 46 + 4, over=(5.0, 3.0), along_x=True, power=1.35, lift=1.6, ridge_lift=1.6, flare=0.03)
+    for fx, sgn, uu in ((v.face(3), 1, 0.04), (v.face(1), -1, 0.96)):
+        gable_fill(fx, 14, 42, lambda b, sgn=sgn, uu=uu: rf.height(abs(b), 0 if b * sgn >= 0 else 1, uu) - floor, "wall*", 0xf6f3ec, v)
+    gable_roof_l(rf, "roof", INK_TILE, rnd, moss=0.12, tails=False, ridge_body="roof", ridge_color=hk.shade(INK_TILE, 0.8),
+                 fascia=0x3a2e26, rafters=False, course=6.5, tile_seg=4, cap_n=10, bare=(1,), cols=11, drip=False, ridge_n=8, deck_nv=2)
+
+
+def horsehouse():
+    """馬頭牆老屋：山牆面朝路，正面是一道階梯狀往上收的白灰高牆（左右各兩階），每階壓一道黑瓦簷、尾端翹起；
+    牆上石框大門加磚雕門罩、兩扇高窗，牆後露出人字頂。寬 42、深 50，原點在量體中心的地面，正面朝 +z。"""
+    rnd = random.Random(100)
+    floor = 1.5
+    hk.emit("ashlar", 0xd6d2ca, hk.bevel_box(41, 8 + floor, 47, 0.4, (0, -8, -1)), None, sharp=40)
+    v = hk.volume("wall*", 38, 34, 44, (0, floor, -1), 0xf6f3ec, fine_sides=(0, 1, 3), below=6, round_r=0.4, grid=(6.0, 5.0))
+    f = v.face(0)
+    # 正面的馬頭牆：比量體寬一點，左右兩階往上收
+    front = hk.volume("wall*", 42, 34, 2.4, (0, floor, 21.2), 0xf6f3ec, fine_sides=(0,), below=6, round_r=0.3, grid=(4.0, 3.4))
+    front.top = floor + 50   # 雨痕從最上面一階往下
+    ff = front.face(0)
+    # 上面兩階：實心多邊形擠出，和下面的量體同一個牆面
+    steps = [(-14, 33.9), (14, 33.9), (14, 42), (6.5, 42), (6.5, 50), (-6.5, 50), (-6.5, 42), (-14, 42)]
+    hk.emit("wall*", 0xf6f3ec, hk.extrude(steps, -2.4, 0.0), ff, sharp=30, weather=front)
+    hk.emit("ashlar", GRANITE, hk.bevel_box(42.6, 3.4, 1.0, 0.2, (0, 0, 0.1)), ff, sharp=40, weather=front)
+    # 每一階的黑瓦簷與翹起的座頭
+    for k, (a, b, y) in enumerate(((-21, -14, 34), (14, 21, 34), (-14, -6.5, 42), (6.5, 14, 42), (-6.5, 6.5, 50))):
+        p0, p1 = ff.at(a - 0.6, y, -1.2), ff.at(b + 0.6, y, -1.2)
+        tile_cap([p0, p1], 4.2, seed=101 + k)
+        if a < 0 and k < 4:
+            horse_head(ff.at(a - 0.6, y + 0.6, -1.2), ff.vec(-1, 0, 0))
+        if b > 0 and k < 4:
+            horse_head(ff.at(b + 0.6, y + 0.6, -1.2), ff.vec(1, 0, 0))
+    # 大門：石門框、兩扇深色木板門（門釘）、上面磚雕門罩加一道小瓦簷
+    w, h = 9.0, 17.0
+    pts = [(-w / 2, 0), (w / 2, 0), (w / 2, h), (-w / 2, h)]
+    hk.cut(ff, pts, 5.0)
+    hk.cut(f, pts, 6.0)   # 後面的量體也挖，門洞才看得到門扇
+    if low():
+        hk.emit("timber", 0x4a3a30, hk.fill(pts, 0.15), ff, solid=False)
+    else:
+        hk.emit("ashlar", GRANITE, hk.sweep(pts, [(-0.15, -2.6), (-0.15, 0.3), (1.6, 0.3), (1.9, 0.0), (1.9, -0.3)]), ff, sharp=40)
+        for k in (-1, 1):
+            leaf = hk.bevel_box(w / 2 - 0.2, h - 0.4, 0.8, 0.12, (k * w / 4, 0.2, -2.2))
+            hk.emit("timber", hk.shade(0x4a3a30, rnd.uniform(0.9, 1.05)), leaf, ff, sharp=40)
+            studs = [hk.transform(disc(0.3, 6, 0.25), None, (k * w / 4 + (i - 1) * 1.2, 3.5 + j * 4.5, -1.8)) for i in range(3) for j in range(3)]
+            hk.emit("iron", 0x8a7040, hk.merge(*studs), ff, sharp=50)
+        hk.emit("room", 0x1a1714, hk.fill(pts, -4.5), ff, solid=False)
+        # 門罩：兩層磚雕線腳
+        for i, (ww, yy) in enumerate(((15, h + 1.0), (17, h + 2.6))):
+            hk.emit("ashlar", hk.shade(0xb8b0a4, 1 - i * 0.04), hk.bevel_box(ww, 1.4, 1.6 + i * 0.6, 0.25, (0, yy, 0.6)), ff, sharp=40)
+        for i in range(5):
+            hk.emit("ashlar", 0xa8a094, hk.bevel_box(1.8, 1.2, 1.0, 0.15, (-5.6 + i * 2.8, h + 1.1, 1.5)), ff, sharp=40)
+    pent_roof(ff, -9.0, 9.0, h + 7.6, 3.2, 1.6, "roof", INK_TILE, rnd, lift=0.8, rafters=False)
+    for x in (-12.5, 12.5):
+        lattice_window(ff, x, 22, 5.5, 7, seed=110 + int(x), sill=False)
+    peel(ff, front, [(-16.0, 5.5, 2.4, "brick"), (15.0, 29.0, 1.6, "lime"), (-3.0, 45.0, 1.1, "lime"), (10.0, 9.0, 1.8, "brick")], seed=114)
+    # 兩側牆一兩扇小窗
+    for side in (1, 3):
+        lattice_window(v.face(side), -6, 22, 5, 6, seed=115 + side)
+    # 牆後的人字頂（屋脊沿 z，前端藏在馬頭牆後面）
+    rf = Gable(0, -2, floor + 34, 19, 9.0, 44 + 2, over=(2.0, 2.0), along_x=False, power=1.3, lift=0.8, ridge_lift=0.6)
+    gable_fill(v.face(2), 19, 34, lambda b: rf.P(0 if b >= 0 else 1)(0.02, 1 - abs(b) / 21.0).y - floor, "wall*", 0xf6f3ec, v)
+    gable_roof_l(rf, "roof", INK_TILE, rnd, moss=0.1, tails=False, ridge_body="roof", ridge_color=hk.shade(INK_TILE, 0.8),
+                 fascia=0x3a2e26, rafters=False, tile_seg=4, cap_n=10, barge=False, bare=(0, 1), ridge_n=8)
+
+
+def teahouse():
+    """綠瓦紅柱的開放茶亭（參考需求方參考圖右側）：石台基、正面六根朱漆柱敞開，後牆與兩側是整面深色木格扇，
+    柱間掛落、柱頭額枋，歇山式綠琉璃瓦頂翹角，亭中茶桌與長凳。寬 50、深 42，原點在台基中心的地面，正面朝 +z。"""
+    rnd = random.Random(120)
+    base = 3.0
+    hk.emit("ashlar", 0xc8c2b6, hk.bevel_box(50, 9 + base, 42, 0.5, (0, -9, 0)), None, sharp=40)
+    for i in range(2):
+        hk.emit("ashlar", hk.shade(0xbcb6aa, 0.97 - 0.03 * i), hk.bevel_box(16 - i * 2, 1.5, 2.6, 0.25, (0, base - 1.5 * (i + 1), 22.2 + i * 1.8)), None, sharp=40)
+    xs = [-21, -12.6, -4.2, 4.2, 12.6, 21]
+    H = 26.0
+    for z in (17.0, -17.0):
+        for x in xs:
+            column(x, z, base, H, r=1.25, key="paint", color=LACQUER, base=0xbcb6aa, n=12)
+    for x in (-21, 21):
+        column(x, 0.0, base, H, r=1.25, key="paint", color=LACQUER, base=0xbcb6aa, n=12)
+    # 額枋（朱漆）＋掛落（深綠回紋）
+    for z in (17.0, -17.0):
+        beam_x(-22.5, 22.5, base + H - 3.0, z, 3.0, 2.0, key="paint", color=hk.shade(LACQUER, 0.85))
+    for x in (-21, 21):
+        hk.emit("paint", hk.shade(LACQUER, 0.85), hk.bevel_box(2.0, 3.0, 36, 0.2, (x, base + H - 3.0, 0)), None, sharp=40)
+    if not low():
+        f0 = hk.Facade(0, 17.0, (0, 0, 0))
+        for i in range(len(xs) - 1):
+            a, b = xs[i] + 1.4, xs[i + 1] - 1.4
+            bars = [hk.cuboid(a, b, base + H - 3.6, base + H - 3.0, -0.3, 0.3), hk.cuboid(a, b, base + H - 6.0, base + H - 5.5, -0.25, 0.25)]
+            for k in range(7):
+                xx = a + (b - a) * k / 6
+                bars.append(hk.cuboid(xx - 0.2, xx + 0.2, base + H - 5.5 - (2.2 if k in (0, 6) else 0), base + H - 3.6, -0.22, 0.22, skip=("top", "bottom")))
+            hk.emit("paint", 0x2f5a48, hk.merge(*bars), f0, sharp=40)
+    # 後牆與兩側：整面木格扇（後面暗的室內）
+    for yaw, out, span, n in ((math.pi, 17.4, 42, 3), (math.pi / 2, 21.4, 34, 1), (-math.pi / 2, 21.4, 34, 1)):
+        fw = hk.Facade(yaw, out, (0, 0, 0))
+        lw = (span - 2) / (n * 2)
+        for i in range(n * 2):
+            lattice_leaf(fw, -span / 2 + 1 + lw * (i + 0.5), base, lw - 0.15, H - 6.5, DARK_WOOD, "timber", seed=130 + i + int(out), pattern="grid", room=False, glass=False)
+        hk.emit("timber", hk.shade(DARK_WOOD, 0.9), hk.bevel_box(span, 3.0, 0.8, 0.15, (0, base + H - 6.5, -0.4)), fw, sharp=40)
+        hk.emit("room", 0x1e1a16, hk.fill([(-span / 2, base), (span / 2, base), (span / 2, base + H - 6.5), (-span / 2, base + H - 6.5)], -2.0), fw, solid=False)
+    # 茶桌、長凳
+    if not low():
+        for x in (-10, 10):
+            hk.emit("timber", 0x7a5a44, hk.merge(hk.bevel_box(9, 0.8, 5, 0.15, (x, base + 6.0, 2)), *[hk.bevel_box(0.8, 6.0, 0.8, 0.1, (x + sx * 3.6, base, 2 + sz * 1.8)) for sx in (-1, 1) for sz in (-1, 1)]), None, sharp=40)
+            for sz in (-1, 1):
+                hk.emit("timber", 0x6a4c38, hk.merge(hk.bevel_box(9, 0.7, 1.8, 0.12, (x, base + 3.6, 2 + sz * 5.2)), *[hk.bevel_box(0.6, 3.6, 1.4, 0.1, (x + sx * 3.8, base, 2 + sz * 5.2)) for sx in (-1, 1)]), None, sharp=40)
+            hk.emit("ashlar", 0xe8e2d8, closed_lathe([(0.9, 0), (1.2, 0.8), (0.7, 1.6), (0.3, 2.0)], seg(16), (x + 1.5, base + 6.8, 2)), None, sharp=50)
+    # 歇山綠瓦頂：簷口四角翹起，上面一道正脊
+    low_ring = [(-29, 23), (29, 23), (29, -23), (-29, -23)]
+    top_ring = [(-14, 1.2), (14, 1.2), (14, -1.2), (-14, -1.2)]
+    poly_roof(low_ring, top_ring, base + H + 1.5, 14, 4.5, "roof", CELADON, rnd, power=1.5, pitch=3.3, course=6.5, hip_key="roof", hip_color=hk.shade(CELADON, 0.8),
+              tip=0.8, tones=CELADON_TONES, r=0.8, hip_size=1.8, cap_n=10, under=0x6a2a1e, nu=12, nv=5, ceiling=True, bare=(2,))
+    ry = base + H + 1.5 + 14
+    ridge_line([(-14.5, ry + 0.6, 0), (14.5, ry + 0.6, 0)], "roof", hk.shade(CELADON, 0.75), "roof", hk.shade(CELADON, 0.7), w=2.2, h=2.6)
+    for k in (-1, 1):
+        swallow_tail((k * 14.5, ry + 1.2, 0), (k, 0, 0), (0, 0, 1), 0.6, "roof", hk.shade(CELADON, 0.75), fork=False)
+
+
+def street_wall(window=False):
+    """白灰矮圍牆一段（沿 x 從 -10 到 10，正面朝 +z）：石牆腳、白灰牆身（雨痕、牆腳髒污）、上面壓一道雙坡黑瓦簷；
+    window 時中間開一個圓形漏窗（瓦片疊成的魚鱗花格）。遊戲端沿房子之間的空隙一段段接起來，地面有坡就跟著彎。"""
+    v = hk.volume("wall*", 20, 13, 3.0, (0, 0, 0), 0xf6f3ec, fine_sides=(0, 2), below=6, round_r=0.0, grid=(5.0, 4.5))
+    hk.emit("ashlar", GRANITE, hk.bevel_box(20, 2.6, 3.6, 0.2, (0, -0.5, 0)), None, sharp=40, weather=v)
+    tile_cap([(-10.2, 13, 0), (10.2, 13, 0)], 5.0, seed=140 + window)
+    if not window:
+        return
+    f = v.face(0)
+    ring = circle(3.4, 24 if not low() else 8, 0, 7.0)
+    if low():
+        hk.emit("ashlar", 0x8a8680, hk.fill(ring, 0.15), f, solid=False)
+        return
+    hk.cut(f, ring, 4.0)
+    hk.emit("ashlar", GRANITE, hk.sweep(ring, [(-0.15, -3.2), (-0.15, 0.25), (0.8, 0.25), (1.0, 0.0)]), f, sharp=40)
+    # 魚鱗花格：一片片半圓瓦片
+    tiles = []
+    for j in range(3):
+        for i in range(-2, 3):
+            cx, cy = i * 2.2 + (1.1 if j % 2 else 0), 4.8 + j * 2.0
+            if math.hypot(cx, cy - 7.0) > 2.8:
+                continue
+            arc = [(cx + math.cos(a) * 1.1, cy + math.sin(a) * 1.1, -1.5) for a in [math.pi * k / 6 for k in range(7)]]
+            tiles.append(hk.tube(arc, 0.16, 4))
+    hk.emit("roof", INK_TILE, hk.merge(*tiles), f, sharp=50)
+    hk.emit("room", 0x2a2a26, hk.fill(ring, -3.4), f, solid=False)
+
+
+RAIL_STONE = 0xaeaaa2    # 欄杆的灰白花崗石：比窗框的花崗石暗一點，夕陽下才不會白成一排木柵欄
+
+
+def stone_rail():
+    """石欄杆一段（沿 x 從 0 到 20，正面朝 +z）：x=0 一根方形望柱（柱頭收成一顆方帽）、上下兩根橫石條、中間鏤空。
+    灰白花崗石，接縫處較暗、下半段有泥污與零星青苔。遊戲端沿護欄的位置一段段接起來，路有坡就跟著彎。"""
+    rnd = random.Random(150)
+    w = 2.6
+    hk.emit("ashlar", hk.shade(RAIL_STONE, rnd.uniform(0.95, 1.02)), hk.bevel_box(w, 10.0, w, 0.25, (0, -1.5, 0)), None, sharp=40, ao=0.6)
+    # 柱頭：一道收腰線腳、上面方帽四面斜收成頂
+    if not low():
+        hk.emit("ashlar", hk.shade(RAIL_STONE, 0.92), hk.bevel_box(w + 0.5, 0.7, w + 0.5, 0.15, (0, 8.5, 0)), None, sharp=40)
+        cap = [(-1.5, 9.2, -1.5), (1.5, 9.2, -1.5), (1.5, 9.2, 1.5), (-1.5, 9.2, 1.5), (-1.5, 10.6, -1.5), (1.5, 10.6, -1.5), (1.5, 10.6, 1.5), (-1.5, 10.6, 1.5), (0, 11.6, 0)]
+        hk.emit("ashlar", hk.shade(RAIL_STONE, 1.02), (cap, [[0, 1, 2, 3][::-1], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8]]), None, sharp=30)
+    else:
+        hk.emit("ashlar", RAIL_STONE, hk.cuboid(-1.5, 1.5, 8.5, 11.0, -1.5, 1.5, skip=("bottom",)), None)
+    # 橫石條：沿 x 切 4 段，遊戲端彎的時候才順
+    for y, hh, dd in ((1.8, 1.8, 2.0), (6.6, 2.0, 2.2)):
+        path = [(x, y, 0) for x in ((1.3, 18.7) if low() else (1.2, 10.0, 18.8))]
+        hk.emit("ashlar", hk.shade(RAIL_STONE, rnd.uniform(0.93, 1.0)), loft(path, round_rect(dd, hh, 0.25 if not low() else 0.0, 2 if not low() else 1, -hh / 2), up=UP), None, sharp=40, ao=0.6)
+
+
+def stone_rail_end():
+    """欄杆的收尾石柱：比望柱粗高一點，柱頭一顆蓮苞，接回鋼板護欄的地方用。"""
+    hk.emit("ashlar", hk.shade(RAIL_STONE, 0.98), hk.bevel_box(3.6, 12.0, 3.6, 0.3, (0, -2.0, 0)), None, sharp=40, ao=0.6)
+    if not low():
+        hk.emit("ashlar", hk.shade(RAIL_STONE, 0.92), hk.bevel_box(4.2, 0.8, 4.2, 0.2, (0, 10.0, 0)), None, sharp=40)
+    hk.emit("ashlar", RAIL_STONE, closed_lathe([(1.5, 0), (1.6, 0.6), (1.4, 1.4), (0.8, 2.3), (0.1, 2.8)], seg(16), (0, 10.8, 0)), None, sharp=50)
+
+
+POST_WOOD = 0xc89c78     # 燈柱的深褐木色：木紋照片乘上去是看得到紋路的深褐，不是一根黑柱子
+
+
+def street_post():
+    """老街的木燈柱：石墩（八角鼓形）、三道鐵箍箍住柱腳，深褐方木柱倒角、往上微收，柱頂壓一塊木帽，
+    朝路（+z）伸出一支橫臂與斜撐，臂端的鐵鉤掛燈籠串（鉤子在 (0, 141, 12)）。"""
+    rnd = random.Random(160)
+    hk.emit("ashlar", hk.shade(RAIL_STONE, 0.95), closed_lathe([(4.2, -3), (4.2, 1.0), (3.9, 2.4), (3.2, 3.4), (2.6, 3.8)], 8, (0, 0, 0)), None, sharp=30, ao=0.6)
+    path = [(0, 3.0, 0), (0, 143.0, 0)]   # 往上直線收分，兩圈斷面就夠
+    sec = round_rect(3.2, 3.2, 0.5, 1 if low() else 2, -1.6)
+    hk.emit("timber", hk.shade(POST_WOOD, rnd.uniform(0.92, 1.0)), loft(path, sec, scale=lambda t: 1 - 0.18 * t, up=Vector((0, 0, 1))), None, sharp=40)
+    for y in ((4.2, 7.2, 10.2) if not low() else (5.0,)):
+        hk.emit("iron", 0x3a3430, hk.bevel_box(3.6, 0.8, 3.6, 0.15, (0, y, 0)), None, sharp=40)
+    hk.emit("timber", hk.shade(POST_WOOD, 0.85), hk.bevel_box(4.2, 1.4, 4.2, 0.3, (0, 143.0, 0)), None, sharp=40)
+    # 橫臂與斜撐
+    hk.emit("timber", hk.shade(POST_WOOD, 0.9), hk.bevel_box(1.8, 2.0, 15.0, 0.25, (0, 140.0, 6.6)), None, sharp=40)
+    hk.emit("timber", hk.shade(POST_WOOD, 0.9), loft([(0, 128.0, 1.2), (0, 134.0, 4.8), (0, 139.6, 8.6)], round_rect(1.2, 1.2, 0.2, 1, -0.6), up=Vector((1, 0, 0))), None, sharp=40)
+    if not low():
+        hk.emit("iron", 0x3a3430, hk.merge(hk.bevel_box(2.2, 0.5, 2.2, 0.1, (0, 139.6, 13.0)), hk.tube([(0, 139.6, 12.0), (0, 137.8, 12.0), (0, 137.4, 12.6)], 0.2, 6)), None, sharp=50)
+        hk.emit("iron", 0x3a3430, hk.bevel_box(3.2, 0.5, 2.4, 0.1, (0, 128.0, 1.6)), None, sharp=40)
+
+
+STREET = {"streethouse": streethouse, "horsehouse": horsehouse, "teahouse": teahouse, "street-wall": street_wall, "street-wallwin": lambda: street_wall(True),
+          "street-rail": stone_rail, "street-railend": stone_rail_end, "street-post": street_post}
+
+
+HOUSES = {"oldhouse0": oldhouse0, "oldhouse1": oldhouse1, "oldhouse2": oldhouse2, "temple": temple, "pagoda": pagoda, "pavilion": pavilion, **STREET}
 if os.environ.get("LANTERN_TEST"):   # 試做用：只建一隻石獅與一根龍柱
     HOUSES["liontest"] = lambda: stone_lion(0, 0, 0.0, s=1.15, mirror=1)
     HOUSES["dragontest"] = lambda: dragon_column(0, 0, 0, 34, 1)

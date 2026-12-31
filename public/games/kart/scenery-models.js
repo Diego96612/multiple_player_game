@@ -1,6 +1,7 @@
 // Blender 建好的場景模型（models/*.bin，由 tools/blender 產生）：包成和 kit.js 的零件庫一樣的介面
 // 名稱是「模型|材質鍵」；載不到就回傳 null，呼叫端改用程式拼的版本，比賽照常能開
 import { parseForged } from './forged.js';
+import { loadGateRelief } from './gate-look.js';
 
 /** 模型檔名（models/<名稱>.bin，對應 tools/blender/<名稱>.py） */
 export const SCENES = Object.freeze(['bay', 'coast', 'signs', 'lantern', 'valley', 'canyon', 'trees', 'grove', 'citysigns', 'neon', 'cityfront', 'items', 'pilots', 'podium']);
@@ -53,7 +54,8 @@ function loadScenes(names) {
 }
 
 export function loadSceneryModels() {
-  return loadScenes([...SCENES, ...Object.values(HOMES_LOW)]);
+  // 天燈牌樓的浮雕圖集跟著電腦版的場景模型一起下載（手機只呼叫 loadHomeModels，不會載到）
+  return Promise.all([loadScenes([...SCENES, ...Object.values(HOMES_LOW)]), loadGateRelief()]);
 }
 
 /**

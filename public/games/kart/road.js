@@ -4,17 +4,20 @@ import { PAD, RAMP } from './tracks.js';
 import * as tex from './textures.js';
 import { mergeParts } from './models.js';
 import { fadeNear, glowing, instances, paint, pick, ribbon } from './parts.js';
-import { chain, material } from './materials.js';
+import { SCREEN_BUMP, chain, material } from './materials.js';
 import { place } from './kit.js';
 import { sceneryKit } from './scenery-models.js';
 import { photoKit, roadRecipe } from './photo-materials.js';
 import { photoRock } from './valley-scape.js';
+import { buildStreetWalk } from './street-walk.js';
+import { inOldStreet } from './lantern-scape.js';
+import { oldStreetReady } from './lantern-street.js';
 
 const LINES = {
   water: { edge: [244, 244, 240], center: [244, 244, 240], tint: [1, 1.01, 1.05] },
   trees: { edge: [238, 234, 222], center: [240, 196, 70], tint: [1.02, 1, 0.97] },
   neon: { edge: [236, 238, 242], center: [240, 196, 70], glow: [6, 40, 48], tint: [0.62, 0.63, 0.7] },
-  lantern: { edge: [240, 222, 186], center: [232, 178, 92], tint: [0.86, 0.8, 0.8] },
+  lantern: { edge: [238, 236, 228], center: [240, 190, 72], tint: [0.86, 0.8, 0.8] },
   valley: { edge: [238, 232, 218], center: [236, 190, 84], tint: [1.04, 0.99, 0.95] },
 };
 const KERBS = {
@@ -46,8 +49,12 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
     uRoadTint: { value: new THREE.Vector3(...recipe.tint) },
     uRoadBase: { value: base },
     uRoadRough: { value: recipe.rough ?? 1 },
+    // 細凹凸的強度
+    uRoadBump: { value: recipe.bump ?? 1.6 },
+    // 顆粒的對比倍數（只有配方寫了 grain 才會開）
+    uRoadGrain: { value: recipe.grain ?? 1 },
     // 真凹凸的深度，世界單位；0 代表不開
-    uRoadRelief: { value: relief },
+    uRoadRelief: { value: relief * (recipe.relief ?? 1) },
   };
   if (wet) Object.assign(uniforms, {
     // x 大尺度雜訊沿路走多快 y 橫向取樣的尺度 z、w 這層雜訊的 [開始積水, 全是水] 門檻
@@ -63,8 +70,9 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
   mat.uniforms = uniforms; // 場景釋放時會一起釋放這些貼圖
   if (wet) mat.userData.wetRoad = true; // 反射強度自己逐像素決定，scene3d.js 不要再蓋一次固定值
   // 真凹凸只開在高畫質（looks.js 的 relief）
-  const relieved = relief > 0;
-  chain(mat, `road-photo${wet ? '-wet' : ''}${relieved ? '-relief' : ''}`, (shader) => {
+  const relieved = relief * (recipe.relief ?? 1) > 0;
+  const grained = Boolean(recipe.grain);
+  chain(mat, `road-photo${wet ? '-wet' : ''}${relieved ? '-relief' : ''}${grained ? '-grain' : ''}`, (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = `varying vec3 vRoadWorld;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRoadWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
@@ -72,7 +80,7 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
       .replace('#include <common>', `#include <common>
         uniform sampler2D uRoadCol, uRoadNrh;
         uniform vec2 uRoadScale;
-        uniform float uRoadBase, uRoadRough, uRoadRelief;
+        uniform float uRoadBase, uRoadRough, uRoadRelief, uRoadBump, uRoadGrain;
         uniform vec3 uRoadTint;
         varying vec3 vRoadWorld;
         float roadPool;
@@ -102,18 +110,7 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
           float before = texture2D( uRoadNrh, prev ).b - cur - layer;
           return mix( p, prev, clamp( after / max( after - before, 1e-4 ), 0.0, 1.0 ) );
         }` : ''}
-        vec3 roadBump( vec3 n, float h, float face ) {
-          vec3 sx = dFdx( - vViewPosition );
-          vec3 sy = dFdy( - vViewPosition );
-          vec3 r1 = cross( sy, n );
-          vec3 r2 = cross( n, sx );
-          float det = dot( sx, r1 ) * face;
-          vec3 grad = sign( det ) * ( dFdx( h ) * r1 + dFdy( h ) * r2 );
-          // 側面看過去的窄面 det 會是 0 或溢位，normalize 零向量、Inf 都是 NaN，就退回原本的法線
-          vec3 b = abs( det ) * n - grad;
-          float l = dot( b, b );
-          return l > 1e-24 && l < 1e30 ? b * inversesqrt( l ) : n;
-        }`)
+        ${SCREEN_BUMP}`)
       .replace('#include <map_fragment>', `
         vec2 roadUv = vMapUv * uRoadScale;
         ${relieved ? `
@@ -148,6 +145,10 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
           }
         }` : ''}
         vec3 roadPhoto = mix( texture2D( uRoadCol, roadUv ).rgb, texture2D( uRoadCol, roadUv.yx * 0.37 + 0.19 ).rgb, 0.42 ) * uRoadTint;
+        ${grained ? `
+        // 顆粒加強：照片本身對比很低，拿很糊的縮圖層當平均，把差距放大，近看才有細碎石的質感，遠看仍是平順的灰
+        vec3 roadMean = mix( texture2D( uRoadCol, roadUv, 8.0 ).rgb, texture2D( uRoadCol, roadUv.yx * 0.37 + 0.19, 8.0 ).rgb, 0.42 ) * uRoadTint;
+        roadPhoto = max( roadMean + ( roadPhoto - roadMean ) * uRoadGrain, 0.0 );` : ''}
         vec4 roadProc = texture2D( map, vMapUv );
         float roadLine = texture2D( bumpMap, vMapUv ).b;
         // 柏油＝照片 × 程式貼圖的相對明暗（修補、胎痕、油漬、接縫）；標線原樣蓋上去
@@ -182,7 +183,7 @@ function photoRoadMaterial(THREE, kit, deco, maps, track, extra, relief = 0) {
         : '#include <opaque_fragment>')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float roadNear = 1.0 / ( 1.0 + length( vViewPosition ) * 0.006 );
-        normal = roadBump( normal, roadHeight * 1.6 * roadNear * ( 1.0 - roadLine ) * ( 1.0 - roadPool * 0.92 ), faceDirection );`);
+        normal = roadBump( normal, roadHeight * uRoadBump * roadNear * ( 1.0 - roadLine ) * ( 1.0 - roadPool * 0.92 ), faceDirection );`);
   });
   return mat;
 }
@@ -212,18 +213,50 @@ function dataTexture(THREE, data, size, aniso, srgb) {
 }
 
 /**
+ * 老街路面的裂縫遮罩（0～1，頭尾接得起來）：幾條沿著路走的主裂縫，邊走邊微微偏向，偶爾岔出短短的分支，
+ * 沿途時粗時細、有些地方斷掉。畫在貼圖像素上，x 橫過路面、y 沿著路
+ */
+function crackMask(size, span) {
+  const mask = new Float32Array(size * size);
+  const across = (span * ROAD_TILE) / size; // 一個像素橫向、縱向各多少世界單位
+  const along = ROAD_TILE / size;
+  const walk = (x0, y0, dir, steps, wide, seed, drift) => {
+    let x = x0;
+    let y = y0;
+    let heading = (rand(seed, 601) - 0.5) * 0.5;
+    for (let i = 0; i < steps; i++) {
+      heading = Math.max(-0.9, Math.min(0.9, heading + (rand(seed + i, 602) - 0.5) * drift));
+      x += (heading * 0.35) / across;
+      y += (dir * 0.35) / along;
+      // 時粗時細，有些地方裂縫太細看不到
+      const power = smooth(0.3, 0.6, fbm(i * 0.05, seed * 0.13, 2, 603, 0)) * wide;
+      const px = Math.round(x);
+      // 一個像素寬的細線，旁邊四格只淡淡帶到一點
+      for (const [dx, dy, k] of [[0, 0, 1], [1, 0, 0.25], [-1, 0, 0.25], [0, 1, 0.25], [0, -1, 0.25]]) {
+        const q = (((Math.round(y) + dy) % size) + size) % size * size + (((px + dx) % size) + size) % size;
+        mask[q] = Math.max(mask[q], power * k);
+      }
+      if (wide > 0.8 && rand(seed + i, 604) < 0.005) walk(x, y, dir, 20 + Math.floor(rand(seed + i, 605) * 50), 0.55, seed * 7 + i, 0.5);
+    }
+  };
+  for (let k = 0; k < 3; k++) walk(size * (0.12 + rand(k, 606) * 0.76), rand(k, 607) * size, rand(k, 608) < 0.5 ? 1 : -1, 500 + Math.floor(rand(k, 609) * 800), 1, 610 + k * 13, 0.18);
+  return mask;
+}
+
+/**
  * 路面貼圖：u 橫跨整條路、v 沿著前進方向，一張圖橫向蓋一個路寬、縱向蓋 ROAD_TILE。
  * span 是路寬除以 ROAD_TILE：橫向的寬度、距離都乘上它換成和縱向一樣的單位，花紋才不會被橫向拉寬。
  * 柏油顆粒、細裂縫、裂縫封填線、小塊的修補、常走的兩條線、油漬、煞車胎痕、磨損的標線。
  * color 是顏色；data（只有 PBR 才做）的 R 是高低、G 是粗糙度、B 是標線遮罩
  * photo 為真時底色改成平的中灰，顏色圖只剩「相對明暗」，照片柏油才不會被乘兩次顆粒
  * wet 為真時 data 的 A 通道再畫一張「雨後積水」的遮罩
+ * fine 為真（老街）：大尺度深淺、幾條細長裂縫與較深的補塊，沒有路中央的施工縫，中線是短虛線、邊線細
  */
-function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null }, pbr, photo = false, wet = false) {
+function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null }, pbr, photo = false, wet = false, fine = false) {
   const col = new Uint8Array(size * size * 4);
   const dat = pbr ? new Uint8Array(size * size * 4) : null;
   // 修補塊：挖補一小塊壞掉的路面而已，所以數量少、面積小，中心落在車道上
-  const patches = [0, 1].map((k) => ({
+  const patches = Array.from({ length: fine ? 4 : 2 }, (_, k) => ({
     u: 0.2 + rand(k, 501) * 0.6,
     v: rand(k, 503),
     hw: 0.028 + rand(k, 502) * 0.03,   // 半寬：約 ROAD_TILE 的 6%～12%
@@ -236,6 +269,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
     { f: 4, wide: 3.2, w: 0.0040, seed: 69, k: 1.0 },
     { f: 9, wide: 2.4, w: 0.0026, seed: 77, k: 0.75 },
   ];
+  const cracks = fine ? crackMask(size, span) : null;
   const oils = [0, 1, 2, 3, 4, 5].map((k) => ({ u: pick([0.3, 0.5, 0.7], rand(k, 511)) + (rand(k, 512) - 0.5) * 0.06, v: rand(k, 513), r: 0.012 + rand(k, 514) * 0.03 }));
   const skids = [0, 1].map((k) => ({ u: 0.25 + rand(k, 521) * 0.5, bend: (rand(k, 522) - 0.5) * 0.25, v0: rand(k, 523), len: 0.3 + rand(k, 524) * 0.4 }));
   const wrap = (d) => d - Math.round(d);
@@ -248,7 +282,9 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
       const w = u * span; // 橫向換成和 v 一樣的單位
       const old = fbm(w * 6, v * 6, 4, 60, 6);
       const grit = rand(y * size + x, 65);
-      let t = photo ? ROAD_BASE : 72 + old * 30 + (grit - 0.5) * 30;
+      // 大尺度的深淺：像曬過、鋪過不同批的柏油，打散貼圖重複的感覺
+      const macro = fine ? 0.78 + fbm(w * 3, v * 3, 3, 91, 3) * 0.44 : 1;
+      let t = (photo ? ROAD_BASE : 72 + old * 30 + (grit - 0.5) * 30) * macro;
       let hgt = 0.5 + (grit - 0.5) * 0.45;
       let rough = 0.92 + (grit - 0.5) * 0.08;
       if (grit > 0.982 && !photo) {
@@ -266,7 +302,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
         if (s > 1.4) continue;
         const bound = 1 + (fbm(w * 34, v * 34, 3, p.seed, 34) - 0.5) * 0.52;
         const inside = smooth(0, 0.08, bound - s);
-        t = lerp(t, t * 0.88 + 3, inside);
+        t = lerp(t, t * (fine ? 0.87 : 0.88) + 3, inside);
         hgt = lerp(hgt, 0.5 + (hgt - 0.5) * 0.62, inside);
         rough -= 0.04 * inside;
         const seamK = smooth(0.014, 0, Math.abs(bound - s));
@@ -275,7 +311,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
         rough -= 0.3 * seamK;
       }
       // 裂縫封填線：又細又長、歪歪扭扭的灌膠，微微鼓起、比柏油光滑
-      for (const s of seals) {
+      for (const s of fine ? [] : seals) {
         const d = Math.abs(fbm(w * s.f * s.wide, v * s.f, 4, s.seed, s.f) - 0.5);
         if (d > s.w) continue;
         const k = smooth(s.w, s.w * 0.35, d) * s.k * (0.55 + old * 0.9);
@@ -284,13 +320,20 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
         hgt += (wet ? 0.045 : 0.1) * k;
         rough -= (wet ? 0.06 : 0.28) * k;
       }
+      // 老街：幾條又細又長、沿著路彎來彎去的裂縫
+      if (cracks) {
+        const c = cracks[y * size + x];
+        t -= 28 * c;
+        hgt -= 0.3 * c;
+        rough = lerp(rough, 1, c * 0.5);
+      }
       // 舊路面上沒封起來的細裂縫
       if (old > 0.5 && !photo && Math.abs(fbm(w * 5, v * 5, 4, 69, 5) - 0.5) < 0.0045) {
         t -= 26;
         hgt -= 0.45;
       }
       // 路中央的施工縫，灌了亮亮的黑膠
-      if (Math.abs(u - seam) * span < 0.0042) {
+      if (!fine && Math.abs(u - seam) * span < 0.0042) {
         t -= 16;
         rough -= 0.4;
         hgt += 0.08;
@@ -305,7 +348,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
       for (const o of oils) {
         const r = Math.hypot((u - o.u) * span, wrap(v - o.v)) / o.r;
         if (r > 1.6) continue;
-        const k = smooth(1.2, 0.2, r + (fbm(w * 40, v * 40, 2, 515, 40) - 0.5) * 0.9) * 0.6;
+        const k = smooth(1.2, 0.2, r + (fbm(w * 40, v * 40, 2, 515, 40) - 0.5) * 0.9) * (fine ? 0.2 : 0.6);
         t -= k * 30;
         rough -= k * 0.6;
       }
@@ -324,7 +367,7 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
       let g = t * tint[1];
       let b = t * tint[2];
       if (!glow) {
-        const dirt = smooth(0.13, 0, rim + (wear - 0.5) * 0.07) * 0.55;
+        const dirt = smooth(0.13, 0, rim + (wear - 0.5) * 0.07) * (fine ? 0.3 : 0.55);
         r = lerp(r, 128, dirt);
         g = lerp(g, 112, dirt);
         b = lerp(b, 84, dirt);
@@ -335,10 +378,13 @@ function roadMaps(THREE, size, aniso, span, { edge, center, tint, glow = null },
         b += glow[2] * shine;
       }
       // 標線：磨損的地方露出底下的柏油
-      const line = (rim > 0.022 && rim < 0.045 ? 1 : 0) || (Math.abs(u - 0.5) * span < 0.0095 && v < 0.42 ? 0.92 : 0);
+      // 老街：邊線約 2.3 寬，中線每張貼圖四段短虛線（約 21 長、間隔 26）
+      const edgeLine = fine ? rim > 0.03 && rim < 0.042 : rim > 0.022 && rim < 0.045;
+      const centerLine = fine ? Math.abs(u - 0.5) * span < 0.0075 && (v * 4) % 1 < 0.46 : Math.abs(u - 0.5) * span < 0.0095 && v < 0.42;
+      const line = (edgeLine ? 1 : 0) || (centerLine ? 0.92 : 0);
       let lineMask = 0;
       if (line) {
-        const k = line * (0.62 + smooth(0.3, 0.55, fbm(w * 60, v * 60, 2, 73, 60)) * 0.34);
+        const k = line * (fine ? 0.3 + smooth(0.28, 0.58, fbm(w * 70, v * 70, 3, 73, 70)) * 0.66 : 0.62 + smooth(0.3, 0.55, fbm(w * 60, v * 60, 2, 73, 60)) * 0.34);
         lineMask = k;
         const c = rim < 0.05 ? edge : center;
         r = lerp(r, c[0], k);
@@ -386,14 +432,15 @@ function buildSurface(ctx) {
   const usePhoto = Boolean(kit) && q.pbr;
   // 照片模式下底色改成平的中灰、不加程式顆粒，著色器再把照片乘上來
   const lines = usePhoto ? { ...LINES[deco], tint: [1, 1, 1] } : LINES[deco];
-  const maps = roadMaps(THREE, q.tex, q.aniso, track.width / ROAD_TILE, lines, q.pbr, usePhoto, usePhoto && Boolean(roadRecipe(deco).wet));
+  const maps = roadMaps(THREE, q.tex, q.aniso, track.width / ROAD_TILE, lines, q.pbr, usePhoto, usePhoto && Boolean(roadRecipe(deco).wet), deco === 'lantern');
   // 霓虹路面像剛下過雨：粗糙度低、反射強
   // 貼圖在建好材質以後才指定（material() 會把參數轉成字串當快取的鍵）
   // 霓虹的路面是夜雨後的濕柏油：乾的地方只有一點點潤澤感（粗糙度由配方的 rough 再壓一次），
   // 真正的鏡面反光集中在積水處（photoRoadMaterial 的 wet 配方）
   // 環境反射（天空）壓低，積水才不會整片反出淡紫灰的天色、像路上鋪了一層霧；
   // 真正看得到的霓虹倒影是後製的畫面反射（post.js）畫出來的
-  const shine = { bumpScale: neon ? 0.7 : 2.2, roughness: neon ? 0.92 : 1, envMapIntensity: neon ? 0.85 : 0.8, ...lay };
+  const lan = deco === 'lantern';
+  const shine = { bumpScale: neon ? 0.7 : lan ? 0.8 : 2.2, roughness: neon ? 0.92 : 1, envMapIntensity: neon ? 0.85 : lan ? 0.4 : 0.8, ...lay };
   const asphalt = usePhoto
     // 路面的凹凸很淺（柏油顆粒、修補塊的落差），深度抓零點幾個世界單位就夠
     ? photoRoadMaterial(THREE, kit, deco, maps, track, shine, q.relief ? 0.6 : 0)
@@ -408,7 +455,8 @@ function buildSurface(ctx) {
   // 彎道路緣：微微隆起的兩色水泥
   const stripes = tex.kerbStripes(THREE, ...KERBS[deco], q.aniso);
   const kerbMat = q.pbr ? Object.assign(material(ctx, 'painted', { own: true, vertexColors: false, roughness: 0.66 }), { map: stripes }) : new THREE.MeshLambertMaterial({ map: stripes });
-  const grow = corner.map((c, i) => (track.pts[i].wall ? 0 : smooth(0.12, 0.45, Math.abs(c))));
+  // 老街有自己的石板路緣（street-walk.js），不畫彎道的紅白路緣
+  const grow = corner.map((c, i) => (track.pts[i].wall || inOldStreet(track, i) ? 0 : smooth(0.12, 0.45, Math.abs(c))));
   for (const side of [-1, 1]) {
     const geo = ribbon(THREE, track, (i) => {
       const k = grow[i];
@@ -502,6 +550,8 @@ function buildBarriers(ctx) {
   const glowCol = [];
   const hue = new THREE.Color();
   const posts = [];
+  // 天燈山城的紅燈籠老街換成石欄杆（lantern-street.js 蓋），這段的鋼板與立柱跳過；碰撞位置不變
+  const stone = oldStreetReady(THREE, track, fine) ? (i) => inOldStreet(track, i % n) : () => false;
   barriers(track).forEach((wall, at) => {
     const side = at ? 1 : -1;
     const spot = (i, out) => {
@@ -527,7 +577,7 @@ function buildBarriers(ctx) {
       const w = profile.length;
       for (let r = 0; r + 1 < rows.length; r++) {
         const [a, b] = [pts[rows[r] % n], pts[rows[r + 1] % n]];
-        if (a.wall && b.wall) continue;
+        if ((a.wall && b.wall) || (stone(rows[r]) && stone(rows[r + 1]))) continue;
         for (let k = 0; k + 1 < w; k++) {
           const v = base + r * w + k;
           faces.push(v, v + w, v + 1, v + 1, v + w, v + w + 1);
@@ -538,7 +588,7 @@ function buildBarriers(ctx) {
     if (neon) strip([[2.1, 6.9], [2.16, 7.3]], glowPos, glowIdx, glowCol);
     const every = neon ? 8 : fine ? 2 : 6;
     for (let i = 0; i < n; i += every) {
-      if (pts[i].wall) continue;
+      if (pts[i].wall || stone(i)) continue;
       posts.push({ ...spot(i, neon ? 3.1 : 2), rot: -pts[i].angle + (side > 0 ? 0 : Math.PI) });
     }
   });
@@ -1235,6 +1285,7 @@ export function buildRoad(ctx) {
   group.name = 'road';
   const own = { ...ctx, group };
   buildSurface(own);
+  buildStreetWalk(own);
   group.traverse((o) => { o.receiveShadow = true; });
   buildPads(own);
   buildJumps(own);

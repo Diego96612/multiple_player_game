@@ -2,7 +2,7 @@
 // 山坡茶園梯田的矮灌木列。紅燈籠、廟宇牌樓、天燈、櫻花樹等原創識別元素維持原樣，不照參考照片改。
 // 位置一律由賽道取樣點、離路距離與地形高度算出來，沒有寫死的世界座標，地圖放大時會自己跟著變。
 import { WORLD } from './tracks.js';
-import { groundHeight, lerp, naturalHeight, outside, rand, scatter, trackInfo } from './terrain.js';
+import { groundHeight, lerp, naturalHeight, outside, rand, scatter, trackDistance, trackInfo, waterLine } from './terrain.js';
 import { photoKit } from './photo-materials.js';
 import { photoDual, photoTone } from './photo-triplanar.js';
 import { material } from './materials.js';
@@ -10,6 +10,87 @@ import { instances, pick } from './parts.js';
 import * as tex from './textures.js';
 import * as plant from './plants.js';
 import { mergeParts } from './models.js';
+
+/** 照實景圖重做的老街範圍：第一座牌樓往回、往前多遠（沿路的世界單位）；兩側是白牆黑瓦的老屋和石欄杆 */
+const OLD_STREET = { back: 420, ahead: 1250 };
+
+/** 這個取樣點在不在老街範圍裡 */
+export function inOldStreet(track, seg) {
+  if (track.theme.deco !== 'lantern') return false;
+  const d = (seg - track.gates[0]) * track.spacing;
+  return d >= -OLD_STREET.back && d <= OLD_STREET.ahead;
+}
+
+/** 老街的房子款式：w 沿街的寬、d 進深（tools/blender/lantern.py 的 street_* 模型本身的大小，擺的時候再乘 HOUSE_SCALE；原點在量體中心的地面，正面朝 +z） */
+export const STREET_HOUSES = Object.freeze({
+  streethouse: { w: 52, d: 38 }, // 白灰牆黑瓦兩層屋（含出簷）
+  horsehouse: { w: 48, d: 52 },  // 馬頭牆山牆朝路（含座頭）
+  teahouse: { w: 64, d: 54 },    // 綠瓦紅柱的開放茶亭（含翹角）
+});
+/** 模型放大的倍率：和路寬、燈柱、櫻花比起來才不像模型屋（屋頂到燈柱一半以上），門窗跟著等比例放大 */
+export const HOUSE_SCALE = 1.35;
+const HOUSE_FRONT = 205; // 房子正面離中心線多遠
+const GATE_CLEAR = 60;   // 牌樓前後這麼遠以內不放房子
+const PLINTH = 10;       // 腳下高低差的上限：模型的石台基往地下做 8（放大後約 10.8），低的那一邊露出台基
+const houseCache = new WeakMap();
+
+/** 沿著賽道 u（從第一座牌樓起算的路程）、往 side 側離中心線 off 的世界座標 */
+export function streetPoint(track, u, side, off) {
+  const { pts, n } = track;
+  const k = track.gates[0] + u / track.spacing;
+  const i = Math.floor(k);
+  const a = pts[((i % n) + n) % n];
+  const b = pts[(((i + 1) % n) + n) % n];
+  const f = k - i;
+  const nx = lerp(a.nx, b.nx, f);
+  const ny = lerp(a.ny, b.ny, f);
+  return { x: lerp(a.x, b.x, f) + nx * side * off, y: lerp(a.y, b.y, f) + ny * side * off, z: lerp(a.z, b.z, f), nx, ny };
+}
+
+/**
+ * 老街兩側的房子（蓋房子的 lantern-street.js 和種樹的人共用，樹要避開這些範圍）：
+ * 沿路一棟接一棟、正面朝路、正面大致對齊在離中心線 205，棟距 20～60（中間由矮圍牆接起來），牌樓前後 60 以內不放，
+ * 腳下高低差太大（會浮空或插進山坡）的空地跳過。牌樓過後右手邊第一棟是茶亭。
+ * @returns {{x:number, y:number, r:number, rot:number, h:number, size:number, kind:string, side:number, u:number, w:number}[]}
+ *   x、y 世界平面座標，r 佔地半徑（含屋簷），rot 模型的轉角（+z 朝路），h 地面高度，u 沿街路程，w 沿街寬（含縮放）
+ */
+export function oldStreetHouses(track) {
+  if (track.theme.deco !== 'lantern') return [];
+  if (houseCache.has(track)) return houseCache.get(track);
+  const { half } = trackInfo(track);
+  const out = [];
+  for (const side of [1, -1]) {
+    let u = -OLD_STREET.back + 20;
+    let tea = side > 0;
+    for (let k = 0; u < OLD_STREET.ahead - 20; k++) {
+      const seed = k * 2 + (side > 0 ? 1 : 0);
+      const size = (0.94 + rand(seed, 2101) * 0.12) * HOUSE_SCALE;
+      const kind = u > GATE_CLEAR && tea ? 'teahouse' : rand(seed, 2102) < 0.52 ? 'streethouse' : 'horsehouse';
+      const { w: w0, d: d0 } = STREET_HOUSES[kind];
+      const [w, d] = [w0 * size, d0 * size];
+      // 牌樓前後空出來：整棟跨進去的話直接跳到牌樓後面
+      if (u + w > -GATE_CLEAR && u < GATE_CLEAR) { u = GATE_CLEAR + 4; continue; }
+      if (u + w > OLD_STREET.ahead - 20) break;
+      const front = HOUSE_FRONT + rand(seed, 2103) * 5;
+      const c = streetPoint(track, u + w / 2, side, front + d / 2);
+      const corners = [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, 0]].map(([a, b]) => {
+        const p = streetPoint(track, u + w / 2 + (a * w) / 2, side, front + d / 2 + (b * d) / 2);
+        return { ...p, g: groundHeight(track, p.x, p.y) };
+      });
+      const lows = corners.map((p) => p.g);
+      const ok = Math.max(...lows) - Math.min(...lows) < PLINTH
+        && corners.every((p) => trackDistance(track, p.x, p.y).d > half + 80 && waterLine(track, p.x, p.y) < -8);
+      // 放不下就往前挪一小段再試，棟距才不會因為一塊斜坡空出一大截
+      if (!ok) { u += 10; continue; }
+      // 地面高度取最高的角：低的那一邊露出石砌台基（台基往地下做了 PLINTH 那麼深），不會浮空，也不會整棟插進山坡
+      out.push({ x: c.x, y: c.y, r: Math.hypot(w, d) / 2 + 4, rot: Math.atan2(-c.nx * side, -c.ny * side), h: Math.max(...lows) - 1.5, size, kind, side, u: u + w / 2, w });
+      if (kind === 'teahouse') tea = false;
+      u += w + 20 + rand(seed, 2104) * 40;
+    }
+  }
+  houseCache.set(track, out);
+  return out;
+}
 
 // --- 圓燈籠（燈籠串、廟前的燈籠） -------------------------------------------
 
@@ -56,6 +137,66 @@ export function roundLantern(THREE, fine = true) {
     { geo: new THREE.CylinderGeometry(0.2, 0.5, 4.6, fine ? 8 : 4), at: [0, -9.2, 0], color: 0xd8301e },
   ];
   if (fine) parts.push({ geo: new THREE.CylinderGeometry(0.9, 0.9, 0.9, 8), at: [0, -6.4, 0], color: 0xe6b84a });
+  return mergeParts(THREE, parts);
+}
+
+/**
+ * 紅燈籠老街與牌樓梁下的布面燈籠（和 roundLantern 一樣大，掛的位置不用改）：12 根直向竹骨鼓起、骨上顏色深一點，
+ * 燈身像裡面點著燈透光，中段偏橘亮、往上下兩端漸暗成深紅（不是一整顆飽和的純紅）；上下各一個小的暗金車削蓋（有厚度、一道唇），
+ * 下面一顆金色結和一小束黃穗。發光材質不吃光，明暗全靠頂點色。手機（fine 為 false）段數少
+ * @param {any} THREE
+ * @param {boolean} [fine]
+ */
+export function clothLantern(THREE, fine = true) {
+  const seg = fine ? 24 : 10;
+  const rings = fine ? 10 : 4;
+  const pos = [];
+  const col = [];
+  const index = [];
+  const c = new THREE.Color();
+  const [mid, body, end] = [new THREE.Color(0xe8642c), new THREE.Color(0xc8321e), new THREE.Color(0x6e140e)];
+  for (let j = 0; j <= rings; j++) {
+    const y = -4.9 + (9.8 * j) / rings;
+    const t = Math.abs(y) / 4.9;
+    const r = 0.9 + 5.0 * Math.sqrt(Math.max(0, 1 - t * t)) ** 1.15;
+    // 中段到兩端：亮橘 → 紅 → 深紅
+    c.copy(mid).lerp(body, Math.min(1, t * 1.6)).lerp(end, Math.max(0, t - 0.55) / 0.45);
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const bone = fine && i % 2 === 0; // 竹骨：鼓出來、顏色深
+      const k = bone ? 1 + 0.06 * (1 - t) : 1;
+      pos.push(Math.cos(a) * r * k, y, Math.sin(a) * r * k);
+      const d = bone ? 0.72 : 1;
+      col.push(c.r * d, c.g * d, c.b * d);
+    }
+  }
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * seg + i;
+      const b = j * seg + ((i + 1) % seg);
+      index.push(a, b + seg, a + seg, a, b, b + seg);
+    }
+  }
+  const skin = new THREE.BufferGeometry();
+  skin.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  skin.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  skin.setIndex(index);
+  skin.computeVertexNormals();
+  const n = fine ? 16 : 8;
+  // 暗金蓋：車削一圈唇邊，上下對稱
+  const cap = (flip) => {
+    if (!fine) return new THREE.CylinderGeometry(flip ? 2.8 : 2.0, flip ? 2.0 : 2.8, 1.4, n).translate(0, flip ? -0.7 : 0.7, 0);
+    const line = [[0.4, 0], [2.7, 0], [2.9, 0.25], [2.8, 0.7], [2.2, 0.9], [2.0, 1.4], [0.5, 1.5]].map(([r, y]) => new THREE.Vector2(r, flip ? -y : y));
+    return new THREE.LatheGeometry(flip ? line.reverse() : line, n);
+  };
+  const parts = [
+    { geo: skin },
+    { geo: cap(false), at: [0, 4.75, 0], color: 0x8a6420 },
+    { geo: cap(true), at: [0, -4.75, 0], color: 0x8a6420 },
+    { geo: new THREE.CylinderGeometry(0.3, 0.3, 2.2, 6), at: [0, 7.3, 0], color: 0x2a1a12 },
+    { geo: new THREE.CylinderGeometry(0.75, 0.55, 1.0, n), at: [0, -6.8, 0], color: 0xb08a2a },
+    { geo: new THREE.CylinderGeometry(0.35, 0.8, 3.8, fine ? 10 : 5), at: [0, -9.2, 0], color: 0xe0a830 },
+  ];
   return mergeParts(THREE, parts);
 }
 

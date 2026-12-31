@@ -86,6 +86,8 @@ const surface = (ctx, key, fade) => {
   const { THREE } = ctx;
   const { kind, double } = parse(key);
   const side = double ? { side: THREE.DoubleSide } : {};
+  const hooked = ctx.surfaceHook?.(kind, fade); // 單一物件專用的材質（天燈牌樓見 gate-look.js）
+  if (hooked) return hooked;
   if (kind === 'glow') return fade ? fadeNear(glowing(THREE)) : (ctx.glowMat ??= glowing(THREE));
   if (!fade) {
     const photo = ctx.photoWall?.(kind);

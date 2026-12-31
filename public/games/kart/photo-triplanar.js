@@ -18,6 +18,17 @@ const LOCAL_VERTEX = `
   vLocalPos = transformed;
   vLocalNor = objectNormal;`;
 
+/** weather.attr：好幾棟合併成一個網格時（lantern-street.js），每棟自己的座標放在 weatherPos 屬性（xyz 離地的本地座標、w 離牆頂多遠） */
+const ATTR_VERTEX = `
+  vLocalPos = weatherPos.xyz;
+  vLocalNor = objectNormal;
+  vEaveGap = weatherPos.w;`;
+
+/** 牆頂瓦簷下面的一圈陰影（weather.eave 是深淺） */
+const EAVE_BLEND = `
+  diffuseColor.rgb *= 1.0 - uEave * ( 1.0 - smoothstep( 0.0, 7.0, vEaveGap ) ) * ( 1.0 - smoothstep( 0.45, 0.8, abs( normalize( vLocalNor ).y ) ) );
+`;
+
 /** 風化：往下流的雨痕、牆腳髒污、色調不均，全部用程式雜訊算，不多用任何貼圖 */
 const WEATHER_FRAGMENT = `
   uniform vec4 uWeather;   // x 雨痕、y 牆腳髒污、z 色調不均、w 牆腳髒污的高度
@@ -123,9 +134,10 @@ const TRIPLANAR_BLEND = `
  * @param {{THREE:any,q:any}} ctx
  * @param {ReturnType<import('./photo-materials.js').photoKit>} kit
  * weather（選用，房子用）：用物件自己的座標算風化，不是世界座標，房子蓋在山坡上也對得上：
- *   streak 雨痕深淺、dirt 牆腳髒污深淺、blotch 色調不均、dirtHeight 髒污往上多高、top 牆頂大約多高（雨痕從這裡往下淡）
+ *   streak 雨痕深淺、dirt 牆腳髒污深淺、blotch 色調不均、dirtHeight 髒污往上多高、top 牆頂大約多高（雨痕從這裡往下淡）；
+ *   attr 為真時本地座標改讀 weatherPos 屬性（合併網格用），eave 是牆頂瓦簷下陰影的深淺（要配 attr）
  * @param {{wall:string, flat:string, wallSize?:number, flatSize?:number, tint?:number[], bump?:number, relief?:number,
- *   weather?:{streak?:number, dirt?:number, blotch?:number, dirtHeight?:number, top?:number}}} o
+ *   weather?:{streak?:number, dirt?:number, blotch?:number, dirtHeight?:number, top?:number, attr?:boolean, eave?:number}}} o
  */
 export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, tint = [1, 1, 1], bump = 2.4, relief = 0.04, weather = null }) {
   const { THREE, q } = ctx;
@@ -143,23 +155,25 @@ export function photoDual(ctx, kit, { wall, flat, wallSize = 60, flatSize = 60, 
     const { streak = 0.18, dirt = 0.28, blotch = 0.1, dirtHeight = 8, top = 54 } = weather;
     uniforms.uWeather = { value: new THREE.Vector4(streak, dirt, blotch, dirtHeight) };
     uniforms.uWeatherTop = { value: top };
+    if (weather.attr) uniforms.uEave = { value: weather.eave ?? 0 };
   }
+  const attr = !!weather?.attr;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, envMapIntensity: 0.4 });
   mat.userData.triplanar = uniforms; // 場景釋放時會一起釋放這些貼圖
   // 真凹凸只開在高畫質（looks.js 的 relief）
   const relieved = !!q.relief && relief > 0;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    const local = weather ? 'varying vec3 vLocalPos;\nvarying vec3 vLocalNor;\n' : '';
-    shader.vertexShader = `varying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${local}${shader.vertexShader}`
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WORLD_VERTEX}${weather ? LOCAL_VERTEX : ''}`);
+    const local = (weather ? 'varying vec3 vLocalPos;\nvarying vec3 vLocalNor;\n' : '') + (attr ? 'varying float vEaveGap;\n' : '');
+    shader.vertexShader = `varying vec3 vWorldPos;\nvarying vec3 vWorldNor;\n${local}${attr ? 'attribute vec4 weatherPos;\n' : ''}${shader.vertexShader}`
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WORLD_VERTEX}${attr ? ATTR_VERTEX : weather ? LOCAL_VERTEX : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${relieved ? '#define PHOTO_RELIEF\n' : ''}${TRIPLANAR_FRAGMENT}${weather ? WEATHER_FRAGMENT : ''}\nvoid main() {`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${TRIPLANAR_BLEND}${weather ? WEATHER_BLEND : ''}`)
+      .replace('void main() {', `${relieved ? '#define PHOTO_RELIEF\n' : ''}${TRIPLANAR_FRAGMENT}${weather ? WEATHER_FRAGMENT : ''}${attr ? 'uniform float uEave;\nvarying float vEaveGap;\n' : ''}\nvoid main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${TRIPLANAR_BLEND}${weather ? WEATHER_BLEND : ''}${attr ? EAVE_BLEND : ''}`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize( ( viewMatrix * vec4( triNor, 0.0 ) ).xyz );')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n  reflectedLight.indirectSpecular *= triCavity;\n  reflectedLight.directSpecular *= triCavity;');
   };
-  mat.customProgramCacheKey = () => `photo-dual-${wall}-${flat}-${wallSize}-${flatSize}-${relieved ? 'r' : 'n'}${weather ? '-w' : ''}`;
+  mat.customProgramCacheKey = () => `photo-dual-${wall}-${flat}-${wallSize}-${flatSize}-${relieved ? 'r' : 'n'}${weather ? '-w' : ''}${attr ? 'a' : ''}`;
   return mat;
 }
 

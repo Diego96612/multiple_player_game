@@ -58,6 +58,27 @@ function builder() {
     get empty() {
       return !idx.length;
     },
+    /** 把目前為止所有頂點的 uv 收進圖集的一格 rect；v 先除以 span 再夾在 0～1（樹皮沿枝條方向拉長） */
+    fitUv([u0, v0, u1, v1], span = 1) {
+      for (let i = 0; i < uv.length; i += 2) {
+        uv[i] = lerp(u0, u1, uv[i]);
+        uv[i + 1] = lerp(v0, v1, clamp01(uv[i + 1] / span));
+      }
+    },
+    /** 把另一個累加器的內容接在後面（樹皮和葉叢合成一個網格，一棵樹只要一次繪圖呼叫） */
+    append(other) {
+      const base = flex.length;
+      const d = other.data;
+      pos.push(...d.pos);
+      nor.push(...d.nor);
+      uv.push(...d.uv);
+      col.push(...d.col);
+      flex.push(...d.flex);
+      for (const i of d.idx) idx.push(i + base);
+    },
+    get data() {
+      return { pos, nor, uv, col, flex, idx };
+    },
     geometry(THREE) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -141,11 +162,12 @@ function card(b, p, dir, size, { cell = 0, cols = 2, n, tone = [1, 1, 1], shade 
 
 /**
  * 沿著折線的帶狀卡片，中間高、兩邊往下折成屋脊形（針葉枝、棕櫚葉）；uv 的 u 沿著折線、v 橫跨
- * @param {{fold?:number, normal?:(p:number[])=>number[], soft?:number, color:(t:number)=>number[], flex?:(t:number)=>number, cell?:number, cols?:number, ref?:number[]}} o
+ * @param {{fold?:number, normal?:(p:number[])=>number[], soft?:number, color:(t:number)=>number[], flex?:(t:number)=>number, cell?:number, cols?:number, lines?:number, ref?:number[]}} o
+ *   lines 是圖集有幾列（預設和 cols 一樣）
  */
-function ribbon(b, pts, widths, { fold = 0.3, flat = false, normal, soft = 0.6, color, flex = () => 0.5, cell = 0, cols = 1, ref = UP }) {
+function ribbon(b, pts, widths, { fold = 0.3, flat = false, normal, soft = 0.6, color, flex = () => 0.5, cell = 0, cols = 1, lines = cols, ref = UP }) {
   const n = pts.length;
-  const [u0, v0, u1, v1] = cellRect(cell, cols);
+  const [u0, v0, u1, v1] = cellRect(cell, cols, lines);
   const rows = [];
   for (let i = 0; i < n; i++) {
     const t = norm(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]));
@@ -672,6 +694,273 @@ export function tree(THREE, kind, variant, lod, tier) {
 /** 最遠的樹：十字面片（針葉樹 pine，其餘都用闊葉樹的圓冠）；tall 是相對高度 */
 export function farTree(THREE, kind, tall = 1) {
   return emitFar(kind === 'pine' || kind === 'scrub' ? 'pine' : 'broad', tall).leaf.geometry(THREE);
+}
+
+// ---------------------------------------------------------------- 老街的植栽（天燈山城第一座牌樓前後）
+// 櫻花、老松、修剪過的矮灌木各自是「樹皮＋葉」合成的單一網格，共用 textures.js 的 streetFlora 圖集（4×3 格），
+// 一種變化只要一次繪圖呼叫。模型單位：樹高 100、灌木半徑約 11
+
+/** streetFlora 圖集的格子：0～5 櫻花簇、6 針葉枝、7 針葉團、8～9 細碎灌木葉、10 小花、11 樹皮 */
+const FLORA = { cols: 4, rows: 3, blossom: [0, 1, 2, 3, 4, 5], spray: 6, tuft: 7, shrub: [8, 9], flower: 10, bark: 11 };
+const floraRect = (cell) => cellRect(cell, FLORA.cols, FLORA.rows);
+
+/** 一張以 c 為中心、正面朝 face 的小面片（花簇、針葉團、灌木葉）；n 是打光用的法線；
+ * twin 時再加一張和它十字交叉的，從側面看也不會只剩一條線 */
+function patch(b, c, face, size, { cell, n, col, flex, roll = 0, aspect = 1, twin = false, along }) {
+  const f = norm(face);
+  // along：貼圖的 u 方向盡量朝這個方向（松枝從枝條往外長）
+  const u = along ? norm(sub(along, mul(f, dot(along, f)))) : rotate(norm(cross(f, Math.abs(f[1]) > 0.95 ? [1, 0, 0] : UP)), f, roll);
+  const v = cross(f, u);
+  const [u0, v0, u1, v1] = floraRect(cell);
+  const hv = mul(v, size * 0.5);
+  for (const side of twin ? [u, f] : [u]) {
+    const hu = mul(side, size * 0.5 * aspect);
+    const at = (a, k) => add(add(c, mul(hu, a)), mul(hv, k));
+    b.quad(
+      b.vert(at(-1, -1), n, u0, v0, col, flex),
+      b.vert(at(1, -1), n, u1, v0, col, flex),
+      b.vert(at(1, 1), n, u1, v1, col, flex),
+      b.vert(at(-1, 1), n, u0, v1, col, flex),
+    );
+  }
+}
+
+/** 樹皮收進圖集的樹皮格，再把葉子接上去 */
+function floraTree(wood, leaf, span) {
+  wood.fitUv(floraRect(FLORA.bark), span);
+  wood.append(leaf);
+  return wood;
+}
+
+/**
+ * 櫻花：split 主幹在多高分枝、limbs 主枝數、spread 主枝長、el 主枝仰角（度，下限～上限）、lean 主幹傾斜、
+ * curl 枝條彎曲程度、droop 外圍枝梢下垂
+ */
+const SAKURAS = [
+  { split: 24, limbs: 4, spread: 46, el: [30, 54], lean: 0.08, curl: 0.3, droop: 0.1 },
+  { split: 31, limbs: 3, spread: 42, el: [38, 62], lean: -0.05, curl: 0.38, droop: 0.06 },
+];
+const BLOSSOM_DARK = rgb(0xc88a96); // 樹冠裡面、背光那一側偏紫紅
+const SAKURA_BARK = rgb(0xa89080);
+
+/** 櫻花：深褐色的短主幹在低處分成三四枝，彎曲往外長，再分出細枝；枝梢是一簇一簇的花，簇和簇之間留縫 */
+function emitSakura(o, seed, tier) {
+  const r = seeded(seed);
+  const wood = builder();
+  const leaf = builder();
+  const limbs = [];
+  const tips = [];
+  const lean = r() * 6.28;
+  const nT = 5;
+  const trunk = Array.from({ length: nT }, (_, i) => {
+    const u = i / (nT - 1);
+    return [Math.cos(lean) * o.lean * 60 * u * u + Math.sin(u * 3 + seed) * 1.2 * u, o.split * u, Math.sin(lean) * o.lean * 60 * u * u];
+  });
+  const trunkR = trunk.map((_, i) => 3.5 * (1 - 0.2 * (i / (nT - 1))) * (1 + 0.5 * Math.exp(-i * 1.6)));
+  limbs.push({ pts: trunk, radii: trunkR, sides: [6, 7, 9][tier] });
+  const top = trunk[nT - 1];
+  const twigs = [0, 2, 2][tier];
+  for (let j = 0; j < o.limbs; j++) {
+    const az = (j / o.limbs) * Math.PI * 2 + (r() - 0.5) * 0.9;
+    const el = rad(lerp(o.el[0], o.el[1], r()));
+    const dir = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
+    const L = o.spread * (0.82 + r() * 0.3);
+    // 主枝：先往外斜出，再慢慢往上彎（櫻花的枝條是彎的，不是直的）
+    const main = path(add(top, mul([dir[0], 0, dir[2]], 2)), dir, L, 6, { up: o.curl * 0.2, wob: o.curl }, r);
+    const r1 = trunkR[nT - 1] * 0.62;
+    limbs.push({ pts: main.pts, radii: taper(r1, main.pts.length, 0.3), sides: [4, 5, 6][tier] });
+    tips.push({ p: main.pts[6], d: main.dirs[6] });
+    for (let s = 0; s < 3; s++) {
+      const idx = 2 + s + (s === 2 ? 1 : 0);
+      const d0 = main.dirs[idx];
+      const side = norm(cross(d0, UP));
+      const turn = rad(32 + r() * 26) * (s % 2 ? 1 : -1);
+      const d1 = norm(add(add(mul(d0, Math.cos(turn)), mul(side, Math.sin(turn))), [0, 0.15 - o.droop, 0]));
+      const L2 = L * (0.62 - s * 0.08) * (0.85 + r() * 0.3);
+      const sub2 = path(main.pts[idx], d1, L2, 4, { up: 0.04, droop: o.droop, wob: o.curl * 1.2 }, r);
+      limbs.push({ pts: sub2.pts, radii: taper(r1 * (0.6 - s * 0.08), 5, 0.3), sides: [3, 4, 5][tier] });
+      tips.push({ p: sub2.pts[4], d: sub2.dirs[4] });
+      for (let t = 0; t < twigs; t++) {
+        const k = 2 + t;
+        const d2 = norm(add(rotate(sub2.dirs[k], UP, (t ? 1 : -1) * (0.6 + r() * 0.5)), [0, 0.2 - o.droop, 0]));
+        const tw = path(sub2.pts[k], d2, L2 * (0.45 + r() * 0.2), 3, { up: 0.05, droop: o.droop, wob: 0.4 }, r);
+        limbs.push({ pts: tw.pts, radii: taper(r1 * 0.22, 4, 0.35), sides: 3 });
+        tips.push({ p: tw.pts[3], d: tw.dirs[3] });
+        tips.push({ p: mix(tw.pts[1], tw.pts[2], 0.5), d: tw.dirs[2] });
+      }
+      tips.push({ p: sub2.pts[2], d: sub2.dirs[2] });
+    }
+  }
+  limbs.forEach((l, i) => tube(wood, l.pts, l.radii, {
+    sides: l.sides, color: barkColor(SAKURA_BARK, seed + i), flex: (t) => (i ? 0.05 + 0.12 * t : 0.02 * t * t),
+  }));
+  // 樹冠的中心與半徑（打光法線往外撐、裡面暗外面亮）
+  const lo = tips.reduce((m, t) => m.map((v, a) => Math.min(v, t.p[a])), [1e9, 1e9, 1e9]);
+  const hi = tips.reduce((m, t) => m.map((v, a) => Math.max(v, t.p[a])), [-1e9, -1e9, -1e9]);
+  const center = mul(add(lo, hi), 0.5);
+  const radii = mul(sub(hi, lo), 0.5).map((v) => Math.max(8, v));
+  const per = [2, 4, 6][tier];
+  for (const tip of tips) {
+    // 花簇的中心比枝梢再往前一點，細枝的末端才包在花裡面，不會戳出來
+    const at = add(tip.p, mul(tip.d, 3));
+    for (let i = 0; i < per; i++) {
+      const p = add(at, [(r() - 0.5) * 9, (r() - 0.35) * 6, (r() - 0.5) * 9]);
+      const rel = div3(sub(p, center), radii);
+      const out = norm(rel);
+      const d = Math.min(1.1, Math.hypot(...rel));
+      const up = clamp01(rel[1] * 0.5 + 0.5);
+      // 亮面（外圍、上方）接近原本的淺粉白，暗面（裡面、下方）偏紫紅
+      const lit = clamp01(smooth(0.2, 1, d) * 0.65 + up * 0.45) * (0.88 + r() * 0.2);
+      // 面片大多朝外、往水平方向壓（鏡頭都在路面高度），樹冠頂上才不會有一片片側看成線的花
+      patch(leaf, p, norm(add([out[0], out[1] * 0.4, out[2]], [(r() - 0.5) * 1.1, (r() - 0.3) * 0.5, (r() - 0.5) * 1.1])), 7.5 + r() * 5, {
+        cell: FLORA.blossom[Math.floor(r() * FLORA.blossom.length)], n: norm(add(out, [0, 0.35, 0])),
+        col: mix(BLOSSOM_DARK, [1.02, 1, 1.02], lit), flex: 0.5 + 0.5 * d, roll: r() * 6.28, twin: tier > 1 && i % 2 === 0,
+      });
+    }
+  }
+  return floraTree(wood, leaf, 7);
+}
+
+/** 老松：tiers 枝層數、base 最低一層的高度比例、R 最長的枝、droop 下垂、bias 往一側偏長（樹形不對稱） */
+const OLDPINES = [
+  { tiers: 11, base: 0.36, R: 20, droop: 0.24, bias: 0.45, lean: 0.07 },
+  { tiers: 10, base: 0.42, R: 17, droop: 0.32, bias: 0.6, lean: -0.05 },
+];
+const PINE_BARK = rgb(0xa47e66);
+/** 針葉的顏色：中深的灰綠，同一棵裡只有微微深淺（照位置用平滑雜訊混） */
+const NEEDLE_TONES = [0x7c9276, 0x8a9e80, 0x72886c].map(rgb);
+
+/** 老松：高瘦、微彎的樹幹，枝條一層一層往外伸、末端下垂，針葉一團一團長在枝上；有的層整層缺掉，裡面比較暗 */
+function emitOldPine(o, seed, tier) {
+  const r = seeded(seed);
+  const r2 = seeded(seed + 9); // 針葉團的細節另外一串亂數，枝條骨架在各畫質都一樣
+  const wood = builder();
+  const leaf = builder();
+  const H = 100;
+  const ph = r() * 6.28;
+  const nT = [6, 8, 10][tier];
+  const trunk = Array.from({ length: nT }, (_, i) => {
+    const u = i / (nT - 1);
+    return [o.lean * H * u + Math.sin(u * 4 + ph) * 2.6 * u, H * u, Math.sin(u * 3.2 + ph * 1.3) * 2.2 * u];
+  });
+  const trunkR = trunk.map((p) => 3.1 * (1 - 0.86 * (p[1] / H) ** 0.9) * (1 + 0.5 * Math.exp(-p[1] / 5)));
+  tube(wood, trunk, trunkR, { sides: [5, 6, 8][tier], color: barkColor(PINE_BARK, seed), flex: (t) => 0.04 * t * t });
+  const at = (y) => {
+    const k = (y / H) * (nT - 1);
+    const i = Math.min(nT - 2, Math.floor(k));
+    return { p: mix(trunk[i], trunk[i + 1], k - i), r: lerp(trunkR[i], trunkR[i + 1], k - i) };
+  };
+  const favor = r() * 6.28; // 枝條偏長的那一側
+  const tone = (p) => {
+    const n = fbm(p[0] * 0.05 + seed, p[2] * 0.05 + p[1] * 0.03, 2, seed);
+    const k = clamp01(n * 1.6 - 0.3) * (NEEDLE_TONES.length - 1);
+    const i = Math.min(NEEDLE_TONES.length - 2, Math.floor(k));
+    return mix(NEEDLE_TONES[i], NEEDLE_TONES[i + 1], k - i);
+  };
+  const pads = [2, 3, 3][tier];
+  for (let w = 0; w < o.tiers; w++) {
+    const hf = w / (o.tiers - 1);
+    // 有的層整層缺掉（自然落枝），樹形才有缺口
+    if (w > 0 && w < o.tiers - 2 && fbm(w * 0.55, 3, 2, seed + 21) < 0.36) continue;
+    const y = H * lerp(o.base, 0.93, hf);
+    const { p: root, r: rr } = at(y);
+    const count = hf > 0.8 ? 2 : 2 + Math.floor(r() * 2.2);
+    for (let j = 0; j < count; j++) {
+      const az = w * 2.1 + (j / count) * Math.PI * 2 + (r() - 0.5) * 1.1;
+      const L = (o.R * (1 - hf) ** 0.6 * (0.6 + r() * 0.55) + 5) * (1 + o.bias * Math.cos(az - favor) * 0.6);
+      const dir = [Math.cos(az), 0, Math.sin(az)];
+      const pts = [];
+      for (let i = 0; i <= 3; i++) {
+        const t = i / 3;
+        pts.push(add(root, [dir[0] * L * t, L * (0.22 * t - o.droop * t * t) + (r() - 0.5) * 1.2, dir[2] * L * t]));
+      }
+      tube(wood, pts, taper(Math.max(0.5, rr * 0.45), 4, 0.35), { sides: [3, 4, 4][tier], color: barkColor(PINE_BARK, seed + w * 7 + j), flex: (t) => 0.1 * t });
+      for (let k = 0; k < pads; k++) {
+        const t = pads === 2 ? 0.6 + k * 0.4 : 0.42 + k * 0.29;
+        const c = add(mix(pts[Math.floor(t * 3)], pts[Math.min(3, Math.floor(t * 3) + 1)], (t * 3) % 1), [0, 1.5, 0]);
+        const outward = Math.hypot(c[0] - trunk[0][0], c[2] - trunk[0][2]) / (L + 4);
+        const shade = lerp(0.55, 1.06, clamp01(outward * 0.8 + hf * 0.35)) * (0.85 + r2() * 0.25);
+        const col = mul(tone(c), shade);
+        const n = norm([dir[0], 0.7, dir[2]]);
+        const s = (L * 0.27 + 5.5) * (0.85 + r2() * 0.3);
+        // 一層層平展的松枝：幾片朝上微微往外傾的扇形針葉片，從枝條往外散開、上下錯開一點；
+        // 上面那層受光亮一點，再加兩三根往外、往下垂的針葉枝當細碎的輪廓
+        const fans = tier > 1 ? 4 : 3;
+        for (let q = 0; q < fans; q++) {
+          const a = az + (q - (fans - 1) / 2) * 0.6 + (r2() - 0.5) * 0.3;
+          const out = [Math.cos(a), 0, Math.sin(a)];
+          patch(leaf, add(c, add(mul(out, s * 0.3), [0, (q % 2) * 1.4 - 0.4, 0])), norm(add([0, 1, 0], mul(out, 0.55 + r2() * 0.2))), s, {
+            cell: FLORA.tuft, n, col: mul(col, q % 2 ? 1.04 : 0.96), flex: 0.3 + 0.6 * t, along: add(out, [0, -0.3, 0]), aspect: 1.25,
+          });
+        }
+        const sprays = tier > 1 ? 3 : 2;
+        for (let q = 0; q < sprays; q++) {
+          const a = az + (q - (sprays - 1) / 2) * 0.9 + (r2() - 0.5) * 0.4;
+          const sd = [Math.cos(a), 0, Math.sin(a)];
+          const len = s * (0.7 + r2() * 0.3);
+          ribbon(leaf, [c, add(c, add(mul(sd, len * 0.55), [0, len * 0.04, 0])), add(c, add(mul(sd, len), [0, -len * 0.14, 0]))], [len * 0.2, len * 0.24, len * 0.14], {
+            flat: true, normal: () => n, soft: 0.8, cell: FLORA.spray, cols: FLORA.cols, lines: FLORA.rows,
+            color: (u) => mul(col, lerp(0.8, 1.06, u)), flex: (u) => 0.3 + 0.7 * u,
+          });
+        }
+      }
+    }
+  }
+  // 樹頂一小團
+  const crown = trunk[nT - 1];
+  patch(leaf, add(crown, [0, 2, 0]), UP, 12, { cell: FLORA.tuft, n: UP, col: tone(crown), flex: 1, aspect: 1.2 });
+  patch(leaf, add(crown, [0, 1, 0]), [1, 0.2, 0.3], 10, { cell: FLORA.tuft, n: UP, col: tone(crown), flex: 1 });
+  return floraTree(wood, leaf, 12);
+}
+
+const SHRUB_LEAF = rgb(0x7e9866);
+const SHRUB_FLOWERS = [0xd23a2a, 0xe8742a, 0xc8283a].map(rgb);
+
+/** 修剪過的矮灌木：圓潤的一叢，外面貼滿細碎的小葉片；bloom 時上半部點綴紅、橘色的小花 */
+function emitShrubMound(seed, tier, bloom) {
+  const r = seeded(seed);
+  const leaf = builder();
+  const R = 11;
+  const center = [0, R * 0.42, 0];
+  const count = [12, 28, 44][tier];
+  for (let i = 0; i < count; i++) {
+    const a = i * GOLDEN + r() * 0.5;
+    const e = Math.asin(lerp(-0.15, 0.98, (i + r()) / count));
+    const out = [Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)];
+    const p = add(center, [out[0] * R * (0.78 + r() * 0.2), out[1] * R * 0.62, out[2] * R * (0.78 + r() * 0.2)]);
+    const ao = lerp(0.5, 1.04, smooth(-0.2, 0.9, out[1])) * (0.88 + r() * 0.2);
+    patch(leaf, p, norm(add(out, [(r() - 0.5) * 0.7, 0.2, (r() - 0.5) * 0.7])), R * (0.62 + r() * 0.26), {
+      cell: FLORA.shrub[i % 2], n: norm(add(out, [0, 0.4, 0])), col: mul(SHRUB_LEAF, ao), flex: 0.2 + 0.4 * clamp01(out[1]), roll: r() * 6.28,
+    });
+  }
+  const flowers = bloom ? [2, 4, 6][tier] : 0;
+  for (let i = 0; i < flowers; i++) {
+    const a = r() * 6.28;
+    const e = rad(15 + r() * 65);
+    const out = [Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)];
+    const p = add(center, [out[0] * R * 1.0, out[1] * R * 0.7, out[2] * R * 1.0]);
+    patch(leaf, p, out, R * (0.22 + r() * 0.12), {
+      cell: FLORA.flower, n: norm(add(out, [0, 0.5, 0])), col: mul(SHRUB_FLOWERS[Math.floor(r() * 3)], 0.9 + r() * 0.15), flex: 0.4, roll: r() * 6.28,
+    });
+  }
+  return leaf;
+}
+
+/** 老街植栽的變化數 */
+export const STREET_PLANTS = { sakura: SAKURAS.length, oldpine: OLDPINES.length, shrub: 2 };
+
+/**
+ * 老街植栽的幾何（樹皮與葉子合成一個網格，配 textures.js 的 streetFlora 圖集）
+ * @param {'sakura'|'oldpine'|'shrub'} kind shrub 的變化 0 是只有葉子、1 是開紅橘小花
+ * @param {number} variant
+ * @param {0|1|2} tier 畫質：0 手機、1 中、2 高
+ */
+export function streetPlant(THREE, kind, variant, tier) {
+  const seed = 5000 + variant * 41 + Object.keys(STREET_PLANTS).indexOf(kind) * 307;
+  const b = kind === 'sakura' ? emitSakura(SAKURAS[variant % SAKURAS.length], seed, tier)
+    : kind === 'oldpine' ? emitOldPine(OLDPINES[variant % OLDPINES.length], seed, tier)
+      : emitShrubMound(seed, tier, variant % 2 === 1);
+  return b.geometry(THREE);
 }
 
 // ---------------------------------------------------------------- 灌木與地被

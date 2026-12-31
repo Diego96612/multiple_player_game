@@ -99,7 +99,8 @@ export function createDaylight(THREE, { scene, map, deco, quality = 'high', focu
   // 低畫質的影子十秒才重算一次，車子在這段時間可以跑三千單位，
   // 取景縮小就會跑出範圍，所以只有高、中畫質才跟著玩家縮
   const fitsShadow = quality !== 'low';
-  const ambient0 = (MOOD[deco] ?? MOOD.water).ambient;
+  const mood0 = MOOD[deco] ?? MOOD.water;
+  const ambient0 = mood0.envAmbient ?? mood0.ambient;
   const env0 = scene.environmentIntensity ?? 1;
   const every = SHADOW_EVERY[quality] ?? SHADOW_EVERY.high;
   const waters = [];

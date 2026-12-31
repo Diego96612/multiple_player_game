@@ -15,6 +15,7 @@ import { buildRoad } from './road.js';
 import { buildCity } from './city.js';
 import { sceneryKit } from './scenery-models.js';
 import { AD_TEXT, bannerText } from './sign-text.js';
+import { inOldStreet } from './lantern-scape.js';
 import { buildBay, buildForest, buildGates, buildLantern, buildFestoons } from './themes.js';
 import { buildValley } from './valley.js';
 
@@ -161,6 +162,8 @@ function buildTrackside(ctx) {
       const y = p.y + p.ny * (half + 42) * side;
       if (!isFree(x, y, 36)) continue;
       const j = k % list.length;
+      // 天燈山城的紅燈籠老街不放看板（會擋住牌樓）；編號照算，其他地方的看板不變
+      if (inOldStreet(track, i)) { k++; break; }
       const turn = -p.angle + (side > 0 ? Math.PI : 0);
       const ground = groundHeight(track, x, y);
       frames.push({ x, y, h: ground, rot: turn });

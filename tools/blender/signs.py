@@ -148,7 +148,7 @@ def gate_trees(foot):
     log((0, 152, -72), (0, 152, 72), 2.2, 0x5a3c26, 8, 70)
 
 
-# ---------- 天燈山城：牌樓 ----------
+# ---------- 天燈山城：看板頂上的翹角瓦簷 ----------
 def roof_tier(z, y, half, depth, rise, color=0x3c6b4e):
     """翹角瓦頂：中間平、兩端往上翹，一條條筒瓦。"""
     lift = lambda t: max(0.0, abs(t) - 0.55) ** 2 * 34
@@ -175,57 +175,287 @@ def roof_tier(z, y, half, depth, rise, color=0x3c6b4e):
         rod("painted", 0xd8a83c, end + Vector((0, 6, s * 3.5)), end + Vector((0, 8.5, s * 0.5)), 0.8, 6)
 
 
-def brackets(z0, z1, y):
-    """斗拱：一朵朵往外挑的小木塊。"""
-    n = max(2, int(abs(z1 - z0) / 11))
+GOLD, TEAL, LACQ, OLDRED, TILE, STONE, BRONZE = 0xcf9f42, 0x1d5447, 0xae2a1d, 0x7c3019, 0x5f7768, 0xbcb7ab, 0xa27a3a
+# 天燈牌樓的材質鍵（遊戲端 gate-look.js）：oldpaint 舊朱漆柱身、carved 石雕柱座、bronze 古銅金；
+# 紅枋、匾額、雀替上的金色花紋不在模型裡，是遊戲端貼的浮雕貼圖（tools/textures/relief.mjs）
+
+
+def _hash(i, j, s):
+    v = math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453
+    return v - math.floor(v)
+
+
+def noise(x, y, s=0, wrap=0):
+    """平滑的值噪聲（0～1）；wrap 是 x 方向的週期，繞柱子一圈才接得起來。"""
+    i, j = math.floor(x), math.floor(y)
+    fx, fy = x - i, y - j
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    w = (lambda k: k % wrap) if wrap else (lambda k: k)
+    a, b, p, q = _hash(w(i), j, s), _hash(w(i + 1), j, s), _hash(w(i), j + 1, s), _hash(w(i + 1), j + 1, s)
+    return a + (b - a) * fx + (p - a) * fy + (a - b - p + q) * fx * fy
+
+
+def mix(a, b, t):
+    t = min(1.0, max(0.0, t))
+    return sum(int(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s for s in (16, 8, 0))
+
+
+def revolve(key, color, ys, radius, center, seg):
+    """繞 y 軸的曲面，半徑可以隨角度變（蓮瓣、花苞）：radius(角度, 高度)，center 是 (x, z)。"""
+    cx, cz = center
+    rings = [[(cx + math.cos(i / seg * TAU) * radius(i / seg * TAU, y), y, cz + math.sin(i / seg * TAU) * radius(i / seg * TAU, y)) for i in range(seg)] for y in ys]
+    return add(key, color, c.loft_rings("rev", rings, 0))
+
+
+def spin(key, color, prof, o, axis, seg):
+    """沿任意軸的旋轉體：prof 是 [半徑, 沿軸距離]。"""
+    o, axis = Vector(o), Vector(axis).normalized()
+    u = axis.orthogonal().normalized()
+    v = axis.cross(u)
+    rings = [[o + axis * h + (u * math.cos(i / seg * TAU) + v * math.sin(i / seg * TAU)) * max(r, 0.05) for i in range(seg)] for r, h in prof]
+    return add(key, color, c.loft_rings("spin", rings, 0))
+
+
+# ---------- 天燈山城：牌樓 ----------
+def petal(u, v):
+    """一片蓮瓣的隆起：u 橫向 -1～1、v 從瓣根 0 到瓣尖 1；瓣尖收尖，中間一道稜線。"""
+    w = 1 - 0.85 * v ** 1.3
+    if v <= 0 or v >= 1 or abs(u) >= w:
+        return 0.0
+    return math.sqrt(1 - (u / w) ** 2) * math.sin(math.pi * (0.12 + 0.88 * v)) ** 0.45 * (1 + 0.2 * math.exp(-(u / 0.2) ** 2))
+
+
+def lotus(a, v, n=12):
+    """前後兩排錯開半瓣的蓮瓣，後排從前排的縫裡露出瓣尖。"""
+    k = a / TAU * n
+    front = petal(((k % 1) * 2 - 1) * 1.08, v / 0.86)
+    back = petal((((k + 0.5) % 1) * 2 - 1), v)
+    return max(front, 0.6 * back)
+
+
+def base_shape(a, y):
+    """柱座圓形段的 (半徑, 蓮瓣隆起)：覆蓮、束腰、仰蓮、石環；瓣與瓣之間的縫收到最裡面。"""
+    if y <= 14.5:
+        v = (14.5 - y) / 6
+        b = lotus(a, v)
+        return 9.1 + 1.2 * v + 1.75 * b, b
+    if y <= 15.5:
+        return 9.0, 0.0
+    if y <= 21.5:
+        v = (y - 15.5) / 6
+        b = lotus(a + TAU / 24, v)
+        return 8.9 + v + 1.8 * b, b
+    return 9.7 + 0.6 * math.sin(math.pi * min(1.0, (y - 21.5) / 2.5)) ** 0.7, 1.0
+
+
+def stone_paint(cz):
+    """淺灰石的頂點色：瓣縫與階縫裡深、底部泥污；細的石紋交給照片材質。"""
+    def paint(co, n):
+        a = math.atan2(co.z - cz, co.x)
+        y = co.y
+        col = STONE
+        if 8.5 < y < 21.4 and abs(n.y) < 0.95:
+            col = mix(col, 0x4e4a44, 0.75 * (1 - min(1.0, base_shape(a, y)[1] * 2.2)))
+        if abs(y - 6.8) < 0.25 or abs(y - 8.4) < 0.3 or abs(y - 15) < 0.6:
+            col = mix(col, 0x4e4a44, 0.55)
+        return mix(col, 0x6e6455, (7 - y) / 9 * (0.55 + 0.3 * noise(a * 5, y / 2, 12)))
+    return paint
+
+
+def lacquer(cz):
+    """舊朱漆的底色：深朱紅帶棕、只有很淡的直向深淺；裂紋與下段磨白在遊戲端的材質裡做。"""
+    def paint(co, n):
+        if abs(n.y) > 0.9:
+            return 0x3a1812
+        col = (math.atan2(co.z - cz, co.x) / TAU * 32) % 32
+        return shade(OLDRED, 0.93 + 0.08 * noise(col, co.y / 60, 1, 32))
+    return paint
+
+
+def plinth_carving(z):
+    """八角座每一面的淺雕：一圈細框，中間一朵扁的團花。"""
+    for i in range(8):
+        a = i / 8 * TAU
+        out, side = Vector((math.cos(a), 0, math.sin(a))), Vector((-math.sin(a), 0, math.cos(a)))
+        o = Vector((0, 0, z)) + out * 11.46  # 八角面離中心的距離（外接半徑 12.4 × cos 22.5°）；淺雕最多凸出 0.5，柱座才不超出 140～166
+        w = 3.9
+        tube("carved", STONE, [o + out * 0.12 + side * sx * w + Vector((0, y, 0)) for sx, y in ((-1, 0.6), (1, 0.6), (1, 5.2), (-1, 5.2), (-1, 0.6))], 0.25, 4)
+        spin("carved", STONE, [(1.6, 0), (1.4, 0.3), (0.9, 0.45), (0.1, 0.5)], o - out * 0.05 + Vector((0, 2.9, 0)), out, 10)
+
+
+def pillar(z, far):
+    """舊朱漆粗圓柱與石雕柱座：八角座（每面淺雕）、覆蓮、束腰、仰蓮、石環。"""
+    oct_ring = lambda r, y: [(math.cos((i + 0.5) / 8 * TAU) * r, y, z + math.sin((i + 0.5) / 8 * TAU) * r) for i in range(8)]
+    prof = [(12.4, -4), (12.4, 1), (12.4, 3.5), (12.4, 6), (11.8, 6.8), (11.4, 6.8), (11.4, 8), (10.9, 8.6)]
+    # 省面版全部用 painted（顏色照頂點色），遠處少兩個繪圖呼叫
+    add("painted" if far else "carved", stone_paint(z), c.loft_rings("plinth", [oct_ring(r, y) for r, y in prof], 0))
+    if far:
+        lathe("painted", STONE, [(10.6, 8.5), (11.4, 11.5), (9.2, 15), (11.2, 19), (10.2, 24)], (0, 0, z), 16)
+        revolve("painted", lacquer(z), [23.5, 60, 96, 128.5], lambda a, y: 8.4 - (y - 23.5) / 105 * 0.5, (0, z), 16)
+        return
+    plinth_carving(z)
+    ys = [8.5 + i * 0.6667 for i in range(10)] + [15.0] + [15.5 + i * 0.6667 for i in range(10)] + [22.1, 22.7, 23.3, 24.0]
+    revolve("carved", stone_paint(z), ys, lambda a, y: base_shape(a, y)[0], (0, z), 96)  # 一瓣 8 段，中線剛好落在頂點上
+    ys = [23.5 + i * 5 for i in range(21)] + [128.5]
+    revolve("oldpaint", lacquer(z), ys, lambda a, y: 8.4 - (y - 23.5) / 105 * 0.5, (0, z), 32)
+
+
+def flower(fx, y, z, r):
+    """八瓣古銅金花：兩層錯開，花瓣圓滑、瓣尖略尖、中間一道脈，中間花心。"""
+    o, out = Vector((fx * 4.4, y, z)), Vector((fx, 0, 0))
+    for layer, (length, width, height, base, ss) in enumerate(((r, r * 0.27, r * 0.14, 0.0, 9), (r * 0.7, r * 0.22, r * 0.15, r * 0.1, 5))):
+        for k in range(8):
+            a = (k + layer * 0.5) / 8 * TAU
+            along, across = Vector((0, math.sin(a), math.cos(a))), Vector((0, math.cos(a), -math.sin(a)))
+            rings = []
+            for i in range(ss):
+                s = 0.03 + 0.97 * i / (ss - 1)
+                w = max(0.08, width * math.sin(math.pi * min(1.0, s * 0.92 + 0.04)) ** 0.75 * (1.1 - 0.25 * s))  # 中段最寬，瓣尖收尖
+                arch = height * math.sin(math.pi * (0.12 + 0.88 * s)) ** 0.6
+                at = o + along * (r * 0.16 + length * s) + out * base
+                # 只做上表面（底面貼著板子看不到）；斷面用拋物線，相鄰面的夾角都在平滑角度以內，近看沒有折角；中間那一點略高就是花脈
+                rings.append([at + across * (t * w) + out * (arch * (1 - t * t + (0.1 if t == 0 else 0))) for t in (-1, -0.5, 0, 0.5, 1)])
+            add("bronze", shade(BRONZE, 1.04 - layer * 0.1), c.loft_rings("petal", rings, 0))
+    spin("bronze", shade(BRONZE, 0.85), [(r * 0.26, 0), (r * 0.25, r * 0.1), (r * 0.18, r * 0.22), (0.05, r * 0.3)], o + out * (r * 0.1), out, 12)
+
+
+def frame(fx, x, z0, z1, y0, y1, rad=0.32):
+    """古銅金細邊框。"""
+    tube("bronze", BRONZE, [(fx * x, y0, z0), (fx * x, y0, z1), (fx * x, y1, z1), (fx * x, y1, z0), (fx * x, y0, z0)], rad, 4)
+
+
+def drop_post(z):
+    """垂花柱：從額枋垂下的短柱，下端一顆蓮花苞。"""
+    lathe("painted", LACQ, [(1.5, 0), (1.5, 5.4)], (0, 90.8, z), 12)
+    lathe("bronze", BRONZE, [(1.6, 0), (2.0, 0.3), (2.0, 0.7), (1.6, 1)], (0, 90.2, z), 12)
+    ys = [84.6 + i * 0.6 for i in range(10)]
+    revolve("bronze", BRONZE, ys, lambda a, y: 0.2 + 1.9 * math.sin(math.pi * 0.75 * (y - 84.6) / 5.4) ** 0.7 * (0.88 + 0.12 * abs(math.cos(a * 4))), (0, z), 16)
+
+
+def dou(key, color, x, y, z, a, h, d):
+    """斗、升：上方下窄的木塊（沿 x 寬 2a、高 h、沿 z 深 d）。"""
+    add(key, color, c.prism("dou", [(-0.7 * a, 0), (0.7 * a, 0), (a, 0.45 * h), (a, h), (-a, h), (-a, 0.45 * h)], -d / 2, d / 2, (x, y, z), None, 0))
+
+
+def gong(color, y, z, length, w, along_x, h=1.3):
+    """拱、翹：兩端下緣削成弧的橫木；along_x 為真時往外挑（沿 x），否則沿 z。"""
+    e, r = length / 2, 1.6
+    arc = [(e - r + math.sin(k / 2 * math.pi / 2) * r, 0.5 * h - math.cos(k / 2 * math.pi / 2) * 0.5 * h) for k in range(3)]
+    pts = [(-e, h), (e, h)] + arc[::-1] + [(-x, yy) for x, yy in arc]
+    add("painted", color, c.prism("gong", pts, -w / 2, w / 2, (0, y, z), None if along_x else (0, math.pi / 2, 0), 0))
+
+
+def dougong(z0, z1, y, deep):
+    """斗拱：深紅坐斗、墨綠與少量石青的拱和翹，拱頭古銅金的升；排得密、尺寸小，拱眼壁填紅板。"""
+    n = max(2, round(abs(z1 - z0) / 10))
+    box("painted", 0x6a1c16, (3, 5.4, abs(z1 - z0) + 4), (0, y, (z0 + z1) / 2))
     for i in range(n + 1):
         z = z0 + (z1 - z0) * i / n
-        for step, (w, yy) in enumerate(((10, 0), (13, 2.6), (16, 5.2))):
-            box("painted", 0x2f7a68 if step % 2 == 0 else 0x2a5f9a, (w, 2, 3.2 + step), (0, y + yy, z), None, 0.45)
-        box("painted", 0xd8a83c, (17, 0.8, 2.4), (0, y + 7.2, z))
+        dou("painted", 0x6a1c16, 0, y, z, 2.4, 1.5, 3.2)
+        for step, (w, length) in enumerate(((deep, 7), (deep + 3, 10))):
+            yy = y + 1.5 + step * 2.0
+            gong(0x2c5468 if step and i % 3 == 0 else 0x1d3a30, yy, z, length, 2.6, False)
+            gong(0x1d3a30 if step else 0x5a1a14, yy, z, w, 2.0, True)
+            if step:
+                for dz in (-length / 2 + 0.8, length / 2 - 0.8):
+                    dou("bronze", BRONZE, 0, yy + 1.3, z + dz, 1.3, 0.75, 1.7)
+                for fx in (-1, 1):
+                    dou("bronze", BRONZE, fx * (w / 2 - 1), yy + 1.3, z, 1.0, 0.75, 2.2)
 
 
-def gate_lantern(foot):
-    red = 0xb3261c
+def gate_roof(zc, y, half, depth, rise, seed, cap=(1, 1), far=False):
+    """一段瓦頂：凹曲屋面、灰綠筒瓦一壟一壟（瓦當、滴水收邊）、兩端微翹的正脊、簷下一排椽頭。
+    cap 是 (-z 端, +z 端) 要不要做翹起的脊頭與垂脊（藏在主簷下的那一端不做）；far 是遠處用的省面版。"""
+    lift = lambda t: max(0.0, abs(t) - 0.6) ** 2 * 18
+    height = lambda f, t: y + rise * f ** 1.6 + lift(t) * (1 - 0.5 * f)
+    fs = (0, 0.12, 0.28, 0.45, 0.62, 0.8, 1) if not far else (0, 0.35, 0.7, 1)
+
+    def paint(co, n):
+        if n.y < -0.3:
+            return 0x4b2a22
+        return shade(TILE, 0.76 + 0.34 * noise(co.z / 3.2, (abs(co.x) + co.y) / 2.6, seed))
+
+    rings = []
+    m = 10 if not far else 8
+    for i in range(m + 1):
+        t = math.sin((i / m * 2 - 1) * math.pi / 2)  # 兩端翹起處切得密
+        top = [(k * depth * (1 - f), height(f, t), zc + t * half) for k, ff in ((-1, fs), (1, fs[-2::-1])) for f in ff]
+        rings.append(top + [(x, yy - 1.6, z) for x, yy, z in top[::-1]])
+    add("tile", lambda co, n: mix(paint(co, n), 0x3a4a40, 0.35) if n.y >= -0.3 else paint(co, n), c.loft_rings("deck", rings, 0))
+    m = round(half * 2 / (5.5 if not far else 9))
+    for i in range(m):
+        t = (i + 0.5) / m * 2 - 1
+        z = zc + t * half
+        for k in (-1, 1):
+            pts = [(k * (depth * (1 - f) + 0.3), height(f, t) + 0.45, z) for f in ((0, 0.33, 0.66, 0.97) if not far else (0, 0.97))]
+            tube("tile", paint, pts, 1.2 if not far else 1.4, 4 if not far else 3)
+            if far:
+                continue
+            out = (Vector(pts[0]) - Vector(pts[1])).normalized()
+            spin("tile", shade(TILE, 0.8), [(1.4, 0), (1.4, 0.55)], Vector(pts[0]) - out * 0.2, out, 6)
+            if i % 3 == 1:
+                spin("painted", 0x5a2418, [(0.75, 0), (0.75, 6)], (k * (depth - 1.2), height(0, t) - 2.4, z), (-k, -0.18, 0), 6)
+            if i:
+                zz, tt = z - half / m, t - 1 / m
+                tongue = [(-1.3, 0), (1.3, 0), (0.9, -0.9), (0, -1.5), (-0.9, -0.9)]
+                add("tile", shade(TILE, 0.72), c.prism("drip", tongue, -0.25, 0.25, (k * (depth + 0.2), height(0, tt) + 0.1, zz), (0, math.pi / 2, 0), 0))
+    ridge = [(0, height(1, t) + 1.6, zc + t * half) for t in (i / 10 * 2 - 1 for i in range(11))]
+    tube("tile", shade(TILE, 0.72), ridge, 1.9, 8 if not far else 5)
+    if not far:
+        tube("tile", shade(TILE, 0.9), [(x, yy + 1.9, z) for x, yy, z in ridge], 0.9, 6)
+    for end, s in ((ridge[0], -1), (ridge[-1], 1)):
+        if not cap[(s + 1) // 2]:
+            continue
+        x, yy, z = end
+        tube("tile", shade(TILE, 0.72), [(0, yy, z - s * 2), (0, yy + 0.8, z + s * 0.6), (0, yy + 3.4, z + s * 1.6), (0, yy + 6, z + s * 0.9), (0, yy + 6.8, z - s * 0.8), (0, yy + 5.8, z - s * 1.8)], 1.8, 8 if not far else 4, taper=0.35)
+        for k in (-1, 1):
+            tube("tile", shade(TILE, 0.8), [(k * depth * (1 - f), height(f, s) + 1.3, z) for f in (0, 0.3, 0.6, 0.85, 1)], 0.9, 6 if not far else 3)
+
+
+def gate_lantern(foot, far=False):
+    """紅燈籠老街的牌樓：舊朱漆粗圓柱、石雕蓮花柱座、彩繪枋（青綠底、古銅金框與八瓣金花）、垂花柱、斗拱、灰綠筒瓦頂。
+    紅枋的捲草與卷雲、匾額底的滿版捲草、回紋邊條、雀替透雕是遊戲端貼的浮雕貼片（gate-look.js），位置要和這裡對齊：
+    下額枋 96～102（面在 x=±5.5）、匾額底板 102～120（x=±4.4）、上額枋 120～127（x=±6）、額枋下墊板 94.8～96.1（x=±4.5）、
+    上墊板 129～133（x=±5.5）、雀替在柱子內側 foot - 8.4 往內 19、高 81～96。
+    字牌（gatetext-lantern-*）掛在中間 y=110；梁下燈籠由 themes.js buildGates 掛在 96 底下，兩端到 ±(foot - 34)，垂花柱在兩顆燈籠中間。
+    far 是遠處（約 900 以外）用的省面版：同樣的外形，只用 painted 與 tile 兩種材質，沒有花、斗拱與瓦壟細節。"""
+    zp = foot - 8.4  # 柱子內側
     for s in (-1, 1):
-        z = s * foot
-        box("stone", 0xa8a296, (22, 8, 22), (0, -2, z), None, 1.2)
-        for x in (-10, 10):
-            lathe("stone", 0xc4beb0, [(3, 0), (6.4, 3), (6.6, 9), (3.4, 12), (0.2, 12.4)], (x * 0.8, 6, z), 14, 0.4)
-        lathe("painted", red, [(7.4, 6), (6.6, 12), (6.2, 130), (0.2, 130.4)], (0, 0, z), 18, 0.3)
-        for y in (14, 96, 126):
-            lathe("painted", 0xd8a83c, [(7, 0), (7.4, 1), (7, 2.4)], (0, y, z), 18)
-        for y in (60, 48, 36):
-            lantern(10.5, y, z, 0.7)
-    for y, h in ((95, 4), (125, 5)):
-        box("painted", red, (10.8, h, foot * 2 + 14), (0, y, 0), None, 0.8)
-        box("painted", 0xd8a83c, (11.6, 0.9, foot * 2 + 14.6), (0, y + h - 0.5, 0), None, 0.2)
-    # 匾額兩側的彩繪枋：青綠底、金框、中間一個金色花心
+        pillar(s * foot, far)
+        if not far:
+            drop_post(s * 74)
+    for y, h, d in ((96, 6, 11), (120, 7, 12)):
+        box("painted", 0x84201a, (d, h, foot * 2 + 21), (0, y, 0), None, 0.5)
+        for s in (-1, 1):
+            box("painted" if far else "bronze", BRONZE, (d + 0.4, h + 0.4, 0.8), (0, y - 0.2, s * (foot + 10.4)))
+    box("painted", shade(LACQ, 0.6), (13, 2, foot * 2 + 22), (0, 127, 0), None, 0.4)
+    box("painted", TEAL, (9, 1.3, zp * 2), (0, 94.8, 0))
+    box("painted", TEAL, (8.8, 18, zp * 2), (0, 102, 0))
+    box("painted", TEAL, (11, 4, 140), (0, 129, 0), None, 0.3)
+    span = (zp - 68) / 3
     for s in (-1, 1):
-        n = 3
-        span = (foot - 72) / n
-        for i in range(n):
+        for i in range(3):
             z = s * (68 + span * (i + 0.5))
-            box("painted", 0x23584c, (7, 19, span - 2), (0, 101.5, z), None, 0.8)
-            for y in (101, 119.6):
-                box("painted", 0xd8a83c, (8, 1.4, span - 2), (0, y, z), None, 0.3)
-            for x in (-3.8, 3.8):
-                for k in range(8):
-                    a = k / 8 * TAU
-                    rod("painted", 0xd8a83c, (x, 111, z), (x, 111 + math.sin(a) * 6, z + math.cos(a) * 6), 0.7, 5)
-                add("painted", 0xb3261c, c.capsule("heart", (x * 0.95, 111, z), (x * 1.25, 111, z), 2.2, 0, 10))
-            box("painted", 0xb3261c, (9, 21, 2.2), (0, 100.5, s * (68 + span * i)), None, 0.5)
-
-    brackets(-66, 66, 130)
-    brackets(-foot, -74, 130)
-    brackets(74, foot, 130)
-    roof_tier(0, 141, 78, 22, 14)
+            box("painted", 0x84201a, (10, 18, 2.4), (0, 102, s * (68 + span * i - 1.2)), None, 0.3)
+            if far:
+                continue
+            for fx in (-1, 1):
+                frame(fx, 4.55, z - span / 2 + 1.6, z + span / 2 - 1.6, 103.4, 118.6)
+                flower(fx, 111, z, 6.6)
+    if not far:
+        for fx in (-1, 1):
+            frame(fx, 4.55, -65.5, 65.5, 103, 119)
+        dougong(-64, 64, 133, 7)
+        dougong(-foot - 4, -76, 129, 6)
+        dougong(76, foot + 4, 129, 6)
+    else:
+        box("painted", 0x6a1c16, (5, 5.4, 132), (0, 133, 0))
+        for s in (-1, 1):
+            box("painted", 0x6a1c16, (5, 6, foot - 68), (0, 129, s * (foot + 72) / 2))
+    gate_roof(0, 141, 78, 22, 14, 21, far=far)
     # 側簷：內緣塞在中央主簷底下（離中心 71）、外緣蓋過柱子（foot + 22），路加寬時是簷拉長，不會和主簷分開
     for s in (-1, 1):
-        roof_tier(s * (foot + 93) / 2, 137, (foot - 49) / 2, 18, 10)
-    lathe("painted", 0xd8a83c, [(0.3, 0), (4.6, 4), (2.2, 7), (3, 10), (0.2, 14)], (0, 157, 0), 12)
-    for z in (-52, -30, 30, 52):
-        lantern(0, 87, z, 0.55)
+        gate_roof(s * (foot + 93) / 2, 137, (foot - 49) / 2, 18, 10, 22 + s, (s < 0, s > 0), far)
 
 
 # ---------- 峽谷：礦坑木架 ----------
@@ -476,15 +706,20 @@ def log_slices(words, center, turn, cell, half):
             text(word, "kai", cell * 0.64, cell * 0.64, face(t, center, uu, 0, half + 0.9), t, 0x23331c, depth=0.8)
 
 
-def red_lanterns(words, center, turn, cell, half):
-    """天燈山城：一個字一顆大紅燈籠，像老街上掛的那一排。"""
+def red_lanterns(words, center, turn, cell, half, gate=False):
+    """天燈山城：一個字一顆大紅燈籠，像老街上掛的那一排。gate 為真時（牌樓的字牌）底色深一點、外圈一道金邊。"""
     r = cell * 0.48
+    profile = ((-0.98, 0.45), (-0.82, 0.68), (-0.5, 0.9), (0, 1.0), (0.5, 0.9), (0.82, 0.68), (0.98, 0.45))
     for i, ch in enumerate(words):
         u = (i - (len(words) - 1) / 2) * cell
         loops = []
-        for v, k in ((-0.98, 0.45), (-0.82, 0.68), (-0.5, 0.9), (0, 1.0), (0.5, 0.9), (0.82, 0.68), (0.98, 0.45)):
+        for v, k in profile:
             loops.append([face(turn, center, u + math.cos(j / 20 * TAU) * r * k, v * r * 0.92, math.sin(j / 20 * TAU) * max(half, r * 0.55) * k) for j in range(20)])
-        add("glow", 0xd9301c, c.loft_rings("lan", loops, 0))
+        add("glow", 0xd0402c if gate else 0xd9301c, c.loft_rings("lan", loops, 0))
+        if gate:
+            rim = [(r * k * 1.05, v * r * 0.92) for v, k in profile]
+            rim = rim + [(-x, y) for x, y in rim[::-1]] + rim[:1]
+            tube("painted", GOLD, [face(turn, center, u + x, y, 0) for x, y in rim], r * 0.06, 6)
         depth = max(half, r * 0.55)
         for j in range(20):
             a = j / 20 * TAU
@@ -556,8 +791,11 @@ def gate_text(theme, words):
     else:
         cell = min(27, (132 if theme != "valley" else 112) / n)
         y = {"water": 111, "trees": 111, "lantern": 110, "valley": 111}[theme]
-        CARRIER[theme](words, (0, y, 0), turn, cell, 4.0)
-        if theme != "lantern":  # 吊在梁上的鍊子
+        if theme == "lantern":
+            red_lanterns(words, (0, y, 0), turn, cell, 4.0, gate=True)
+        else:
+            CARRIER[theme](words, (0, y, 0), turn, cell, 4.0)
+            # 吊在梁上的鍊子
             for z in (-cell * n * 0.3, cell * n * 0.3):
                 rod("metal", 0x3a3430, (0, y + cell * 0.45, z), (0, 132 if theme != "water" else 126, z), 0.7, 5)
 
@@ -599,6 +837,8 @@ GATES = {"water": gate_water, "trees": gate_trees, "neon": gate_neon, "lantern":
 MODELS = {}
 for theme, size in SIZES.items():
     MODELS[f"gate-{theme}"] = lambda t=theme, s=size: GATES[t](s["foot"])
+    if theme == "lantern":
+        MODELS["gate-lantern-far"] = lambda s=size: gate_lantern(s["foot"], far=True)
     MODELS[f"gantry-{theme}"] = lambda t=theme, s=size: gantry_with_banner(t, s)
     for i, words in enumerate(size["gates"]):
         MODELS[f"gatetext-{theme}-{i}"] = lambda t=theme, w=words: gate_text(t, w)

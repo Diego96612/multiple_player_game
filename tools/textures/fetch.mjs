@@ -150,9 +150,8 @@ function serveCache() {
 }
 
 const HDRI_MARK_START = '<!-- HDRI-START：以下由 tools/textures/hdri.mjs 產生，不要手改 -->';
-const HDRI_MARK_END = '<!-- HDRI-END -->';
 
-// 照片材質這一段由這支工具重寫，但 tools/textures/hdri.mjs 追加的 HDRI 段落要原封不動留著，
+// 照片材質這一段由這支工具重寫，但 tools/textures/hdri.mjs 追加的 HDRI 段落（和後面的浮雕圖集說明）要原封不動留著，
 // 不然兩支工具會互相把對方的來源清單洗掉
 function writeSources(manifest) {
   const file = path.join(OUT, 'SOURCES.md');
@@ -161,8 +160,8 @@ function writeSources(manifest) {
     const prev = fs.readFileSync(file, 'utf8');
     const from = prev.indexOf(HDRI_MARK_START);
     if (from >= 0) {
-      const to = prev.indexOf(HDRI_MARK_END, from);
-      keep = to >= 0 ? prev.slice(from, to + HDRI_MARK_END.length) : prev.slice(from);
+      // HDRI 段落之後的內容（天燈牌樓的浮雕圖集說明，tools/textures/relief.mjs）也一起留著
+      keep = prev.slice(from).replace(/\s*$/, '');
     }
   }
   const body = sourcesMarkdown(manifest).replace(/\s*$/, '\n');
