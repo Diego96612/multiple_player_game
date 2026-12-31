@@ -592,6 +592,7 @@ function buildEagles(ctx) {
 }
 
 export function buildValley(ctx) {
+  if (ctx.mineOn) return; // 整張換成礦車遊樂園（mine-valley.js）
   const { track } = ctx;
   installHouseMaterials(ctx, HOUSE_LOOKS.valley); // 礦場與營地建築的照片材質（木料、浪板鐵皮、鏽鐵、毛石）
   const marks = trackInfo(track).landmarks;

@@ -2,6 +2,7 @@
 // 座標沿用 2D 賽道世界（x、y），高度往上為正；水面固定在 WATER_LEVEL
 import { RAMP, WORLD } from './tracks.js';
 import { blockedByBuilding, forestSites, landmarkSites } from './sites.js';
+import { MINE_LOOK } from './looks.js';
 
 export const WATER_LEVEL = -3;
 
@@ -396,6 +397,7 @@ const SHORE = { water: [190, 0.25, 134], trees: [220, 0.2, 30], lantern: [240, 0
 function canyonWalls(track, x, y, s) {
   const half = track.width / 2;
   const far = outside(x, y) > 300;
+  if (MINE_LOOK.toon) return toonWalls(track, x, y, s, far);
   const edge = (far ? 1e3 : openDistance(track, x, y)) - half + (fbm(x / 300, y / 300, 3, 71) - 0.5) * 110;
   if (edge < 30) return 0;
   // 台地一階一階往上，頂上再長出脊狀碎形的稜線
@@ -411,6 +413,52 @@ function canyonWalls(track, x, y, s) {
   h = lerp(h, 17 * (Math.floor(k) + smooth(0.3, 1, k - Math.floor(k))), 0.4 * smooth(0.2, 0.6, face));
   // 河的南岸到起跑直線之間是開闊的谷地
   return h * (x > RIVER[0][0] && y > riverY(x) ? smooth(-240, -1720, s) : smooth(-80, -520, s));
+}
+
+/**
+ * 礦車遊樂園（mine-valley.js）的山壁：大塊圓潤的岩體，離路緣 230 以內是開闊的谷底（放得下路旁的大物件），
+ * 再往外圓肩一樣鼓起來（顏色由 mine-valley.js 的 rockMaterial 照高度逐點上水平大色帶）；
+ * 低頻雜訊決定哪裡是高牆、哪裡是開闊處（看得到藍天）。只有模型齊了（MINE_LOOK.toon）才用這一套。
+ */
+function toonWalls(track, x, y, s, far) {
+  const half = track.width / 2;
+  const edge = (far ? 1e3 : openDistance(track, x, y)) - half + (fbm(x / 2400, y / 2400, 1, 71) - 0.5) * 50;
+  if (edge < 230) return 0;
+  const mass = smooth(0.38, 0.58, fbm(x / 2200, y / 2200, 1, 33));
+  const u = smooth(230, 780, edge);
+  const rise = 1 - (1 - u) ** 2;
+  const top = 300 + fbm(x / 2400, y / 2400, 1, 34) * 220;
+  // 不做台階：地形的格子太粗，台階的邊會變成鋸齒；水平大色帶由 mine-valley.js 的 rockMaterial 逐點上色
+  const h = rise * top * (0.16 + 0.84 * mass);
+  return h * (x > RIVER[0][0] && y > riverY(x) ? smooth(-240, -1720, s) : smooth(-80, -520, s));
+}
+
+const flatCache = new WeakMap();
+
+/**
+ * 路旁大物件腳下的整平圓（mine-valley.js 擺好之後登記）：[{x, y, r, h}]；圓內一律是 h，圓外 45 以內慢慢接回原地形。
+ * 不登記（模型沒齊）就完全不影響；每張賽道各自記住。
+ */
+export function setFlats(track, list) {
+  if (list && list.length) flatCache.set(track, list);
+  else flatCache.delete(track);
+}
+
+/** 目前登記的整平圓（沒有就是 null） */
+export const getFlats = (track) => flatCache.get(track) ?? null;
+
+function flatten(list, x, y, h) {
+  let best = null;
+  let gap = Infinity;
+  for (const f of list) {
+    const near = Math.hypot(x - f.x, y - f.y) - f.r;
+    if (near < gap) {
+      gap = near;
+      best = f;
+    }
+  }
+  if (!best || gap >= 45) return h;
+  return gap <= 0 ? best.h : lerp(best.h, h, smooth(0, 45, gap));
 }
 
 /** 河道中心線在某個 x 的 y */
@@ -503,7 +551,7 @@ export function naturalHeight(track, x, y) {
   if (deco === 'neon') return 0;
   const out = outside(x, y);
   const s = waterLine(track, x, y);
-  let h = lieOfLand(track, x, y) + fbm(x / 170, y / 170, 3, 2) * (deco === 'water' ? 16 : 26) - 6;
+  let h = lieOfLand(track, x, y) + fbm(x / 170, y / 170, 3, 2) * (deco === 'water' ? 16 : deco === 'valley' && MINE_LOOK.toon ? 3 : 26) - 6;
   if (deco === 'trees') {
     // 洞穴兩側的山壁
     const t = track.tunnels[0];
@@ -607,6 +655,9 @@ function terrainAt(track, x, y, landmarks, known, natural) {
     const near = Math.hypot(x - m.x, y - m.y);
     if (near < m.r + FLAT_EDGE) h = lerp(m.z, h, smooth(m.r, m.r + FLAT_EDGE, near));
   }
+  // 礦車遊樂園路旁大物件腳下的整平圓（離路緣至少 40，接回原地形的範圍只有 45，不會碰到路基）
+  const flats = flatCache.get(track);
+  if (flats) h = flatten(flats, x, y, h);
   // 路面正下方的土往下壓，才不會從柏油裡冒出來
   return h - 3.5 * smooth(half + 3, half - 14, d) - 0.25 * smooth(half + 60, half + 20, d);
 }

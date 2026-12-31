@@ -20,7 +20,7 @@ import { SWAY, animate, fadeNear, glowing, instances, paint, pick, wordTexture }
 
 /** 跨在路上的大門，車子從底下穿過去 */
 export function buildGates(ctx) {
-  if (ctx.pirateOn || ctx.fairyOn) return; // 海盜港、蘑菇精靈村的大門換成船舵拱門、蘑菇拱門（pirate-bay.js、fairy-forest.js）
+  if (ctx.pirateOn || ctx.fairyOn || ctx.mineOn) return; // 海盜港、蘑菇精靈村、礦車遊樂園的大門換成船舵拱門、蘑菇拱門、礦坑拱門（pirate-bay.js、fairy-forest.js、mine-valley.js）
   const { THREE, track, q } = ctx;
   const { half } = trackInfo(track);
   const deco = track.theme.deco;

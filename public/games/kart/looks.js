@@ -139,3 +139,25 @@ export function useFairyForest(on) {
   MOOD_END.trees = pick.end;
   FOREST_LOOK.toon = on;
 }
+
+/**
+ * 礦車遊樂園（mine-valley.js）用的天色與光線：陽光燦爛的上午沙漠峽谷，天空是上深下淺的飽和青藍，光偏暖、明亮飽和，沒有霧與光束；
+ * 只有模型齊了（mineReady）才換上，其他時候維持上面原本的寫實裂谷。作法和 usePirateBay 一樣，由 scenery.js 在蓋場景前呼叫。
+ * MINE_LOOK.toon 讓 kart-fx.js 知道要用淡沙色的小圓團，也讓 terrain.js 知道要把山壁換成大塊圓潤的岩壁（只有裂谷會看這個旗標）。
+ */
+const MINE_REAL = { mood: MOOD.valley, end: MOOD_END.valley };
+const MINE_TOON = {
+  mood: {
+    zenith: 0x0f78e0, horizon: 0x8fe0f2, fog: [3200, 11000], sun: [0.5, 0.66, 0.56], sunColor: 0xfff0d0, sunPower: 2.7,
+    skyLight: 0xd4ecff, groundLight: 0xf6c890, ambient: 1.6, clouds: [0.54, 0.78], exposure: 0.98, night: 0,
+    rays: 0, shade: 0.1, bloom: 3.4,
+  },
+  end: { zenith: 0x1684e6, horizon: 0x9ae4f4, sun: [0.7, 0.5, 0.5], sunColor: 0xffe8c0, sunPower: 2.7, skyLight: 0xd8eeff, groundLight: 0xf6c890, ambient: 1.6, exposure: 0.98, rays: 0, bloom: 3.4 },
+};
+export const MINE_LOOK = { toon: false };
+export function useMineValley(on) {
+  const pick = on ? MINE_TOON : MINE_REAL;
+  MOOD.valley = pick.mood;
+  MOOD_END.valley = pick.end;
+  MINE_LOOK.toon = on;
+}

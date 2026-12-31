@@ -168,8 +168,8 @@ function bridge(ctx, acc, range) {
 }
 
 /** 洞穴的尺寸：拱頂高度、洞壁往外的寬度（和原本的洞穴一樣，判定不變） */
-const CAVE_TOP = 88;
-const arch = (w, wall, top, segs = 12) => {
+export const CAVE_TOP = 88;
+export const arch = (w, wall, top, segs = 12) => {
   const out = [[-w, -1]];
   for (let i = 0; i <= segs; i++) {
     const a = (i / segs) * Math.PI;
@@ -180,7 +180,7 @@ const arch = (w, wall, top, segs = 12) => {
 };
 
 /** 洞口的牆面：一整面山壁挖出拱形的洞（世界座標、頂點色），併進洞穴的外殼 */
-function caveFace(THREE, track, i, hill, wide, w, color) {
+export function caveFace(THREE, track, i, hill, wide, w, color) {
   const p = track.pts[i];
   const face = new THREE.Shape();
   face.moveTo(-wide, -40);

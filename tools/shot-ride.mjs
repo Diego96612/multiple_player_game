@@ -5,7 +5,7 @@
 // 鏡頭不是直接擺：先讓車子從取樣點前面 60 點開始沿路開，每點更新一次鏡頭，等高度與方向收斂才拍，和比賽中看到的一樣。
 // --pick=x,y 印出畫面這個像素往前打到的物件名稱（找是什麼東西畫在那裡）。
 // --hide=名稱,... 藏起指定名稱的網格。
-// --off 強制不載入夜市模型（夜市這一段維持原本的樣子，用來比對）。
+// --off 強制不載入場景模型（夜市、海盜港、精靈村、礦車遊樂園都維持原本的樣子，用來比對）。
 // --aerial=高度,退後距離 改成從高處往下看（俯看全景，用來檢查擺放），鏡頭在車後上方，看向車子。
 // --calls 會多印一行：視錐裡的網格依名稱統計。
 // 每一張印出三角形數與繪圖呼叫數（包含陰影、後製各道繪圖，一次畫面全部加起來）。
@@ -26,11 +26,11 @@ const [out, id = 'neon', quality = 'high', pointsArg = '1015'] = argv.filter((a)
 if (!out) throw new Error('要給輸出檔名');
 const points = pointsArg.split(',').map(Number);
 if (points.some((p) => !Number.isInteger(p) || p < 0)) throw new Error('取樣點要是不小於 0 的整數，可以用逗號給多個');
-const bin = new URL(`../public/games/kart/models/${{ bay: 'pirate', forest: 'fairy' }[id] ?? 'nightmarket'}.bin`, import.meta.url);
+const bin = new URL(`../public/games/kart/models/${{ bay: 'pirate', forest: 'fairy', valley: 'mine' }[id] ?? 'nightmarket'}.bin`, import.meta.url);
 // stub：缺的零件用佔位方塊；allStub：連已有的零件都用佔位方塊
 const allStub = Boolean(flags.stub) || !fs.existsSync(bin);
 const stub = !flags['no-stub'];
-if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin、海盜港 pirate.bin 或蘑菇精靈村 fairy.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
+if (allStub && stub) console.log('場景模型（夜市 nightmarket.bin、海盜港 pirate.bin、蘑菇精靈村 fairy.bin 或礦車遊樂園 mine.bin）還沒出現，全部改用佔位方塊（只是示意位置與大小）');
 const W = 1280;
 const H = 720;
 const nameOf = (p) => {
